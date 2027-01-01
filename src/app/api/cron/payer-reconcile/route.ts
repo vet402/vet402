@@ -32,8 +32,14 @@ export async function GET(request: NextRequest) {
       if (result.totalUnrecorded > 0) {
         logServerErrorSafe(
           LOG_TAG_PAYER_RECONCILE_UNRECORDED,
-          new Error(`${result.totalUnrecorded} unrecorded payer transfer(s) in the reconcile window`),
+          new Error(`${result.totalUnrecorded} unrecorded payer transfer(s) still open`),
         );
+      }
+      if (result.reviewedListUnreadable) {
+        logServerErrorSafe(LOG_TAG_PAYER_RECONCILE_UNAVAILABLE, new Error("the list of explained transfers could not be read"));
+      }
+      if (result.historyLoadFailed) {
+        logServerErrorSafe(LOG_TAG_PAYER_RECONCILE_UNAVAILABLE, new Error("the earlier reconcile runs could not be read"));
       }
       if (result.anyUnavailable) {
         logServerErrorSafe(

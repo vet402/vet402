@@ -22,14 +22,32 @@ import {
   payerOutgoingNotConfiguredReason,
   type PayerOutgoingReader,
 } from "./payer-outgoing-readers";
-import { payerReconcilePurchaseNetwork } from "./payer-reconcile-network";
+import {
+  alertTxHash,
+  normalizePayerForKey,
+  openUnrecordedKey,
+  payerReconcilePurchaseNetwork,
+} from "./payer-reconcile-network";
+
+export { alertTxHash, normalizePayerForKey, openUnrecordedKey };
 import { STELLAR_PUBNET_CAIP2 } from "@/lib/observatory/stellar402-payer";
-import { insertPayerReconcileRun } from "./payer-reconcile-runs";
+import {
+  insertPayerReconcileRun,
+  type HistoricalUnrecordedTx,
+  listHistoricalUnrecordedTxsFromRuns,
+} from "./payer-reconcile-runs";
+import {
+  REVIEWED_LIST_UNREADABLE,
+  isReviewedTx,
+  loadPayerReconcileReviewedTxs,
+  type PayerReconcileReviewedLoad,
+} from "./payer-reconcile-explained";
 import { rowsOf } from "./upsert";
 import type { ChainTransfer } from "./recover-late";
 import {
   externalLedgerFor,
   loadExternalLedgerTxHashes,
+  type ExternalLedgerDayCache,
   type ExternalLedgerLoad,
 } from "./payer-external-ledgers";
 
@@ -109,6 +127,7 @@ export type PayerReconcileChainOk = {
   externalLedger?: string;
   unrecorded: number;
   unrecordedTxs: string[];
+  explained?: number;
   excluded: number;
   excludedByReason: Record<string, number>;
   windowFrom: string;
@@ -154,6 +173,17 @@ export type PayerReconcileChainResult =
   | PayerReconcileChainUnavailable
   | PayerReconcileChainNotConfigured;
 
+export type OpenUnrecordedItem = {
+  network: string;
+  payer: string;
+  tx: string;
+  firstSeenAt: string;
+};
+
+export type PayerReconcileHistoryLoad =
+  | { ok: true; items: HistoricalUnrecordedTx[] }
+  | { ok: false; reason: string };
+
 export type PayerReconcileResult = {
   at: string;
   windowFrom: string;
@@ -163,6 +193,11 @@ export type PayerReconcileResult = {
   totalUnrecorded: number;
   totalNotConfigured: number;
   anyUnavailable: boolean;
+  openUnrecorded: OpenUnrecordedItem[];
+  reviewedListUnreadable?: boolean;
+  reviewedListReason?: typeof REVIEWED_LIST_UNREADABLE;
+  historyLoadFailed?: boolean;
+  historyLoadReason?: string;
 };
 
 export function payerReconcileWindowScope(network: string, payer: string): string {
@@ -191,22 +226,10 @@ export function payerReconcileWindow(
   return { from, to };
 }
 
-export function normalizePayerForKey(network: string, payer: string): string {
-  const caip = toCaip2(network) ?? network;
-  if (caip.startsWith("eip155:")) return payer.toLowerCase();
-  return payer;
-}
-
 export function txHashOnLedger(network: string, txHash: string, ledger: ReadonlySet<string>): boolean {
   const caip = toCaip2(network) ?? network;
   if (caip === SOLANA_MAINNET_CAIP2 || caip.startsWith("solana:")) return ledger.has(txHash);
   return ledger.has(txHash.trim().toLowerCase());
-}
-
-export function alertTxHash(network: string, txHash: string): string {
-  const caip = toCaip2(network) ?? network;
-  if (caip === SOLANA_MAINNET_CAIP2 || caip.startsWith("solana:")) return txHash;
-  return txHash.trim().toLowerCase();
 }
 
 function uniqueByTx(network: string, transfers: ChainTransfer[]): ChainTransfer[] {
@@ -225,6 +248,7 @@ export function reconcilePayerTransfers(input: {
   purchaseTxHashes: ReadonlySet<string>;
   /** 払い手ごとの別の台帳の tx。どちらの台帳にも無い送金だけを未記録にする。 */
   externalTxHashes?: ReadonlySet<string>;
+  reviewed?: PayerReconcileReviewedLoad;
   ownWallets: OwnWalletContext;
 }): Omit<
   PayerReconcileChainOk,
@@ -234,6 +258,7 @@ export function reconcilePayerTransfers(input: {
   let matched = 0;
   let matchedExternal = 0;
   let unrecorded = 0;
+  let explained = 0;
   let excluded = 0;
   const excludedByReason: Record<string, number> = {};
   const unrecordedTxs: string[] = [];
@@ -245,6 +270,10 @@ export function reconcilePayerTransfers(input: {
     if (reason) {
       excluded++;
       excludedByReason[reason] = (excludedByReason[reason] ?? 0) + 1;
+      continue;
+    }
+    if (input.reviewed && isReviewedTx(input.reviewed, input.network, t.txHash)) {
+      explained++;
       continue;
     }
     if (txHashOnLedger(input.network, t.txHash, input.purchaseTxHashes)) {
@@ -265,6 +294,7 @@ export function reconcilePayerTransfers(input: {
     ...(input.externalTxHashes ? { matchedExternal } : {}),
     unrecorded,
     unrecordedTxs,
+    ...(explained > 0 ? { explained } : {}),
     excluded,
     excludedByReason,
   };
@@ -505,6 +535,7 @@ async function reconcileOneNetworkPayer(
     purchaseLookbackSince: Date;
     txCache: Map<string, Set<string>>;
     checkpointEnds: { network: string; payer: string; windowEnd: Date }[];
+    reviewed: PayerReconcileReviewedLoad;
   },
 ): Promise<PayerReconcileChainResult> {
   const { network, payer, defaultWindow, deadlineAt, readOutgoing, ownWallets } = ctx;
@@ -634,6 +665,7 @@ async function reconcileOneNetworkPayer(
       transfers,
       purchaseTxHashes: hashes,
       ...(external ? { externalTxHashes: external.txHashes } : {}),
+      reviewed: ctx.reviewed,
       ownWallets,
     }),
     ...(external ? { externalLedger: external.ledger } : {}),
@@ -696,8 +728,143 @@ function groupNetworksByChain(networks: { network: string; payer: string }[]): {
   return [...byNetwork.values()];
 }
 
+type OpenCandidate = OpenUnrecordedItem & { windowFrom: string; windowTo: string };
+
+function currentWindowCandidates(
+  at: string,
+  chains: readonly PayerReconcileChainResult[],
+): OpenCandidate[] {
+  const out: OpenCandidate[] = [];
+  for (const c of chains) {
+    if (c.status !== "ok" && c.status !== "unavailable") continue;
+    if (!c.unrecordedTxs?.length) continue;
+    const windowFrom = c.windowFrom ?? "";
+    const windowTo = c.windowTo ?? "";
+    for (const tx of c.unrecordedTxs) {
+      out.push({ network: c.network, payer: c.payer, tx, firstSeenAt: at, windowFrom, windowTo });
+    }
+  }
+  return out;
+}
+
+function mergeOpenCandidates(
+  history: readonly HistoricalUnrecordedTx[],
+  current: readonly OpenCandidate[],
+): Map<string, OpenCandidate> {
+  const map = new Map<string, OpenCandidate>();
+  const consider = (item: OpenCandidate) => {
+    const key = openUnrecordedKey(item.network, item.payer, item.tx);
+    const existing = map.get(key);
+    if (!existing || item.firstSeenAt < existing.firstSeenAt) map.set(key, item);
+  };
+  for (const h of history) {
+    consider({
+      network: h.network,
+      payer: h.payer,
+      tx: h.tx,
+      firstSeenAt: h.firstSeenAt,
+      windowFrom: h.windowFrom,
+      windowTo: h.windowTo,
+    });
+  }
+  for (const c of current) consider(c);
+  return map;
+}
+
+export async function resolveOpenUnrecorded(input: {
+  at: string;
+  chains: readonly PayerReconcileChainResult[];
+  history: readonly HistoricalUnrecordedTx[];
+  reviewed: PayerReconcileReviewedLoad;
+  loadTxHashes: (network: string) => Promise<Set<string>>;
+  txCache: Map<string, Set<string>>;
+  loadExternalLedger: LoadExternalLedger;
+  deadlineAt: number;
+  dayCache?: ExternalLedgerDayCache;
+}): Promise<OpenUnrecordedItem[]> {
+  const merged = mergeOpenCandidates(input.history, currentWindowCandidates(input.at, input.chains));
+  const externalFailed = new Set<string>();
+  const externalHashesByPayer = new Map<string, Set<string>>();
+
+  const ensureExternal = async (network: string, payer: string, from: Date, to: Date): Promise<Set<string> | null> => {
+    const payerKey = `${network}\0${normalizePayerForKey(network, payer)}`;
+    if (externalFailed.has(payerKey)) return null;
+    if (externalHashesByPayer.has(payerKey)) return externalHashesByPayer.get(payerKey)!;
+    const load = await input.loadExternalLedger(network, payer, { from, to }, input.deadlineAt);
+    if (!load) {
+      externalHashesByPayer.set(payerKey, new Set());
+      return externalHashesByPayer.get(payerKey)!;
+    }
+    if (!load.ok) {
+      externalFailed.add(payerKey);
+      return null;
+    }
+    externalHashesByPayer.set(payerKey, load.txHashes);
+    return load.txHashes;
+  };
+
+  const open: OpenUnrecordedItem[] = [];
+  const byPayer = new Map<string, OpenCandidate[]>();
+  for (const c of merged.values()) {
+    const key = `${c.network}\0${normalizePayerForKey(c.network, c.payer)}`;
+    const list = byPayer.get(key);
+    if (list) list.push(c);
+    else byPayer.set(key, [c]);
+  }
+
+  for (const [payerKey, items] of byPayer) {
+    const [network] = payerKey.split("\0");
+    const payer = items[0]!.payer;
+    let hashes = input.txCache.get(network);
+    if (!hashes) {
+      hashes = await input.loadTxHashes(network);
+      input.txCache.set(network, hashes);
+    }
+    let extFrom = Date.parse(items[0]!.windowFrom);
+    let extTo = Date.parse(items[0]!.windowTo);
+    for (const it of items) {
+      extFrom = Math.min(extFrom, Date.parse(it.windowFrom));
+      extTo = Math.max(extTo, Date.parse(it.windowTo));
+    }
+    const external =
+      Number.isFinite(extFrom) && Number.isFinite(extTo)
+        ? await ensureExternal(network, payer, new Date(extFrom), new Date(extTo))
+        : await ensureExternal(network, payer, new Date(0), new Date(input.deadlineAt));
+
+    for (const c of items) {
+      if (isReviewedTx(input.reviewed, c.network, c.tx)) continue;
+      if (txHashOnLedger(c.network, c.tx, hashes)) continue;
+      if (external === null) {
+        open.push({ network: c.network, payer: c.payer, tx: c.tx, firstSeenAt: c.firstSeenAt });
+        continue;
+      }
+      if (txHashOnLedger(c.network, c.tx, external)) continue;
+      open.push({ network: c.network, payer: c.payer, tx: c.tx, firstSeenAt: c.firstSeenAt });
+    }
+  }
+
+  open.sort(
+    (a, b) => a.network.localeCompare(b.network) || a.payer.localeCompare(b.payer) || a.tx.localeCompare(b.tx),
+  );
+  return open;
+}
+
+async function defaultLoadHistory(): Promise<PayerReconcileHistoryLoad> {
+  if (!getDb()) return { ok: false, reason: "history_unreadable" };
+  try {
+    return { ok: true, items: await listHistoricalUnrecordedTxsFromRuns() };
+  } catch {
+    return { ok: false, reason: "history_unreadable" };
+  }
+}
+
 /** 照合の回全体が ok か。読めた範囲が 36 時間を超えて遅れているチェーンがあれば、status が ok でも ok にしない。 */
-export function payerReconcileOk(chains: readonly PayerReconcileChainResult[], totalUnrecorded: number): boolean {
+export function payerReconcileOk(
+  chains: readonly PayerReconcileChainResult[],
+  totalUnrecorded: number,
+  opts?: { reviewedListUnreadable?: boolean; historyLoadFailed?: boolean },
+): boolean {
+  if (opts?.reviewedListUnreadable || opts?.historyLoadFailed) return false;
   if (totalUnrecorded !== 0) return false;
   return chains.every((c) => {
     if (c.status === "not_configured") return !(c.recentPurchases > 0);
@@ -716,6 +883,8 @@ export async function runPayerReconcile(options: {
   loadRecoverLateLastSuccess?: () => Promise<Date | null>;
   countRecentPurchases?: (network: string, since: Date) => Promise<number>;
   loadExternalLedger?: LoadExternalLedger;
+  loadHistory?: () => Promise<PayerReconcileHistoryLoad>;
+  loadReviewed?: () => PayerReconcileReviewedLoad;
   onUnrecorded?: (detail: string) => void;
   onUnavailable?: (detail: string) => void;
   persistRun?: (result: PayerReconcileResult) => Promise<void>;
@@ -731,7 +900,16 @@ export async function runPayerReconcile(options: {
   const loadNetworks = options.loadNetworks ?? loadPayerNetworks;
   const loadTxHashes = options.loadTxHashes ?? loadPurchaseTxHashes;
   const countRecent = options.countRecentPurchases ?? countRecentPurchases;
-  const loadExternalLedger = options.loadExternalLedger ?? loadPayerExternalLedger;
+  const dayCache: ExternalLedgerDayCache = new Map();
+  const loadExternalLedger =
+    options.loadExternalLedger ??
+    (async (network, payer, window, deadlineAt) => {
+      const ledger = externalLedgerFor(network, payer);
+      if (!ledger) return null;
+      return loadExternalLedgerTxHashes(ledger, window, { deadlineAt, dayCache });
+    });
+  const loadHistory = options.loadHistory ?? defaultLoadHistory;
+  const reviewed = options.loadReviewed?.() ?? loadPayerReconcileReviewedTxs();
   const loadWindowFrom = options.loadWindowFrom ?? loadIncrementalWindowFrom;
   const saveWindowEnd = options.saveWindowEnd ?? saveIncrementalWindowEnd;
   const persistRun = options.persistRun ?? (getDb() ? insertPayerReconcileRun : async () => {});
@@ -756,6 +934,7 @@ export async function runPayerReconcile(options: {
     purchaseLookbackSince,
     txCache,
     checkpointEnds,
+    reviewed,
   };
 
   const chains: PayerReconcileChainResult[] = (
@@ -772,19 +951,53 @@ export async function runPayerReconcile(options: {
     )
   ).flat();
 
-  const totalUnrecorded = chains.reduce((n, c) => n + chainUnrecorded(c), 0);
+  const historyLoad = await loadHistory();
+  const openUnrecorded =
+    historyLoad.ok === true
+      ? await resolveOpenUnrecorded({
+          at: now.toISOString(),
+          chains,
+          history: historyLoad.items,
+          reviewed,
+          loadTxHashes,
+          txCache,
+          loadExternalLedger,
+          deadlineAt,
+          dayCache,
+        })
+      : await resolveOpenUnrecorded({
+          at: now.toISOString(),
+          chains,
+          history: [],
+          reviewed,
+          loadTxHashes,
+          txCache,
+          loadExternalLedger,
+          deadlineAt,
+          dayCache,
+        });
+  const totalUnrecorded = openUnrecorded.length;
+  const windowOnlyUnrecorded = chains.reduce((n, c) => n + chainUnrecorded(c), 0);
+  const carryoverUnrecorded = Math.max(0, totalUnrecorded - windowOnlyUnrecorded);
   const totalNotConfigured = chains.filter((c) => c.status === "not_configured").length;
   const anyUnavailable = chains.some((c) => c.status === "unavailable");
-  if (totalUnrecorded > 0) {
+  const reviewedListUnreadable = reviewed.ok === false && reviewed.unreadable;
+  if (totalUnrecorded > 0 || carryoverUnrecorded > 0) {
     const detail = chains
       .filter((c) => chainUnrecorded(c) > 0)
       .map(
         (c) =>
-          `${c.network} payer=${payeeId(c.network, c.payer) ?? c.payer}: ${chainUnrecorded(c)} unrecorded (${(c.status === "ok" || c.status === "unavailable") && c.unrecordedTxs ? c.unrecordedTxs.join(", ") : ""})`,
+          `${c.network} payer=${payeeId(c.network, c.payer) ?? c.payer}: ${chainUnrecorded(c)} unrecorded in window${carryoverUnrecorded > 0 ? ` (${carryoverUnrecorded} open carryover)` : ""} (${(c.status === "ok" || c.status === "unavailable") && c.unrecordedTxs ? c.unrecordedTxs.join(", ") : ""})`,
       )
       .join("; ");
-    if (options.onUnrecorded) options.onUnrecorded(detail);
-    else logServerErrorSafe(LOG_TAG_PAYER_RECONCILE_UNRECORDED, new Error(detail));
+    const withCarryoverOnly =
+      detail === "" && carryoverUnrecorded > 0
+        ? `${carryoverUnrecorded} open carryover unrecorded payer transfer(s)`
+        : detail;
+    if (withCarryoverOnly) {
+      if (options.onUnrecorded) options.onUnrecorded(withCarryoverOnly);
+      else logServerErrorSafe(LOG_TAG_PAYER_RECONCILE_UNRECORDED, new Error(withCarryoverOnly));
+    }
   }
 
   if (anyUnavailable) {
@@ -811,10 +1024,18 @@ export async function runPayerReconcile(options: {
     windowFrom: globalFrom,
     windowTo: defaultWindow.to.toISOString(),
     chains,
-    ok: payerReconcileOk(chains, totalUnrecorded),
+    ok: payerReconcileOk(chains, totalUnrecorded, {
+      reviewedListUnreadable,
+      historyLoadFailed: !historyLoad.ok,
+    }),
     totalUnrecorded,
     totalNotConfigured,
     anyUnavailable,
+    openUnrecorded,
+    ...(reviewedListUnreadable
+      ? { reviewedListUnreadable: true, reviewedListReason: REVIEWED_LIST_UNREADABLE }
+      : {}),
+    ...(!historyLoad.ok ? { historyLoadFailed: true, historyLoadReason: historyLoad.reason } : {}),
   };
 
   try {

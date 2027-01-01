@@ -1,0 +1,3 @@
+## 2026-12-29 Payer reconcile keeps unexplained transfers open
+
+Payer reconcile keeps counting a transfer as unrecorded after it first appears in `unrecordedTxs`, until it shows up on the purchase ledger, the payer external ledger, or the production-only reviewed list in `PAYER_RECONCILE_REVIEWED_TXS`. Reviewed transaction hashes and reasons stay out of the repo, logs, and cron responses. Only counts and `explained` are exposed.
