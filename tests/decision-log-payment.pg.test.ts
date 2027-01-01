@@ -883,6 +883,39 @@ if (!TEST_DB) {
       assert.equal(res.status, 200);
     });
 
+    test("a body above the cap is refused without reading the rest, with no content-length", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const db = getDb()!;
+      const { secret } = await consentKey(db, "pay-body-cap");
+      const { handleDecisionLogPayment, DECISION_LOG_PAYMENT_BODY_MAX } = await import("@/lib/decision-log/payment");
+      let sent = 0;
+      let cancelled = false;
+      const chunk = new TextEncoder().encode("x".repeat(1024));
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          sent += chunk.byteLength;
+          // 読み続ける実装でも試験が終わるように、1 MiB で閉じる
+          if (sent > 1024 * 1024) return controller.close();
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      const req = new NextRequest("http://localhost/api/v1/decision-log/payment", {
+        method: "POST",
+        headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+        body: stream,
+        duplex: "half",
+      } as ConstructorParameters<typeof NextRequest>[1]);
+      assert.equal(req.headers.get("content-length"), null);
+      const res = await handleDecisionLogPayment(req, fakeDeps(BLOCK_OK));
+      assert.equal(res.status, 400);
+      assert.equal(((await res.json()) as { error: string }).error, "invalid_body");
+      assert.equal(cancelled, true);
+      assert.ok(sent < DECISION_LOG_PAYMENT_BODY_MAX + 16 * 1024, `read ${sent} bytes`);
+    });
+
     test("resource_id listing lookup plan is not Seq Scan on 20k endpoints", async () => {
       const { getDb } = await import("@/lib/db/client");
       const C = await import("@/lib/ids/canonical");

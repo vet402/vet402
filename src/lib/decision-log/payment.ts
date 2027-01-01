@@ -1,5 +1,6 @@
 // POST /api/v1/decision-log/payment — 同意した鍵が Celo の支払い取引番号を届ける。
 // 照合の純関数と、鍵つき HTTP の入口。答えとログに鍵・URL の query・他人の行を出さない。
+import { readBodyCappedDetailed } from "@/lib/net/read-capped";
 import { NextResponse } from "next/server";
 import { sql, type SQLWrapper } from "drizzle-orm";
 import { errorBody } from "@/lib/api/error-body";
@@ -373,7 +374,12 @@ export async function handleDecisionLogPayment(
     if (Number.isFinite(declared) && declared > DECISION_LOG_PAYMENT_BODY_MAX) {
       return jsonError(400, "invalid_body", DECISION_LOG_PAYMENT_MESSAGE.invalid_body);
     }
-    raw = await request.text();
+    // content-length が無い・嘘の要求でも、上限を超えた分は受け取らない。
+    const read = await readBodyCappedDetailed(request, DECISION_LOG_PAYMENT_BODY_MAX + 1);
+    if (read.error !== null || read.bytes > DECISION_LOG_PAYMENT_BODY_MAX) {
+      return jsonError(400, "invalid_body", DECISION_LOG_PAYMENT_MESSAGE.invalid_body);
+    }
+    raw = read.text;
   } catch {
     return jsonError(400, "invalid_body", DECISION_LOG_PAYMENT_MESSAGE.invalid_body);
   }
