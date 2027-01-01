@@ -443,8 +443,7 @@ export function l1WindowPurchasesFeed90DistinctSql(activeEpSubquery: SQL, window
            w.declared_amount, w.declared_pay_to, w.has_auth_nonce, w.paid_content_type, w.receipt_present, w.receipt_success,
            w.receipt_error_reason, w.example_input
     FROM (
-      SELECT DISTINCT ON (pu.endpoint_id, pu.network)
-             pu.endpoint_id, pu.attempted_at, pu.status, pu.latency_ms, pu.http_status_paid, pu.payload_non_empty,
+      SELECT pu.endpoint_id, pu.attempted_at, pu.status, pu.latency_ms, pu.http_status_paid, pu.payload_non_empty,
              pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units,
              pu.payer, pu.pay_to, pu.asset, pu.auth_nonce,
              pu.settlement_verified, pu.raw_response_meta, pu.raw_settlement,
@@ -452,13 +451,17 @@ export function l1WindowPurchasesFeed90DistinctSql(activeEpSubquery: SQL, window
              CASE WHEN pu.l2_schema = 'mismatch' THEN pu.challenge_402 #> '{document,extensions,bazaar,info,output,example}' END AS live_output_example,
              pu.blind_until,
              ${feedL1WindowClassifyColumnsSql}
-      FROM x402_l1_purchases pu
-      INNER JOIN (${activeEpSubquery}) ep ON ep.id = pu.endpoint_id
+      FROM (
+        SELECT DISTINCT ON (pu.endpoint_id, pu.network) pu.id
+        FROM x402_l1_purchases pu
+        INNER JOIN (${activeEpSubquery}) ep ON ep.id = pu.endpoint_id
+        WHERE pu.attempted_at > now() - ${windowInterval}
+          AND ${sql.raw(deliveredPredicate("pu"))}
+          AND ${sql.raw(publicPurchaseVisible("pu"))}
+        ORDER BY pu.endpoint_id, pu.network, pu.attempted_at DESC, pu.tx_hash DESC
+      ) latest
+      INNER JOIN x402_l1_purchases pu ON pu.id = latest.id
       INNER JOIN x402_endpoints e ON e.id = pu.endpoint_id
-      WHERE pu.attempted_at > now() - ${windowInterval}
-        AND ${sql.raw(deliveredPredicate("pu"))}
-        AND ${sql.raw(publicPurchaseVisible("pu"))}
-      ORDER BY pu.endpoint_id, pu.network, pu.attempted_at DESC, pu.tx_hash DESC
     ) w
   `;
 }
