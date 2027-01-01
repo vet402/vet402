@@ -65,6 +65,7 @@
     "requiredInputSignSkippedByHost": {},
     "requiredInputSignSkips": [],
     "retestCandidates": 0,
+    "sampleIdRebuySkipped": 0,
     "sellerCapped": 0,
     "sellerRequestCandidates": 0,
     "sellerRequestSkips": [],
