@@ -79,6 +79,7 @@ import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import { parseCallFilter, payAssetForMaxUsd, type LeftOutCounts } from "@/lib/find/call-filter";
 import { payFilterMessage } from "@/lib/find/pay-filter-help";
+import { FIND_PROTECT_TERMS_UNAVAILABLE } from "@/lib/protect-terms/copy";
 import { shownCheck, shownOthers, checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
 import { fewerThanLimit, filteredOut, noMatchOf } from "@/lib/find/find-help";
 import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION, SELLER_TEXT_MAX_CHARS, SELLER_TEXT_SHORT_CHARS, sellerDescription } from "@/lib/find/seller-text";
@@ -99,6 +100,8 @@ import {
   p14FindDiscoveryFiltersEnabled,
 } from "@/lib/find/find-discovery-query";
 import { CapabilityTagsTableMissingError } from "@/lib/find/reads";
+import { protectTermsDisplayEnabled } from "@/lib/protect-terms/config";
+import { loadProtectOrdersForHost } from "@/lib/protect-orders/load";
 import { mandateVerifyEnabled } from "@/lib/mandate/config";
 import {
   agentTrustProfileEnabled,
@@ -1561,6 +1564,8 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
     }
   }
 
+  const protect_orders = await loadProtectOrdersForHost(host);
+
   const fitted = fitBudget<CheckEndpointOutput>(
     {
       host,
@@ -1582,6 +1587,7 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
       truncated: false,
       ...(seller_attestation !== undefined ? { seller_attestation } : {}),
       ...(seller_attestation_unavailable ? { seller_attestation_unavailable } : {}),
+      ...(protect_orders ? { protect_orders } : {}),
     },
     ["listings", "l1_failure_modes", "listed_in", "l1_purchases"],
   );
@@ -1652,8 +1658,10 @@ export async function findSellers(
   const payWith = payParse.value;
   const maxUsd = callParse.value?.maxUsd ?? null;
   const maxMicros = callParse.value?.maxMicros ?? null;
+  const { protectTermsDisplayEnabled } = await import("@/lib/protect-terms/config");
+  const termsDisplayOn = protectTermsDisplayEnabled();
   const discoveryOn = p14FindDiscoveryFiltersEnabled();
-  if (!discoveryOn) {
+  if (!discoveryOn && !termsDisplayOn) {
     if (input.protect_supported === true) return FIND_DISCOVERY_FILTER_REASON_CODE;
     const raw = input.capability_tags;
     if (raw && raw.some((t) => typeof t === "string" && t.trim().length > 0)) {
@@ -1710,11 +1718,14 @@ export async function findSellers(
   if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), FIND_LIMIT_MAX);
   const includeSellerText = input.include_seller_text !== false;
-  const readCtx = blendOn
+  const termsFilterActive = termsDisplayOn && input.protect_supported === true;
+  const widePool = blendOn || termsFilterActive;
+  const readCtx = widePool
     ? ({
         requireCapabilityTagsTable: filterActive && tagCheck.tags.length > 0,
-        includeCapabilityTags: true,
+        includeCapabilityTags: blendOn,
         discoveryFilterActive: filterActive,
+        termsFilterActive,
         // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
         ...(payWith ? { payWithActive: true } : {}),
         ...(pathRegex ? { pathRegex } : {}),
@@ -1726,7 +1737,7 @@ export async function findSellers(
     ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
     : null;
   const registry = sellerRegistration?.registry ?? null;
-  if (input.protect_supported === true && registry?.ok === false) {
+  if (input.protect_supported === true && !termsDisplayOn && registry?.ok === false) {
     throw new ProtectRegistryUnavailableError();
   }
   const [pool, untestedLists] = await Promise.all([
@@ -1738,20 +1749,33 @@ export async function findSellers(
   if (filterActive && tagCheck.tags.length > 0) {
     listings = listings.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
   }
-  if (input.protect_supported === true && registry) {
+  const listingsBeforeTerms = listings.slice();
+  if (input.protect_supported === true && !termsDisplayOn && registry) {
     listings = listings.filter(
       (s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)) === true,
     );
   }
 
   const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
-  const protectMeta = blendOn && registry ? await buildFindProtectRankMeta(getDb(), listings, registry) : null;
+  const protectMeta = blendOn && registry ? await buildFindProtectRankMeta(getDb(), listingsBeforeTerms, registry) : null;
   const protectRanking = !blendOn
     ? null
     : protectMeta
       ? protectFindRankingFromMeta(protectMeta)
       : await protectFindRankingForListings(listings);
-  const readCap = deps.checkFindRows ? checkedReadCap(limit) : limit;
+  // 戻る条件の絞り込みは、上位だけでなく読んだ全部にかける（GET /api/v1/find と同じ）。
+  const terms = termsFilterActive ? await import("@/lib/protect-terms/find-filter") : null;
+  if (terms) {
+    const kept = await terms.filterFindListingsByProtectTerms(
+      listings,
+      (deps.now?.() ?? new Date()).getTime(),
+      () => terms.BEFORE_VERDICT,
+      payWith?.network ?? null,
+    );
+    if (!kept.ok && kept.kind === "unavailable") throw new terms.ProtectTermsFindUnavailableError();
+    listings = kept.ok ? kept.listings : [];
+  }
+  const readCap = terms ? listings.length : deps.checkFindRows ? checkedReadCap(limit) : limit;
   let ranked = payWith ? null : rankFindAlternatives(listings, null, readCap, job, protectRanking);
   let rankWithout: RankWithout = (blocked) =>
     rankFindAlternatives(withoutBlocked(listings, blocked), null, readCap, job, protectRanking).alternatives;
@@ -1794,7 +1818,11 @@ export async function findSellers(
   if (filterActive && tagCheck.tags.length > 0) {
     untestedPool = untestedPool.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
   }
-  if (input.protect_supported === true && registry) {
+  if (terms) {
+    const kept = await terms.filterFindListingsByProtectTerms(untestedPool, (deps.now?.() ?? new Date()).getTime(), () => terms.BEFORE_VERDICT, null);
+    if (!kept.ok && kept.kind === "unavailable") throw new terms.ProtectTermsFindUnavailableError();
+    untestedPool = kept.ok ? kept.listings : [];
+  } else if (input.protect_supported === true && registry) {
     untestedPool = untestedPool.filter(
       (s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)) === true,
     );
@@ -1803,16 +1831,63 @@ export async function findSellers(
   // 用途の仕事は広く読んで判定を通すので、件数はここで切る。
   const untestedRead = payWith ? [] : pathRegex ? fitInputFirst(shown, untestedPool).slice(0, FIND_UNTESTED_MAX) : fitInputFirst(shown, untestedPool);
   const pay = payPickOf(payWith, payRecords, shown);
+  let protectPreviews = new Map<string, import("@/lib/protect-terms/find-filter").ProtectTermsFindPreview>();
+  let termsEmpty = false;
+  if (terms && ranked) {
+    const { filterFindListingsByProtectTerms, findListingVerdict, ProtectTermsFindUnavailableError } = terms;
+    const ordered = ranked.alternatives;
+    const rowsForCheck = ordered.map((s) => ({
+      observatoryId: s.observatoryId,
+      url: s.url,
+      method: s.method,
+      network: s.network,
+    }));
+    const checks =
+      deps.checkFindRows && rowsForCheck.length > 0 ? await deps.checkFindRows(rowsForCheck, payWith?.network ?? null) : null;
+    const filtered = await filterFindListingsByProtectTerms(
+      ordered,
+      (deps.now?.() ?? new Date()).getTime(),
+      (s) => findListingVerdict(checks?.get(s.observatoryId) ?? null),
+      payWith?.network ?? null,
+    );
+    if (!filtered.ok) {
+      if (filtered.kind === "unavailable") throw new ProtectTermsFindUnavailableError();
+      termsEmpty = true;
+      ranked = { ...ranked, alternatives: [] };
+    } else {
+      protectPreviews = filtered.previews;
+      ranked = { ...ranked, alternatives: filtered.listings };
+    }
+    const afterTerms = ranked.alternatives;
+    rankWithout =
+      payWith !== null
+        ? async (blocked) =>
+            blocked.size === 0 ? afterTerms : fitInputFirst(shown, withoutBlocked(afterTerms, blocked), pay)
+        : (blocked) => fitInputFirst(shown, withoutBlocked(afterTerms, blocked), pay);
+  }
   // 売り手の候補と、未購入の出品の両方を、check と同じ判定に通す（どちらも BLOCK は出さない）。
   const [picked, untestedChecks] = deps.checkFindRows
     ? await readChecks(() => Promise.all([pickChecked(async (blocked) => fitInputFirst(shown, await rankWithout(blocked), pay), limit, deps.checkFindRows!, pay), deps.checkFindRows!(untestedRead)]))
     : [null, null];
   const chosen = picked ? picked.rows : fitInputFirst(shown, ranked!.alternatives, pay);
-  const untested = untestedRead.filter((s) => untestedChecks?.get(s.observatoryId)?.recommendation !== "BLOCK");
+  let untested = untestedRead.filter((s) => untestedChecks?.get(s.observatoryId)?.recommendation !== "BLOCK");
   const excludedBlock = picked ? { excluded_block: picked.excludedBlock + untestedRead.length - untested.length, checked_not_shown: picked.notShown } : {};
 
-  if (phraseJob && ranked!.alternatives.length === 0 && untestedRead.length === 0) return unreadAnswer(pool.fetchedAt);
+  if (!termsEmpty && phraseJob && ranked!.alternatives.length === 0 && untestedRead.length === 0) return unreadAnswer(pool.fetchedAt);
   const details = await listingDetailsOrEmpty(deps.listingDetails ?? null, chosen.map((s) => s.observatoryId));
+
+  if (terms && untested.length > 0) {
+    const kept = await terms.filterFindListingsByProtectTerms(untested, (deps.now?.() ?? new Date()).getTime(), (s) => terms.findListingVerdict(untestedChecks?.get(s.observatoryId) ?? null), null);
+    if (!kept.ok && kept.kind === "unavailable") throw new terms.ProtectTermsFindUnavailableError();
+    untested = kept.ok ? kept.listings : [];
+    if (kept.ok) protectPreviews = new Map([...protectPreviews, ...kept.previews]);
+    if (untested.length > 0) termsEmpty = false;
+  }
+  if (termsDisplayOn && !terms && picked) {
+    const { findListingVerdict, protectPreviewsForRows } = await import("@/lib/protect-terms/find-filter");
+    const checkOf = (id: string) => picked.checks.get(id) ?? untestedChecks?.get(id) ?? null;
+    protectPreviews = await protectPreviewsForRows([...chosen, ...untested], (deps.now?.() ?? new Date()).getTime(), (s) => findListingVerdict(checkOf(s.observatoryId)), payWith?.network ?? null);
+  }
 
   const mapSeller = (s: FindListing) => {
     const detail = details?.get(s.observatoryId);
@@ -1839,13 +1914,15 @@ export async function findSellers(
       call_with: includeSellerText ? (details === null ? callWithUnreadable(s) : namedUnmarked(callWithFor(s, detail?.declared))) : callWithoutSellerText(s),
       ...(payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {}),
     };
-    if (!blendOn) return base;
+    const preview = protectPreviews.get(s.observatoryId);
+    if (!blendOn) return { ...base, ...(preview ? { protect_terms: preview } : {}) };
     const meta = protectMeta!.get(s.resourceKey.toLowerCase());
     return {
       ...base,
       protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
       protect_supported: meta?.protect_supported ?? false,
       ...capabilityTagsPublicFields(s),
+      ...(preview ? { protect_terms: preview } : {}),
     };
   };
 
@@ -1865,6 +1942,8 @@ export async function findSellers(
       ...excludedBlock,
       ...(sellers.length > 0
         ? {}
+        : terms && termsEmpty
+          ? { no_match: { ...terms.protectTermsFindNoMatchBody().no_match, closest_jobs: [] } }
         : picked?.excludedBlock
           ? { no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
           : phraseJob
@@ -1877,6 +1956,7 @@ export async function findSellers(
         price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
         network: s.network,
         record_url: recordUrlOf(s.observatoryId),
+        ...(protectPreviews.has(s.observatoryId) ? { protect_terms: protectPreviews.get(s.observatoryId)! } : {}),
       })),
       method_url: METHOD_URL,
       rate_formula: FIND_RATE_FORMULA,
@@ -2003,6 +2083,10 @@ async function guarded(state: McpRequestState, tool: string, run: () => Promise<
       state.unavailable = true;
       return { isError: true, content: [{ type: "text", text: JSON.stringify(FIND_CHECK_UNREADABLE) }] };
     }
+    if ((error as { code?: unknown } | null)?.code === "protect_terms_unavailable") {
+      state.unavailable = true;
+      return { isError: true, content: [{ type: "text", text: JSON.stringify(FIND_PROTECT_TERMS_UNAVAILABLE) }] };
+    }
     if (error instanceof ProtectRegistryUnavailableError) {
       state.unavailable = true;
       const body = protectUnavailableBody("bridge_unavailable");
@@ -2027,7 +2111,10 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         title: TOOL_TEXT.find_x402_sellers.title,
         description: TOOL_TEXT.find_x402_sellers.description,
         // 絞り込みが切ってある間、この 2 つは送ると断られる。
-        hiddenInputs: p14FindDiscoveryFiltersEnabled() ? [] : ["protect_supported", "capability_tags"],
+        hiddenInputs: [
+          ...(p14FindDiscoveryFiltersEnabled() || protectTermsDisplayEnabled() ? [] : ["protect_supported"]),
+          ...(p14FindDiscoveryFiltersEnabled() ? [] : ["capability_tags"]),
+        ],
         inputSchema: findSellersInput,
         outputSchema: findSellersOutput,
         annotations: { title: TOOL_TEXT.find_x402_sellers.title, ...ANNOTATIONS },
@@ -2077,7 +2164,9 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         const summary = beforePaySummary(compared, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
         const paying = summary.do === "pay";
-        const answer = { ...withSentOfferVerdict(withReadableTerms(seller, url), sentOfferFit(compared, sent), summary.next) };
+        const { attachProtectTermsToCheck, protectCheckAttachInputOf } = await import("@/lib/protect-terms/attach");
+        const readable = { ...withSentOfferVerdict(withReadableTerms(seller, url), sentOfferFit(compared, sent), summary.next) };
+        const answer = await attachProtectTermsToCheck(readable, protectCheckAttachInputOf(seller, parsedNet.pickOpts.network));
         return ok({
           summary,
           ...answer,

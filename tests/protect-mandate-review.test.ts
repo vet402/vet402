@@ -81,7 +81,7 @@ test("review high1: delegate self-signature is not mandate_valid", async () => {
         locator: "https://issuer.example/mandate-revocations.json",
       },
       issued_at: "2026-01-01T00:00:00.000Z",
-      expires_at: "2027-01-01T00:00:00.000Z",
+      expires_at: "2099-01-01T00:00:00.000Z",
     },
     account,
   );
@@ -150,7 +150,7 @@ test("review mid3: allowed_origins_hash null rejects every origin", async () => 
         locator: "https://issuer.example/mandate-revocations.json",
       },
       issued_at: "2026-01-01T00:00:00.000Z",
-      expires_at: "2027-01-01T00:00:00.000Z",
+      expires_at: "2099-01-01T00:00:00.000Z",
     },
     account,
   );
@@ -490,7 +490,7 @@ test("review r3 low1: unparseable issued_at is not mandate_expired", async () =>
   const mandate = await buildMinimalExactMandate({
     amountBase: 1n,
     issuedAt: "not-a-datetime",
-    expiresAt: "2027-01-01T00:00:00.000Z",
+    expiresAt: "2099-01-01T00:00:00.000Z",
   });
   const out = await verifyMandate(
     {

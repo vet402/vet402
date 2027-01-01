@@ -6,6 +6,7 @@ import {
 import { CALL_FILTER_QUERY_KEYS } from "@/lib/find/call-filter";
 import { PAY_WITH_QUERY_KEYS } from "@/lib/find/pay-with";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
+import { protectTermsDisplayEnabled } from "@/lib/protect-terms/config";
 
 export const FIND_QUERY_BASE = ["url", "q"] as const;
 export const FIND_QUERY_DISCOVERY = ["protect_supported", "capability_tags"] as const;
@@ -19,15 +20,19 @@ function payOrCallFilterSent(searchParams: URLSearchParams): boolean {
   );
 }
 
-/** Query names permitted for this request (unknown names → 400 invalid_query). */
-export function allowedFindQueryKeys(searchParams: URLSearchParams): readonly string[] {
+/**
+ * Query names permitted for this request (unknown names → 400 invalid_query).
+ * termsOn は、戻る条件の絞り込みを読む口か。有料の find は読まないので false を渡す。
+ */
+export function allowedFindQueryKeys(searchParams: URLSearchParams, termsOn = protectTermsDisplayEnabled()): readonly string[] {
   const payCall = payOrCallFilterSent(searchParams)
     ? [...PAY_WITH_QUERY_KEYS, ...CALL_FILTER_QUERY_KEYS]
     : [];
-  if (protectRankingBlendEnabled()) return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY, ...payCall];
-  for (const key of FIND_QUERY_DISCOVERY) {
-    if (searchParams.has(key)) return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY, ...payCall];
+  if (protectRankingBlendEnabled() || searchParams.has("capability_tags") || (!termsOn && searchParams.has("protect_supported"))) {
+    return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY, ...payCall];
   }
+  // capability_tags は順位の切り替えのまま。戻る条件だけが入の間は、使えると案内しない。
+  if (termsOn) return [...FIND_QUERY_BASE, "protect_supported", ...payCall];
   return [...FIND_QUERY_BASE, ...payCall];
 }
 
@@ -107,7 +112,7 @@ export function mcpFindDiscoveryExtended(input: {
   return mcpFindDiscoveryBlendEnabled();
 }
 
-export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDiscoveryParse {
+export function parseFindDiscoveryOptions(searchParams: URLSearchParams, termsOn = protectTermsDisplayEnabled()): FindDiscoveryParse {
   const blendOn = p14FindDiscoveryFiltersEnabled();
   const hasProtect = searchParams.has("protect_supported");
   const hasTags = searchParams.has("capability_tags");
@@ -123,7 +128,7 @@ export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDi
   let capabilityTags: CapabilityTagV1[] = [];
   if (hasTags) {
     const parts = parseCapabilityTagsParam(searchParams.get("capability_tags"));
-    if (!blendOn && parts && parts.length > 0) {
+    if (!blendOn && !termsOn && parts && parts.length > 0) {
       return {
         ok: false,
         error: "discovery_filter_unavailable",
@@ -142,12 +147,21 @@ export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDi
     capabilityTags = tagCheck.tags;
   }
 
+  const protectOnly = protectSupportedFilter && capabilityTags.length === 0;
   const filterRequested = protectSupportedFilter || capabilityTags.length > 0;
-  if (!blendOn && filterRequested) {
+  const termsProtectOnlyOk = termsOn && protectOnly;
+  if (!blendOn && filterRequested && !termsProtectOnlyOk) {
     return {
       ok: false,
       error: "discovery_filter_unavailable",
       reason_code: FIND_DISCOVERY_FILTER_REASON_CODE,
+    };
+  }
+
+  if (termsProtectOnlyOk && !blendOn) {
+    return {
+      ok: true,
+      options: { extended: false, filterActive: true, protectSupportedFilter: true, capabilityTags: [] },
     };
   }
 

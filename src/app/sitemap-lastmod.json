@@ -83,7 +83,7 @@
   "src/app/rwa/[address]/page.tsx": "2027-01-01",
   "src/app/rwa/page.tsx": "2026-12-26",
   "src/app/security/page.tsx": "2026-12-26",
-  "src/app/sellers/[host]/page.tsx": "2026-12-26",
+  "src/app/sellers/[host]/page.tsx": "2027-01-01",
   "src/app/sellers/fix-first/page.tsx": "2026-12-26",
   "src/app/sellers/page.tsx": "2026-12-26",
   "src/app/sellers/plan/page.tsx": "2026-12-30",

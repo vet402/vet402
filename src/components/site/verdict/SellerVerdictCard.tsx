@@ -3,7 +3,23 @@
 import { useEffect, useState } from "react";
 import { VerdictCardView } from "@/components/site/verdict/VerdictCardView";
 import { verdictCardDataFromCheck, type VerdictCardData } from "@/lib/verdict/card-data";
+import { protectTermsT1 } from "@/lib/protect-terms/copy";
 import { checkApiPath, checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
+
+function protectLineOf(check: CheckJson | null | undefined): string | null {
+  const pt = check && "protect_terms" in check ? (check as CheckJson & { protect_terms?: { order_min_usdc: string; order_max_usdc: string; required_keys: string[]; payer_can_reclaim_after_seconds_max: number; as_of: string; network: string } }).protect_terms : undefined;
+  if (!pt) return null;
+  const asOfMs = Date.parse(pt.as_of);
+  if (!Number.isFinite(asOfMs)) return null;
+  return protectTermsT1({
+    network: pt.network,
+    orderMinUsdc: pt.order_min_usdc,
+    orderMaxUsdc: pt.order_max_usdc,
+    requiredKeys: [...pt.required_keys],
+    payerCanReclaimAfterSecondsMax: pt.payer_can_reclaim_after_seconds_max,
+    asOfMs,
+  });
+}
 
 /**
  * U6 (2026-11-29, owner D5 approved): the verdict card at the top of /sellers/<host>.
@@ -40,9 +56,12 @@ export function SellerVerdictCard({
 }) {
   const source = { method, endpoint: endpointId };
   const [state, setState] = useState<
-    { kind: "loading" } | { kind: "ok"; data: VerdictCardData } | { kind: "error" } | { kind: "limit"; limit: number; getKeyUrl: string }
+    | { kind: "loading" }
+    | { kind: "ok"; data: VerdictCardData; protectLine: string | null }
+    | { kind: "error" }
+    | { kind: "limit"; limit: number; getKeyUrl: string }
   >(
-    initial ? { kind: "ok", data: verdictCardDataFromCheck(initial, listingUrl, checkApiUrl(listingUrl, source)) } : { kind: "loading" },
+    initial ? { kind: "ok", data: verdictCardDataFromCheck(initial, listingUrl, checkApiUrl(listingUrl, source)), protectLine: protectLineOf(initial) } : { kind: "loading" },
   );
 
   useEffect(() => {
@@ -62,7 +81,11 @@ export function SellerVerdictCard({
         }
         if (!res.ok) throw new Error(String(res.status));
         const body = (await res.json()) as CheckJson;
-        setState({ kind: "ok", data: verdictCardDataFromCheck(body, listingUrl, checkApiUrl(listingUrl, pin)) });
+        setState({
+          kind: "ok",
+          data: verdictCardDataFromCheck(body, listingUrl, checkApiUrl(listingUrl, pin)),
+          protectLine: protectLineOf(body),
+        });
       })
       .catch(() => {
         setState({ kind: "error" });
@@ -74,7 +97,18 @@ export function SellerVerdictCard({
     };
   }, [listingUrl, initial, method, endpointId]);
 
-  if (state.kind === "ok") return <VerdictCardView data={state.data} host={host} showListing />;
+  if (state.kind === "ok") {
+    return (
+      <>
+        <VerdictCardView data={state.data} host={host} showListing />
+        {state.protectLine ? (
+          <p className="mt-3 text-[0.8125rem] leading-relaxed text-brand-lift" data-testid="protect-terms-line">
+            {state.protectLine}
+          </p>
+        ) : null}
+      </>
+    );
+  }
   return (
     <section
       className="flex min-h-[22rem] w-full items-center justify-center border border-hair bg-ground p-4 text-[0.8125rem] text-brand-lift"
