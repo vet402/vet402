@@ -1,7 +1,7 @@
-import { chooseBuyRoute, knownState, nothingBoughtAgain, ORDER_UNREAD, protectNeverUsed, readProtectOrder, readProtectPay, stateAfterProtectPay } from "./buy-route.js";
+import { buysDirectAgain, chooseBuyRoute, knownState, nothingBoughtAgain, ORDER_UNREAD, protectNeverUsed, readProtectOrder, readProtectPay, stateAfterProtectPay } from "./buy-route.js";
 import { acquireChild, ensureProtectUsedMark, protectNeverUsedFacts } from "./buy-tool-child.js";
 import { protectOutput, protectResponseFromPay, spentUsdFromPay, stopOutput } from "./buy-tool-output.js";
-import { paidMeanwhile, readBuySnapshot, readEarlier, snapshotToFacts } from "./buy-tool-snapshot.js";
+import { paidMeanwhile, readBoughtBefore, readBuySnapshot, readEarlier, snapshotToFacts } from "./buy-tool-snapshot.js";
 import { holdLateAnswer, takeLateAnswer } from "./buy-tool-state.js";
 import { ceilingNotes, MAX_PER_TX_USD_ENV, resolveMaxPerTxUsd } from "./ceiling.js";
 import { resolveEvmPayer } from "./payer.js";
@@ -75,7 +75,11 @@ async function resume(p) {
 async function stateNow(p, stateOf) {
     const { input, deps, snap, timing } = p;
     const state = stateOf(await readEarlier(input, deps, snap.setup, snap.signer));
-    return state === "not_paid" && (await paidMeanwhile(input, deps, snap.signer, timing.callStart)) ? "may_have_paid" : state;
+    if (state !== "not_paid")
+        return state;
+    if (await paidMeanwhile(input, deps, snap.signer, timing.callStart))
+        return "may_have_paid";
+    return snap.boughtBefore === null ? state : "paid";
 }
 /** From an answer of `protect_pay`, on time or late. The order and the records are read after it. */
 async function afterProtectPay(p, child, raw) {
@@ -121,7 +125,7 @@ async function payThroughProtect(p) {
     };
     const args = {
         url: input.url, method, max_usd: maxUsd, call_started_at_ms: timing.startedMs, privacy_level: "none", relay: "none",
-        ...(facts.buyAgain === null ? {} : { buy_again: facts.buyAgain }),
+        ...(facts.buyAgain === null || buysDirectAgain(facts) ? {} : { buy_again: facts.buyAgain }),
     };
     const pay = await child.call("protect_pay", args, deps.protectCallTimeoutMs);
     if (pay.fault === "changed") {
@@ -164,19 +168,21 @@ async function payDirect(p) {
         ...(timing.callStart === undefined ? {} : { callStart: timing.callStart }),
     });
     deps.onDirect?.(out);
-    return directOutput(out, p);
+    return directOutput(out, p, (await readBoughtBefore(input, deps, snap.signer)) ?? null);
 }
-function directOutput(out, p) {
-    const state = out.payment_state;
+function directOutput(out, p, bought) {
+    // Refused: what the caller wanted to buy again was still bought before.
+    const refusedAgain = out.payment_state === "not_paid" && p.facts.boughtBefore !== null;
+    const state = refusedAgain ? "paid" : out.payment_state;
     const arrived = state === "paid" && (out.response?.body_preview?.length ?? 0) > 0;
     return {
-        summary: [p.decision.reason, out.summary, ...p.notes].filter(Boolean).join(" "),
+        summary: [refusedAgain ? nothingBoughtAgain(p.facts.buyAgain, false)?.summaryStart : p.decision.reason, out.summary, ...p.notes].filter(Boolean).join(" "),
         payment_state: state,
         route: "direct",
         refund_state: "none",
         spent_usd: out.spent_usd,
         response: out.response ?? null,
-        payment_info_hash: null,
+        payment_info_hash: bought,
         reason_codes: out.reason_codes ?? [],
         next_action: arrived ? "use_response" : state === "may_have_paid" ? "call_buy_again_same_input" : state === "not_paid" ? "stop" : "ask_human",
     };

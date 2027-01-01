@@ -292,11 +292,12 @@ test("A14c over the session budget, or without the mark, while another program p
   const over = { VOUCH_SESSION_MAX_USD: "0.01" };
   // Delivered, delivered, and signed by a program that ended before it had an answer.
   for (const [name, env, more] of [["session", over, {}], ["mark", {}, {}], ["killed", over, { killAfterDirectSign: true }]]) {
-    const w = world(t, { secondOrderDelayMs: 2000, ...more });
+    const w = world(t, { secondOrderDelayMs: 15_000, ...more });
     if (name === "mark") writeFileSync(join(w.dir, ".vet402/buy"), "");
     const waiting = w.start([buy()], { env });
     await w.until(() => existsSync(join(w.dir, "ordering")));
     await w.run([["safe_pay", { url: URL_A, maxUsd: 0.05 }]]);
+    writeFileSync(join(w.dir, "go-on"), "");
     const [r] = await waiting.done;
     assert.deepEqual([outOf(r).payment_state, w.signs(), w.calls("protect_pay").length], ["may_have_paid", 1, 0], name);
   }
@@ -409,6 +410,51 @@ test("A19b buy again, and another program pays for the same thing before Protect
   const [r] = await waiting.done;
   assert.equal(w.signs(), 2, "Protect does not sign on top of it");
   assert.equal(outOf(r).spent_usd, 0);
+});
+
+test("A32 the direct way: the same call never pays twice, also when its answer was lost, and buy_again pays one time", o, async (t) => {
+  const w = world(t, NOT_OFFERED);
+  const first = await one(w, buy());
+  assert.deepEqual([first.route, first.payment_state, w.signs()], ["direct", "paid", 1]);
+  assert.match(first.payment_info_hash, /^0x[0-9a-f]{64}$/);
+  for (let i = 0; i < 2; i += 1) {
+    const same = await one(w, buy());
+    assert.deepEqual([same.payment_state, same.spent_usd, same.response, same.payment_info_hash, w.signs()], ["paid", 0, null, first.payment_info_hash, 1]);
+    assert.match(same.summary, /already bought/);
+  }
+  const other = await one(w, buy({ buy_again: `0x${"12".repeat(32)}` }));
+  assert.deepEqual([other.payment_state, other.spent_usd, w.signs()], ["paid", 0, 1]);
+  const again = buy({ buy_again: first.payment_info_hash });
+  const second = await one(w, again);
+  assert.deepEqual([second.payment_state, second.spent_usd, w.signs()], ["paid", 0.01, 2]);
+  assert.notEqual(second.payment_info_hash, first.payment_info_hash);
+  // The answer of the second purchase is lost too: the same buy_again is the same purchase.
+  const replay = await one(w, again);
+  assert.deepEqual([replay.payment_state, replay.spent_usd, replay.payment_info_hash, w.signs()], ["paid", 0, second.payment_info_hash, 2]);
+  assert.match(replay.summary, /^This call bought nothing\./);
+});
+
+test("A32b what was bought directly is known when Protect is offered later, and buy_again then pays through Protect", o, async (t) => {
+  const w = world(t, NOT_OFFERED);
+  const first = await one(w, buy());
+  w.set({});
+  const same = await one(w, buy());
+  assert.deepEqual([same.payment_state, same.spent_usd, w.signs()], ["paid", 0, 1]);
+  const again = await one(w, buy({ buy_again: first.payment_info_hash }));
+  assert.deepEqual([again.route, again.payment_state, w.signs()], ["protect", "paid", 2]);
+  assert.deepEqual(w.events("wrong_input"), []);
+});
+
+test("A32c buy_again on the direct way that is refused buys nothing and still says the earlier purchase is paid", o, async (t) => {
+  const w = world(t, NOT_OFFERED);
+  const first = await one(w, buy());
+  const again = buy({ buy_again: first.payment_info_hash });
+  const limited = await one(w, again, { env: { VOUCH_MAX_PER_TX_USD: "0.005" } });
+  assert.deepEqual([limited.payment_state, limited.spent_usd, w.signs()], ["paid", 0, 1]);
+  assert.match(limited.summary, /^This call bought nothing\./);
+  w.set({ ...NOT_OFFERED, verdict: "BLOCK" });
+  const blocked = await one(w, again);
+  assert.deepEqual([blocked.payment_state, blocked.spent_usd, w.signs()], ["paid", 0, 1]);
 });
 
 test("A20 buy_again that names no purchase", o, async (t) => {

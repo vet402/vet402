@@ -159,6 +159,8 @@ export type BuyFacts = {
   readAgain: boolean;
   /** The `payment_info_hash` of an earlier answer, when the caller wants to buy that again. */
   buyAgain: string | null;
+  /** The newest purchase of this request on the spend ledger that is settled and was not made by Protect, as its `payment_info_hash`. */
+  boughtBefore: string | null;
   /** What `earlierPaymentState` says of this request. Leave it "may_have_paid" when that could not be read. */
   earlier: ToolPaymentState;
   verdict: BuyVerdict;
@@ -183,7 +185,7 @@ export type BuyRouteRule = {
   when: (f: BuyFacts) => boolean;
   act: BuyAction | ((f: BuyFacts) => BuyAction);
   /** `answer`: the answer of the action says it. `known`: {@link knownState}. */
-  state: "answer" | "known" | "may_have_paid" | ((f: BuyFacts) => "answer" | "known" | "may_have_paid");
+  state: "answer" | "known" | "paid" | "may_have_paid" | ((f: BuyFacts) => "answer" | "known" | "may_have_paid");
   reason: (f: BuyFacts) => string;
 };
 
@@ -198,6 +200,12 @@ export function knownState(order: OrderReading, earlier: ToolPaymentState): Tool
   if (order.state === "paid" || earlier === "paid") return "paid";
   const orderSaysNothingPaid = order.state === "none" || order.state === "returned" || (order.state === "open" && order.other !== null);
   return orderSaysNothingPaid && earlier === "not_paid" ? "not_paid" : "may_have_paid";
+}
+
+/** {@link knownState}, and a purchase that was paid directly and has its answer is "paid" too. */
+export function knownOf(f: Pick<BuyFacts, "order" | "earlier" | "boughtBefore">): ToolPaymentState {
+  const known = knownState(f.order, f.earlier);
+  return known === "not_paid" && f.boughtBefore !== null ? "paid" : known;
 }
 
 /** The reasons of Protect after which the same thing may be paid directly, with the words for each. */
@@ -216,6 +224,8 @@ function noRefundBecause(f: BuyFacts): string | null {
 }
 
 const VERDICTS_THAT_MAY_BUY: readonly BuyVerdict[] = ["allow", "warn", "no_record"];
+/** `buy_again` names the newest purchase that was paid directly. */
+export const buysDirectAgain = (f: BuyFacts): boolean => f.buyAgain !== null && f.boughtBefore !== null && f.buyAgain.toLowerCase() === f.boughtBefore.toLowerCase();
 const buysThisAgain = (f: BuyFacts): boolean => (f.order.state === "paid" || f.order.state === "returned") && sameOrder(f.buyAgain, f.order);
 
 /** For the rows that stop after Protect was asked: `order_open` and an unclear answer leave an earlier payment open. */
@@ -266,6 +276,14 @@ export const BUY_ROUTE_RULES: readonly BuyRouteRule[] = [
     },
   },
   {
+    // The answer can be lost after this server wrote it, and nobody here learns of that. So the same call never pays twice.
+    id: "bought_before",
+    when: (f) => f.boughtBefore !== null && !buysDirectAgain(f) && !buysThisAgain(f),
+    act: "stop",
+    state: "paid",
+    reason: () => "This was already bought, and its answer was sent. To buy it again, call buy with this payment_info_hash as buy_again.",
+  },
+  {
     id: "verdict",
     when: (f) => !VERDICTS_THAT_MAY_BUY.includes(f.verdict),
     act: "stop",
@@ -274,7 +292,7 @@ export const BUY_ROUTE_RULES: readonly BuyRouteRule[] = [
   },
   {
     id: "again_without_record",
-    when: (f) => f.buyAgain !== null && f.order.state === "none",
+    when: (f) => f.buyAgain !== null && f.order.state === "none" && !buysDirectAgain(f),
     act: "stop",
     state: knownUnlessUnclear,
     reason: () => "This computer has no record of the purchase that buy_again names. To buy it new, leave out buy_again.",
@@ -330,7 +348,7 @@ export function chooseBuyRoute(f: BuyFacts, rules: readonly BuyRouteRule[] = BUY
   return {
     act: typeof rule.act === "function" ? rule.act(f) : rule.act,
     rule: rule.id,
-    state: state === "known" ? knownState(f.order, f.earlier) : state,
+    state: state === "known" ? knownOf(f) : state,
     reason: rule.reason(f),
   };
 }

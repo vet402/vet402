@@ -102,6 +102,11 @@ export function knownState(order, earlier) {
     const orderSaysNothingPaid = order.state === "none" || order.state === "returned" || (order.state === "open" && order.other !== null);
     return orderSaysNothingPaid && earlier === "not_paid" ? "not_paid" : "may_have_paid";
 }
+/** {@link knownState}, and a purchase that was paid directly and has its answer is "paid" too. */
+export function knownOf(f) {
+    const known = knownState(f.order, f.earlier);
+    return known === "not_paid" && f.boughtBefore !== null ? "paid" : known;
+}
 /** The reasons of Protect after which the same thing may be paid directly, with the words for each. */
 const NO_REFUND_BECAUSE = {
     not_offered: "this seller does not offer Protect for it",
@@ -117,6 +122,8 @@ function noRefundBecause(f) {
     return f.quote.kind === "ok" && f.needsBodyOrHeaders ? "Protect cannot send the body or headers of this request" : null;
 }
 const VERDICTS_THAT_MAY_BUY = ["allow", "warn", "no_record"];
+/** `buy_again` names the newest purchase that was paid directly. */
+export const buysDirectAgain = (f) => f.buyAgain !== null && f.boughtBefore !== null && f.buyAgain.toLowerCase() === f.boughtBefore.toLowerCase();
 const buysThisAgain = (f) => (f.order.state === "paid" || f.order.state === "returned") && sameOrder(f.buyAgain, f.order);
 /** For the rows that stop after Protect was asked: `order_open` and an unclear answer leave an earlier payment open. */
 const knownUnlessUnclear = (f) => (f.quote.kind !== "ok" && noRefundBecause(f) === null ? "may_have_paid" : "known");
@@ -166,6 +173,14 @@ export const BUY_ROUTE_RULES = [
         },
     },
     {
+        // The answer can be lost after this server wrote it, and nobody here learns of that. So the same call never pays twice.
+        id: "bought_before",
+        when: (f) => f.boughtBefore !== null && !buysDirectAgain(f) && !buysThisAgain(f),
+        act: "stop",
+        state: "paid",
+        reason: () => "This was already bought, and its answer was sent. To buy it again, call buy with this payment_info_hash as buy_again.",
+    },
+    {
         id: "verdict",
         when: (f) => !VERDICTS_THAT_MAY_BUY.includes(f.verdict),
         act: "stop",
@@ -174,7 +189,7 @@ export const BUY_ROUTE_RULES = [
     },
     {
         id: "again_without_record",
-        when: (f) => f.buyAgain !== null && f.order.state === "none",
+        when: (f) => f.buyAgain !== null && f.order.state === "none" && !buysDirectAgain(f),
         act: "stop",
         state: knownUnlessUnclear,
         reason: () => "This computer has no record of the purchase that buy_again names. To buy it new, leave out buy_again.",
@@ -220,7 +235,7 @@ export function chooseBuyRoute(f, rules = BUY_ROUTE_RULES) {
     return {
         act: typeof rule.act === "function" ? rule.act(f) : rule.act,
         rule: rule.id,
-        state: state === "known" ? knownState(f.order, f.earlier) : state,
+        state: state === "known" ? knownOf(f) : state,
         reason: rule.reason(f),
     };
 }

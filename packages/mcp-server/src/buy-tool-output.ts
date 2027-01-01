@@ -35,7 +35,7 @@ export function stopOutput(decision: BuyRouteDecision, facts: BuyFacts, quote: Q
     refund_state: refundStateOf(order, state, signedNow, quote),
     spent_usd: 0,
     response: null,
-    payment_info_hash: order.other === null ? order.paymentInfoHash : null,
+    payment_info_hash: (order.other === null ? order.paymentInfoHash : null) ?? facts.boughtBefore,
     reason_codes: [],
     next_action: pickNextAction(state, null),
   };

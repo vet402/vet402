@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { SpendLedgerCallStart, SpendLedgerRow } from "@vet402/sdk";
 import { join } from "node:path";
@@ -34,6 +35,7 @@ export type BuySnapshot = {
   order: OrderReading;
   quote: QuoteReading;
   earlier: ToolPaymentState;
+  boughtBefore: string | null;
   verdict: BuyVerdict;
   readAgain: boolean;
   buyAgain: string | null;
@@ -109,6 +111,42 @@ export async function readEarlier(input: BuyToolInput, deps: BuyToolDeps, setup:
   }
 }
 
+/** The settled rows of this request on the spend ledger. Empty without a ledger file. Throws when they cannot be read. */
+async function settledRows(input: BuyToolInput, dir: string, payer: string): Promise<SpendLedgerRow[]> {
+  const sdk = (await import("@vet402/sdk")) as typeof import("@vet402/sdk");
+  let text: string;
+  try {
+    text = readFileSync(join(dir, "ledger-v1.json"), "utf8");
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code === "ENOENT") return [];
+    throw error;
+  }
+  const { rows } = JSON.parse(text) as { rows: SpendLedgerRow[] };
+  const request = { url: input.url, method: input.method ?? "GET", body: input.body ?? null };
+  const keys = new Set<string>();
+  for (const network of new Set(rows.map((row) => row.network))) {
+    const key = await sdk.paymentRequestKey({ network, payer, resource: input.url, request });
+    keys.add(await sdk.spendLedgerRequestKey(key, false, network, payer));
+  }
+  return rows.filter((row) => keys.has(row.requestKey) && row.state === "settled");
+}
+
+/**
+ * The number of the newest purchase of this request that Protect did not make. Protect keeps its own orders.
+ * Undefined when the ledger could not be read.
+ */
+export async function readBoughtBefore(input: BuyToolInput, deps: BuyToolDeps, signer: SafePaySigner | null): Promise<string | null | undefined> {
+  const dir = resolveSpendDirectory(deps.env);
+  if (dir === null || signer === null) return null;
+  try {
+    const rows = (await settledRows(input, dir, signer.address)).filter((row) => row.tool !== "protect_pay");
+    const newest = rows.reduce<SpendLedgerRow | null>((a, b) => (a !== null && a.at > b.at ? a : b), null);
+    return newest === null ? null : `0x${createHash("sha256").update(`vet402-buy:${newest.id}`).digest("hex")}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Whether another program paid for this request since the call started. {@link readEarlier} says "not_paid" of a payment
  * whose answer was delivered, but one made at the same time is why Protect signed nothing. Not read counts as yes.
@@ -117,18 +155,10 @@ export async function paidMeanwhile(input: BuyToolInput, deps: BuyToolDeps, sign
   const dir = resolveSpendDirectory(deps.env);
   if (dir === null || signer === null || callStart === undefined) return true;
   try {
-    const sdk = (await import("@vet402/sdk")) as typeof import("@vet402/sdk");
-    const { rows } = JSON.parse(readFileSync(join(dir, "ledger-v1.json"), "utf8")) as { rows: SpendLedgerRow[] };
-    const request = { url: input.url, method: input.method ?? "GET", body: input.body ?? null };
-    const keys = new Set<string>();
-    for (const network of new Set(rows.map((row) => row.network))) {
-      const key = await sdk.paymentRequestKey({ network, payer: signer.address, resource: input.url, request });
-      keys.add(await sdk.spendLedgerRequestKey(key, false, network, signer.address));
-    }
-    return rows.some((row) => keys.has(row.requestKey) && row.state === "settled"
-      && (callStart.finishedIds === null ? row.updatedAt >= callStart.atMs : !callStart.finishedIds.includes(row.id)));
-  } catch (error) {
-    return (error as { code?: string } | null)?.code !== "ENOENT";
+    return (await settledRows(input, dir, signer.address)).some((row) =>
+      (callStart.finishedIds === null ? row.updatedAt >= callStart.atMs : !callStart.finishedIds.includes(row.id)));
+  } catch {
+    return true;
   }
 }
 
@@ -160,7 +190,8 @@ export async function readBuySnapshot(
   const mayBuy = verdict !== "block" && verdict !== "not_checked";
   let quote = mayBuy ? await readQuote(child, input.url, method, maxUsd, protectUnreadable) : QUOTE_UNCLEAR;
   if (child === null && !protectUnreadable) ({ order, quote } = readingsWithoutProtect(neverFacts));
-  const earlier = await readEarlier(input, deps, setup, signer);
+  const before = await readBoughtBefore(input, deps, signer);
+  const earlier = before === undefined ? "may_have_paid" : await readEarlier(input, deps, setup, signer);
 
   return {
     method,
@@ -174,6 +205,7 @@ export async function readBuySnapshot(
     order,
     quote,
     earlier,
+    boughtBefore: before ?? null,
     verdict,
     readAgain,
     buyAgain: normalizeBuyAgain(input),
@@ -192,6 +224,7 @@ export function snapshotToFacts(input: BuyToolInput, deps: BuyToolDeps, snap: Bu
     readAgain: snap.readAgain,
     buyAgain: snap.buyAgain,
     earlier: snap.earlier,
+    boughtBefore: snap.boughtBefore,
     verdict: snap.verdict,
     quote: snap.quote,
     needsBodyOrHeaders,

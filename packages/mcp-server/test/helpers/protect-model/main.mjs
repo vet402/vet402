@@ -185,7 +185,8 @@ async function answer(name, a) {
   if (name === "protect_order") {
     if (f.secondOrderDelayMs && readFileSync(at("calls.jsonl"), "utf8").split('"name":"protect_order"').length > 2) {
       writeFileSync(at("ordering"), "");
-      await wait(f.secondOrderDelayMs);
+      // Until the test says so, or for the longest time at most.
+      for (const end = Date.now() + f.secondOrderDelayMs; !existsSync(at("go-on")) && Date.now() < end;) await wait(5);
     }
     return order(a);
   }

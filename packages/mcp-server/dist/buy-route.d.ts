@@ -92,6 +92,8 @@ export type BuyFacts = {
     readAgain: boolean;
     /** The `payment_info_hash` of an earlier answer, when the caller wants to buy that again. */
     buyAgain: string | null;
+    /** The newest purchase of this request on the spend ledger that is settled and was not made by Protect, as its `payment_info_hash`. */
+    boughtBefore: string | null;
     /** What `earlierPaymentState` says of this request. Leave it "may_have_paid" when that could not be read. */
     earlier: ToolPaymentState;
     verdict: BuyVerdict;
@@ -114,7 +116,7 @@ export type BuyRouteRule = {
     when: (f: BuyFacts) => boolean;
     act: BuyAction | ((f: BuyFacts) => BuyAction);
     /** `answer`: the answer of the action says it. `known`: {@link knownState}. */
-    state: "answer" | "known" | "may_have_paid" | ((f: BuyFacts) => "answer" | "known" | "may_have_paid");
+    state: "answer" | "known" | "paid" | "may_have_paid" | ((f: BuyFacts) => "answer" | "known" | "may_have_paid");
     reason: (f: BuyFacts) => string;
 };
 /**
@@ -122,6 +124,10 @@ export type BuyRouteRule = {
  * enough: it says "not_paid" of a purchase whose answer was delivered, and it does not see an order that has no row.
  */
 export declare function knownState(order: OrderReading, earlier: ToolPaymentState): ToolPaymentState;
+/** {@link knownState}, and a purchase that was paid directly and has its answer is "paid" too. */
+export declare function knownOf(f: Pick<BuyFacts, "order" | "earlier" | "boughtBefore">): ToolPaymentState;
+/** `buy_again` names the newest purchase that was paid directly. */
+export declare const buysDirectAgain: (f: BuyFacts) => boolean;
 /** S8_IMPL_DESIGN.md §2, in its order. */
 export declare const BUY_ROUTE_RULES: readonly BuyRouteRule[];
 export type BuyRouteDecision = {
