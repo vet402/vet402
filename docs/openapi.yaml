@@ -13483,7 +13483,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-31.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2027-01-01.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -13610,7 +13610,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-31.1 (rules_version). Each paid attempt (one L1
+            Rules 2027-01-01.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -13702,6 +13702,16 @@ components:
             l2_conform_no_required_keys is added when the record shows that
             check required no key. Any other result on the sibling leaves
             this listing at the word it has without it. Since rules
+            2027-01-01.1, when a purchase checked the body against an output
+            example in the live 402 but this catalog marks required output
+            keys, vet402 also records a shadow check against the active
+            catalog listing with the same resource_key, HTTP method, network
+            and pay_to (excluding seller remeasure rows). L2 reads
+            l2_conform when that shadow record shows match against this
+            catalog's declaration hash, or when a stored body head is
+            complete JSON and matches this catalog now. A shadow mismatch on
+            the sibling does not count as conform. Rows without a shadow or
+            without a readable body head stay as before. Since rules
             2026-12-24.2, when this listing has no L0 probe of its own and
             vet402 bought from this listing and it delivered in the last 30
             days, the decision reads the L0 probes on the sibling listing

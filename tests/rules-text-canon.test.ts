@@ -10,7 +10,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderAll } from "../scripts/gen-rules-text";
 import { decisionRulesTextAt, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
-import { NAMED_NETWORK_RULES_ROW, PAY_TO_SANCTIONS_BLOCK_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
+import {
+  L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
+  NAMED_NETWORK_RULES_ROW,
+  PAY_TO_SANCTIONS_BLOCK_RULES_ROW,
+  rulesVersionAt,
+} from "@/lib/decision/rules-version";
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES } from "@/lib/sellers/fix-modes";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import { SELLER_EXPORT_COLUMN_NOTES } from "@/lib/sellers/export";
@@ -27,12 +32,13 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
   }
 });
 
-test("規則 2026-12-31.1 の発効の後に書き出しても、静的な面は今の正典と一致する（L0・L2 兄弟・別チェーン購入の文を含む）", () => {
-  const at = new Date(Date.parse(PAY_TO_SANCTIONS_BLOCK_RULES_ROW.effectiveAtUtc) + 1_800_000);
+test("規則 2027-01-01.1 の発効の後に書き出しても、静的な面は今の正典と一致する", () => {
+  const at = new Date(Date.parse(L2_CATALOG_SIBLING_SHADOW_RULES_ROW.effectiveAtUtc) + 1_800_000);
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${PAY_TO_SANCTIONS_BLOCK_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.match(read("public/llms-full-prose.txt"), /shadow check against the active catalog listing/);
   assert.match(read("public/llms-full-prose.txt"), /when pay_to_flags is not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list/);
   assert.match(read("public/llms-full-prose.txt"), /shows one answer and is not a required mark\./);
   assert.match(read("public/llms-full-prose.txt"), /Since rules 2026-12-30\.2, when you name a network, .* and the last delivery was on another network, an ALLOW is given as a WARN with network_not_delivered/);
@@ -41,6 +47,13 @@ test("規則 2026-12-31.1 の発効の後に書き出しても、静的な面は
   assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);
   assert.match(read("public/llms-full-prose.txt"), /contentMediaType such as image\/png/);
   assert.match(read("public/llms-full-prose.txt"), /listing of the same resource on another network/);
+});
+
+test("規則 2026-12-31.1 の時点の正典は catalog shadow の文をまだ含まない", () => {
+  const at = new Date(Date.parse(PAY_TO_SANCTIONS_BLOCK_RULES_ROW.effectiveAtUtc) + 1_800_000);
+  const text = decisionRulesTextAt(at);
+  assert.match(text, new RegExp(`^Rules ${PAY_TO_SANCTIONS_BLOCK_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.ok(!text.includes("shadow check against the active catalog listing"));
 });
 
 test("規則 2026-12-12.3 の発効の後（2026-12-13）の正典は、L2 兄弟の文をまだ含まない", () => {

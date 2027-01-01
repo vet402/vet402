@@ -26,6 +26,7 @@ import {
   PAY_TO_SANCTIONS_BLOCK_RULES_ROW,
   L2_BINARY_DECLARATION_RULES_ROW,
   L2_SIBLING_DELIVERY_RULES_ROW,
+  L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
   rulesVersionAt,
   type Integrity13Release,
 } from "./rules-version";
@@ -86,6 +87,10 @@ export const ASYNC_RESULT_CONTENT_RULE_TEXT =
 export const L2_SIBLING_DELIVERY_RULE_TEXT =
   `Since rules ${L2_SIBLING_DELIVERY_RULES_ROW.version}, when this listing has no delivery of its own, L2 reads the latest readable delivery on a sibling listing with the same resource, pay_to and network, and the evidence names that purchase. A listing that vet402 paid with an example query of its own is left out of this L2 reading. A match there is l2_conform when the record shows that vet402 checked the body against the output schema in the live 402, when this listing's catalog marks no output key as required, or when the declaration vet402 checked requires every key this catalog requires. l2_conform_no_required_keys is added when the record shows that check required no key. Any other result on the sibling leaves this listing at the word it has without it. `;
 
+/** 2027-01-01.1 で足す 1 文。発効より前の版の文には入れない。 */
+export const L2_CATALOG_SIBLING_SHADOW_RULE_TEXT =
+  `Since rules ${L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version}, when a purchase checked the body against an output example in the live 402 but this catalog marks required output keys, vet402 also records a shadow check against the active catalog listing with the same resource_key, HTTP method, network and pay_to (excluding seller remeasure rows). L2 reads l2_conform when that shadow record shows match against this catalog's declaration hash, or when a stored body head is complete JSON and matches this catalog now. A shadow mismatch on the sibling does not count as conform. Rows without a shadow or without a readable body head stay as before. `;
+
 /** 2026-12-24.2 で足す 1 文。発効より前の版の文には入れない。 */
 export const L0_SIBLING_PROBE_RULE_TEXT =
   `Since rules ${L0_SIBLING_PROBE_RULES_ROW.version}, when this listing has no L0 probe of its own and vet402 bought from this listing and it delivered in the last 30 days, the decision reads the L0 probes on the sibling listing whose latest probe is newest among siblings with the same resource_key, pay_to, network and HTTP method (GET when the listing declares none). A listing that vet402 paid with an example query of its own is left out of this L0 reading. Any verdict on that sibling, including fail or unverified, is this listing's L0, and a changed payTo in those probes counts for this listing too. When this listing has even one L0 probe, its own probes decide L0 as before. `;
@@ -128,6 +133,7 @@ function rulesCoreText(rulesVersion: string): string {
   (asyncResultRuleIn(rulesVersion) ? ASYNC_RESULT_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, ASYNC_RESULT_CONTENT_RULES_ROW) ? ASYNC_RESULT_CONTENT_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L2_SIBLING_DELIVERY_RULES_ROW) ? L2_SIBLING_DELIVERY_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, L2_CATALOG_SIBLING_SHADOW_RULES_ROW) ? L2_CATALOG_SIBLING_SHADOW_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L0_SIBLING_PROBE_RULES_ROW) ? L0_SIBLING_PROBE_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L2_BINARY_DECLARATION_RULES_ROW) ? L2_BINARY_DECLARATION_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, CROSS_NETWORK_PURCHASE_RULES_ROW) ? CROSS_NETWORK_PURCHASE_RULE_TEXT : "") +

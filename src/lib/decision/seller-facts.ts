@@ -41,6 +41,7 @@ import {
   binaryNoDeclarationReadsAsMatch,
   catalogDeclaresOutput,
   catalogRequiredKeysCoveredBySiblingL2,
+  type L2Detail,
   legacyL2SchemaOf,
   l2IsUnexplainedMismatchRow,
   l2ReadingOf,
@@ -48,6 +49,7 @@ import {
   missingKeysOnlyInExample,
   type L2ReadingContext,
 } from "@/lib/observatory/l2-check";
+import { catalogSiblingShadowMatchForCatalog } from "@/lib/observatory/catalog-sibling-l2";
 import { purchaseId as toPurchaseId } from "@/lib/ids/canonical";
 import { toCaip2 } from "@/lib/observatory/chains";
 import { demandShapeOf } from "@/lib/settlements/demand-shape";
@@ -77,7 +79,7 @@ import {
 import type { L1Timeline } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 import { pickL0Probes, siblingL0EndpointMatchSql, type L0SiblingProbeMaterial } from "./l0-sibling";
-import { LISTED_PAYTO_RULES_ROW } from "./rules-version";
+import { LISTED_PAYTO_RULES_ROW, l2CatalogSiblingShadowAt } from "./rules-version";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
 export { pickL0Probes, L0_SIBLING_READING_NOTE } from "./l0-sibling";
 
@@ -333,6 +335,8 @@ export type SellerFactsInput = {
   /** 2026-12-24.2: 兄弟 L0 の材料（自分に L0 が無いときだけ）。 */
   siblingL0?: L0SiblingProbeMaterial | null;
   listingNetwork?: string | null;
+  /** 2027-01-01.1: 兄弟購入の catalogSibling / bodyHead 読み直し（decide の now で門）。 */
+  catalogSiblingShadowEnabled?: boolean;
 };
 
 /** 署名した（＝支払い済み・spent が立つ）status。§6.2 の n_attempts。 */
@@ -496,7 +500,12 @@ function findStaleMismatchL2Override(
 export function pickL2Delivery(
   input: Pick<
     SellerFactsInput,
-    "purchases" | "declaredSchema" | "lastDeliveryOutsideWindow" | "lastSiblingL2DeliveryOutsideWindow" | "siblingDeclaredSchemaByEndpointId"
+    | "purchases"
+    | "declaredSchema"
+    | "lastDeliveryOutsideWindow"
+    | "lastSiblingL2DeliveryOutsideWindow"
+    | "siblingDeclaredSchemaByEndpointId"
+    | "catalogSiblingShadowEnabled"
   >,
   own: PurchaseInput | null,
 ): L2DeliveryPick | null {
@@ -510,7 +519,16 @@ export function pickL2Delivery(
     (sibling.endpointId && input.siblingDeclaredSchemaByEndpointId
       ? input.siblingDeclaredSchemaByEndpointId[sibling.endpointId]
       : null) ?? null;
-  const covered = catalogRequiredKeysCoveredBySiblingL2(input.declaredSchema, sibling.l2Detail, sibSchema);
+  const l2ForSibling = sibling.l2Detail as L2Detail | null | undefined;
+  const shadowMatch = catalogSiblingShadowMatchForCatalog(input.declaredSchema, l2ForSibling, {
+    shadowEnabled: input.catalogSiblingShadowEnabled === true,
+    bodyHead: sibling.bodyHead,
+    contentType: sibling.contentType,
+  });
+  const covered =
+    shadowMatch !== null
+      ? shadowMatch
+      : catalogRequiredKeysCoveredBySiblingL2(input.declaredSchema, l2ForSibling, sibSchema);
   if (covered !== true) return null;
   return { delivery: sibling, fromSibling: true };
 }
@@ -1207,6 +1225,8 @@ export type LoadSellerFactsOptions = {
    * L2 は既定 false（この行だけ）。true のとき、自身の届いた行が 1 つも無いときだけ兄弟の match を読む（2026-12-24）。
    */
   includeSiblingPurchases?: boolean;
+  /** 判定の時刻（catalogSibling 影・bodyHead 読み直しの版の門）。省略時は兄弟 shadow を使わない。 */
+  decisionAt?: Date;
 };
 
 /**
@@ -1541,7 +1561,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   ]);
   // 2026-12-16: 分類（sides）を読めなかったとき、兄弟行の購入をこの出品の宣言で分類しない。兄弟を合わせずに読み直す
   // （この出品だけで読むのと同じ結果。sides が読めないのは稀で、読み直しはそのときだけ）。
-  if (sides === null && purchaseEndpointIds.length > 1) return loadSellerFacts(endpointUuid);
+  if (sides === null && purchaseEndpointIds.length > 1) return loadSellerFacts(endpointUuid, opts);
   const { demandRows: demandShapeRows, ...settlements30d } = settlementWindow;
 
   const ownProbes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput & { rawMeta?: unknown }>((r) => ({
@@ -1698,6 +1718,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     }
   }
   const factsInput = {
+    ...(opts.decisionAt ? { catalogSiblingShadowEnabled: l2CatalogSiblingShadowAt(opts.decisionAt) } : {}),
     probes: ownProbes.map(({ rawMeta: _rawMeta, ...p }) => p),
     l0VerdictsBeforeWindow,
     l0HasProbeBeforeWindow,

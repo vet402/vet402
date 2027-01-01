@@ -76,6 +76,13 @@ export type L2Detail = {
   liveOutputExample?: { exampleHash: string | null } | null;
   /** 2026-12-30: 購入の時の目録の必須の印（catalogRequiredMarks）。欠けたキーを記録した mismatch の行だけ。null は読み切れない。 */
   catalogRequired?: string[] | null;
+  /** 2027-01-01.1: 同じ resource_key の兄弟目録宣言への影の照合（購入の行だけ）。 */
+  catalogSibling?: {
+    declarationHash: string | null;
+    status: string;
+    reason: L2Reason | null;
+    missing: string[];
+  } | null;
   binary?: {
     declaredMediaType: string;
     detectedKind: string | null;
@@ -173,7 +180,7 @@ export function siblingL2CheckedDeclarationWhenSiblingCatalogNull(
  */
 export function catalogRequiredKeysCoveredBySiblingL2(
   catalogDeclaredSchema: unknown,
-  l2Detail: Pick<L2Detail, "declarationHash" | "liveOutputExample"> | null | undefined,
+  l2Detail: Pick<L2Detail, "declarationHash" | "liveOutputExample" | "catalogSibling"> | null | undefined,
   siblingCatalogDeclaredSchema: unknown,
 ): boolean | null {
   if (!catalogDeclaresOutput(catalogDeclaredSchema)) return true;
