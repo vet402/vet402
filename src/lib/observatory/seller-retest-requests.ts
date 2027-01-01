@@ -2203,6 +2203,44 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     amountUnits: "1000",
     sendDeclaredQuery: false,
   },
+  // Celo の新しい売り手 sipiteno.com の 3 本を 1 回ずつ（Celo USDC・合計 0.006・オーナー承認 2027-01-01）。
+  // 売り手の申し込みでなく vet402 が決めた。402 は同じ日に未払いで読んだ（Celo の accepts は 1 つ）。
+  {
+    id: "sipiteno-2027-01-01-fx-rate",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-01",
+    sellerDomain: "sipiteno.com",
+    url: "https://sipiteno.com/api/x402/fx-rate",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xD9F5d6c343cD83e1B35D5ae4039A1213cB9c3ef2",
+    expiresOn: "2027-02-01",
+    amountUnits: "2000",
+  },
+  {
+    id: "sipiteno-2027-01-01-x402-jokes",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-01",
+    sellerDomain: "sipiteno.com",
+    url: "https://sipiteno.com/api/x402/x402-jokes",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xD9F5d6c343cD83e1B35D5ae4039A1213cB9c3ef2",
+    expiresOn: "2027-02-01",
+    amountUnits: "2000",
+  },
+  {
+    id: "sipiteno-2027-01-01-x402-define",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-01",
+    sellerDomain: "sipiteno.com",
+    url: "https://sipiteno.com/api/x402/x402-define",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xD9F5d6c343cD83e1B35D5ae4039A1213cB9c3ef2",
+    expiresOn: "2027-02-01",
+    amountUnits: "2000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
