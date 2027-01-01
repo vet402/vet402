@@ -2,7 +2,7 @@
  * x402 v2 PAYMENT-SIGNATURE shape: seller challenge extensions and paid-answer patterns
  * that mean vet402 sent the wrong payment envelope (not a seller refusal).
  */
-import { createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import net from "node:net";
 import {
   challengeResourceFieldPresent,
@@ -275,6 +275,23 @@ export function paymentIdentifierExtensions(
   return { "payment-identifier": { info: { id } } };
 }
 
+/**
+ * One-time material for a purchase whose header is completed only after signing (Solana, XRPL, Stellar, Hedera).
+ * Drawn and checked before signing, so building the identifier cannot fail after the money is live.
+ */
+export function newPaymentIdentifierMaterial(challenge: { bodyText: string; headers: Headers }): string {
+  const material = randomBytes(32).toString("hex");
+  try {
+    assertPaymentIdentifierBuildable(material, challenge);
+    return material;
+  } catch {
+    // A seller that caps the length below 64 characters.
+    const short = material.slice(0, 32);
+    assertPaymentIdentifierBuildable(short, challenge);
+    return short;
+  }
+}
+
 /** Probe whether any realistic one-time material can satisfy the seller pattern (before gateway sign). */
 export function assertPaymentIdentifierPatternReachable(challenge: { bodyText: string; headers: Headers }): void {
   const c = challengeConstraints(challenge);
@@ -283,93 +300,6 @@ export function assertPaymentIdentifierPatternReachable(challenge: { bodyText: s
     minLength: c.minLength,
     maxLength: c.maxLength,
   });
-}
-
-export type L1PaymentIdentifierChain = "solana" | "xrpl" | "stellar" | "hedera";
-
-/** One-time purchase materials typical on each non-EVM L1 chain (pre-sign length probes). */
-export function l1PaymentIdentifierMaterialProbes(chain: L1PaymentIdentifierChain): readonly string[] {
-  const hex64 = "a".repeat(64);
-  const hex32 = "b".repeat(32);
-  switch (chain) {
-    case "solana":
-      return [hex32, createHash("sha256").update(hex32).digest("hex")];
-    case "xrpl":
-    case "stellar":
-      return [hex64];
-    case "hedera":
-      return ["0.0.12345@1704067200.123456789"];
-  }
-}
-
-/** Before sign when material is not fixed yet: pattern reachability and any length bound one probe can meet. */
-export function assertPaymentIdentifierPreSignReachable(
-  challenge: { bodyText: string; headers: Headers },
-  materialProbes: readonly string[],
-): void {
-  assertPaymentIdentifierPatternReachable(challenge);
-  const c = challengeConstraints(challenge);
-  if (c.minLength === undefined && c.maxLength === undefined) return;
-  for (const probe of materialProbes) {
-    try {
-      buildPaymentIdentifierId(probe, c.pattern, {
-        minLength: c.minLength,
-        maxLength: c.maxLength,
-      });
-      return;
-    } catch {
-      continue;
-    }
-  }
-  throw new Error(c.pattern ? "payment_identifier_id_pattern" : "payment_identifier_id_shape");
-}
-
-function paymentIdentifierMaterialFits(
-  uniqueMaterial: string,
-  challenge: { bodyText: string; headers: Headers },
-): boolean {
-  try {
-    assertPaymentIdentifierBuildable(uniqueMaterial, challenge);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Raw one-time value for buildPaymentIdentifierId (memo, tx hash, transactionId, …).
- * Solana may fall back to sha256(memo) when the memo alone cannot satisfy length or pattern.
- */
-export function resolvePaymentIdentifierUniqueMaterial(
-  uniqueMaterial: string,
-  challenge: { bodyText: string; headers: Headers },
-  options?: { solanaMemoSha256Fallback?: boolean },
-): string {
-  if (paymentIdentifierMaterialFits(uniqueMaterial, challenge)) return uniqueMaterial;
-  if (options?.solanaMemoSha256Fallback) {
-    const hashed = createHash("sha256").update(uniqueMaterial).digest("hex");
-    assertPaymentIdentifierBuildable(hashed, challenge);
-    return hashed;
-  }
-  assertPaymentIdentifierBuildable(uniqueMaterial, challenge);
-  return uniqueMaterial;
-}
-
-/** Attach extensions.payment-identifier to a v2 header when the 402 required it (single attach path for non-EVM). */
-export function attachPaymentIdentifierWhenRequired(
-  header: { headerName: string; headerValue: string },
-  input: {
-    required: boolean;
-    uniqueMaterial: string;
-    challenge: { bodyText: string; headers: Headers };
-    solanaMemoSha256Fallback?: boolean;
-  },
-): { headerName: string; headerValue: string } {
-  if (!input.required) return header;
-  const material = resolvePaymentIdentifierUniqueMaterial(input.uniqueMaterial, input.challenge, {
-    solanaMemoSha256Fallback: input.solanaMemoSha256Fallback,
-  });
-  return paymentHeaderWithChallengeIdentifier(header, material, input.challenge);
 }
 
 export type PaymentShapeFromHeader = {

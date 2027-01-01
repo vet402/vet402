@@ -257,10 +257,9 @@ import {
 } from "./arc-gateway";
 import {
   assertPaymentIdentifierBuildable,
-  assertPaymentIdentifierPreSignReachable,
-  attachPaymentIdentifierWhenRequired,
   evmV2PaymentSignatureResource,
-  l1PaymentIdentifierMaterialProbes,
+  newPaymentIdentifierMaterial,
+  paymentHeaderWithChallengeIdentifier,
   paymentIdentifierFromChallenge,
   paymentIdentifierRequiredOnChallenge,
   paymentShapeMetaForEvmSignedHeader,
@@ -6554,6 +6553,8 @@ async function purchaseOne(input: {
   const challengeForPaymentHeader = { bodyText: firstBody, headers: first.headers };
   const evmSeller402Resource =
     challenge.x402Version === 2 ? gatewaySellerResource(challengeForPaymentHeader) : null;
+  const needsPaymentIdentifier =
+    challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
   let evmPaymentShapeMeta: Record<string, unknown> | null = null;
   const evmPaymentPath =
     !(mppSelection && mppSelection.accept) &&
@@ -6562,44 +6563,19 @@ async function purchaseOne(input: {
     !isStellar &&
     !isHedera &&
     !isArcGateway;
-  const challengeNeedsPaymentIdentifier =
-    challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
-  const evmNeedsPaymentIdentifier = evmPaymentPath && challengeNeedsPaymentIdentifier;
-  const altChainPaymentIdentifier =
-    challengeNeedsPaymentIdentifier && (isSolana || isXrpl || isStellar || isHedera);
   // Identifier check uses the nonce that will be signed. nowSec and validBefore
   // are taken after funds commit, immediately before signing.
   let evmPaymentNonce: string | null = null;
-  if (evmPaymentPath && evmNeedsPaymentIdentifier) {
-    evmPaymentNonce = `0x${randomBytes(32).toString("hex")}`;
+  // The other chains know their transaction only after signing, so their identifier is drawn here.
+  let paymentIdentifierMaterial: string | null = null;
+  if ((evmPaymentPath || isSolana || isXrpl || isStellar || isHedera) && needsPaymentIdentifier) {
     try {
-      assertPaymentIdentifierBuildable(evmPaymentNonce.replace(/^0x/i, ""), challengeForPaymentHeader);
-    } catch (error) {
-      await releaseUnsignedReservation(db, reservation.rowId, {
-        status: "request_error",
-        rawResponseMeta: tagMeta({
-          phase: "pre_sign",
-          reason: "payment_identifier_unbuildable",
-          error: redactForLog(error),
-        }),
-      });
-      invalidateDecisionCache(candidate.id);
-      return { kind: "skipped", settled: false, spent: 0n, skipReason: "payment_identifier_unbuildable" };
-    }
-  }
-  if (altChainPaymentIdentifier) {
-    const altChain = isSolana
-      ? "solana"
-      : isXrpl
-        ? "xrpl"
-        : isStellar
-          ? "stellar"
-          : "hedera";
-    try {
-      assertPaymentIdentifierPreSignReachable(
-        challengeForPaymentHeader,
-        l1PaymentIdentifierMaterialProbes(altChain),
-      );
+      if (evmPaymentPath) {
+        evmPaymentNonce = `0x${randomBytes(32).toString("hex")}`;
+        assertPaymentIdentifierBuildable(evmPaymentNonce.replace(/^0x/i, ""), challengeForPaymentHeader);
+      } else {
+        paymentIdentifierMaterial = newPaymentIdentifierMaterial(challengeForPaymentHeader);
+      }
     } catch (error) {
       await releaseUnsignedReservation(db, reservation.rowId, {
         status: "request_error",
@@ -6870,7 +6846,7 @@ async function purchaseOne(input: {
         challenge.x402Version === 2
           ? {
               ...(evmAlignedResource ? { resource: evmAlignedResource } : {}),
-              ...(evmNeedsPaymentIdentifier
+              ...(needsPaymentIdentifier
                 ? {
                     extensions: paymentIdentifierFromChallenge(
                       authorization.nonce.replace(/^0x/i, ""),
@@ -6888,19 +6864,15 @@ async function purchaseOne(input: {
         ...evmHeaderExtras,
       });
     }
-    header = attachPaymentIdentifierWhenRequired(header, {
-      required: altChainPaymentIdentifier,
-      uniqueMaterial: authNonce,
-      challenge: challengeForPaymentHeader,
-      solanaMemoSha256Fallback: isSolana,
-    });
-    if ((evmPaymentPath || isArcGateway || altChainPaymentIdentifier) && header) {
+    if (paymentIdentifierMaterial && header) {
+      header = paymentHeaderWithChallengeIdentifier(header, paymentIdentifierMaterial, challengeForPaymentHeader);
+    }
+    if ((evmPaymentPath || isArcGateway) && header) {
       evmPaymentShapeMeta = paymentShapeMetaForEvmSignedHeader({
         challengeForPaymentHeader,
         header,
         candidateResourceUrl: candidate.resourceUrl,
-        paymentIdentifierRequired:
-          challengeNeedsPaymentIdentifier && (evmPaymentPath || altChainPaymentIdentifier),
+        paymentIdentifierRequired: challenge.x402Version === 2 && needsPaymentIdentifier,
         challengeAcceptAmount: accept.amount,
         omitPaymentIdentifierSent: isArcGateway,
       });
