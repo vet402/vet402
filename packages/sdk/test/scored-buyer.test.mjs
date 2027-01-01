@@ -492,6 +492,18 @@ test("T9 500 seeded cases: the sum stays 100, a move is 10, no amount appears, a
   assert.deepEqual([...seen].sort(), ["moved", "no_clear_difference", "share_floor"]);
 });
 
+test("T12 a window of 6 hours, one pick and eight picks are accepted", () => {
+  const start_ms = Q.start_ms;
+  const short = baseForecast({ question: { start_ms, end_ms: start_ms + 6 * H } });
+  short.question = { kind: "temp_max", station: "KORD", start_ms, end_ms: start_ms + 6 * H };
+  short.picks = short.picks.map((p) => ({ ...p, period_start_ms: start_ms, period_end_ms: start_ms + 6 * H }));
+  assert.equal(parseForecast(short).ok, true);
+  const b = baseForecast();
+  const [pick] = b.picks;
+  assert.equal(parseForecast({ ...b, picks: [pick] }).ok, true);
+  assert.equal(parseForecast({ ...b, picks: [..."abcdefgh"].map((c) => ({ ...pick, shop: `https://${c}.example/svc` })) }).ok, true);
+});
+
 test("T11 input that cannot be read is refused, and nothing throws", () => {
   const rows = hourlyRows(Q.start_ms, Q.end_ms, -50);
   for (const value_dc of [NaN, null, undefined, 1.5]) {
