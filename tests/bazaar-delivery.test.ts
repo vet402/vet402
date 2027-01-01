@@ -17,6 +17,7 @@ import {
   bazaarCatalogProbeMethod,
   bazaarDeliveryFieldFromFeedPublicRow,
   bazaarItemMethod,
+  bazaarItemResourceUrl,
   canonicalResourceLookupKey,
 } from "@/lib/delivery/bazaar-field";
 import { buildBazaarFeedRowIndex, lookupBazaarDeliveryInSnapshot } from "@/lib/delivery/bazaar-read";
@@ -276,4 +277,14 @@ test("annotate: method の無い item は GET、POST の順に探し、無い時
     __setDbForTests(undefined as never);
     resetDeliveryFeedCacheForTest();
   }
+});
+
+test("annotate: resource の無い item は url を読む。resource があれば url は見ない", () => {
+  assert.equal(bazaarItemResourceUrl({ url: " https://example.com/a " }), "https://example.com/a");
+  assert.equal(bazaarItemResourceUrl({ resource: null, url: "https://example.com/a" }), "https://example.com/a");
+  assert.equal(bazaarItemResourceUrl({ resource: "https://example.com/r", url: "https://example.com/a" }), "https://example.com/r");
+  assert.equal(bazaarItemResourceUrl({ resource: "", url: "https://example.com/a" }), null);
+  assert.equal(bazaarItemResourceUrl({ resource: { url: "https://example.com/r" }, url: "https://example.com/a" }), null);
+  assert.equal(bazaarItemResourceUrl({ url: 1 }), null);
+  assert.equal(bazaarItemResourceUrl({}), null);
 });

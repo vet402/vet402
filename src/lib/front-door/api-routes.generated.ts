@@ -82,6 +82,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: "POST", path: "/api/v1/verify-agreed-terms", summary: "Verify AgreedTerms dual signatures and capture bounds", key: false, needs: [] },
   { method: "GET", path: "/api/v1/seller-attestation", summary: "Signed seller performance attestation (seller_attestation.v1)", key: false, needs: ["origin"] },
   { method: "GET", path: "/api/v1/erc8004/check", summary: "Re-read proofOfPayment on an ERC-8004 feedback", key: false, needs: ["agentId"] },
+  { method: "POST", path: "/api/v1/decision-log/payment", summary: "Report the Celo transaction hash for a consented decision log entry", key: true, needs: [] },
   { method: "POST", path: "/api/v1/payment-proof", summary: "Read one payment receipt on its chain", key: false, needs: [] },
   { method: "POST", path: "/api/v1/after-pay", summary: "Check a payment after your own wallet paid an x402 seller", key: false, needs: [] },
   { method: "GET", path: "/api/v1/after-pay/wallet", summary: "A wallet's payments in one UTC month, with whether each was delivered", key: false, needs: ["wallet"] },

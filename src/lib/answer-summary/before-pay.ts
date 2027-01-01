@@ -17,6 +17,7 @@
 // 条件の照合は presign と承認の口と同じ matchDeclaredPayTerms（規則を 2 か所に書かない）。
 // ============================================================
 import { twinSentence } from "@/lib/decision/network-terms";
+import { SHARED_LISTING_OTHERS_NOTE } from "@/lib/decision/per-listing-settlement-public";
 import { resourceId } from "@/lib/ids/canonical";
 import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
@@ -58,6 +59,8 @@ export type BeforePayInput = {
   /** 聞かれた網と違う網の、もっと新しい配達（network-terms.ts）。 */
   other_network_delivery?: { network_name: string; delivered_at: string; note: string };
   others_30d?: Others30d;
+  /** 共有 payTo・価格の掲載。others_30d の代わりに record へそのまま載せる英語文。 */
+  [SHARED_LISTING_OTHERS_NOTE]?: string;
   /** 掲載の受取先。条件の記録が無い時だけ渡す。 */
   facts?: Record<string, unknown>;
 } & NetworkUnmatchedInput;
@@ -387,7 +390,11 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
               ? `vet402's own past purchases of this listing in ${c.window_days} days: ${testCountsText(c.paid_attempts, c.delivered, c.settled_not_delivered)}`
               : "no purchase by vet402 on record for this answer",
           }),
-      ...(input.others_30d ? { others_30d: othersText(input.others_30d) } : {}),
+      ...(input[SHARED_LISTING_OTHERS_NOTE]
+        ? { others_30d: input[SHARED_LISTING_OTHERS_NOTE] }
+        : input.others_30d
+          ? { others_30d: othersText(input.others_30d) }
+          : {}),
     },
   };
 }

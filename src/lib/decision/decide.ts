@@ -35,6 +35,8 @@ import {
   type DecisionHostRefunds,
 } from "./seller-refunds";
 import type { RefundStats } from "@/lib/sellers/refunds";
+import { publicSellerFacts } from "@/lib/decision/per-listing-settlement-public";
+import { sharedListingPayeeOf } from "@/lib/decision/shared-listing-payee";
 import { judge } from "@/lib/answer/judge";
 import { evidenceAgeOf, explainReasons, type EvidenceAge, type ReasonExplanation } from "./reason-explain";
 import { isSpendingHalted } from "@/lib/observatory/kill-switch";
@@ -171,6 +173,11 @@ export type DecisionResult = {
   l0_sibling_reading_note?: string | null;
   /** network で名指しされたチェーンに出品が無い 200 だけが true で持つ（/decision の route が作る）。decide() は付けない。 */
   network_unmatched?: boolean;
+  /**
+   * サーバ内部。presentDecision が落とす。掲載単位の外部決済件数を公開してよくない時だけ付く:
+   * true = 同じ payTo・価格の別 URL がある、null = 分からない。キーが無ければ共有でない。
+   */
+  shared_listing_payee?: boolean | null;
 };
 
 export type { DecisionHostRefunds } from "./seller-refunds";
@@ -195,10 +202,19 @@ export function presentDecision<T extends DecisionResult>(result: T, opts: { inc
   const { catalog_pay_to: _catalog, terms_by_network: _byNetwork, ...withoutCatalog } = result;
   void _catalog;
   void _byNetwork;
-  if (opts.includeScore) return withoutCatalog as T;
-  const { score: _omit, ...rest } = withoutCatalog;
-  void _omit;
-  return rest as T;
+  let body: T = withoutCatalog as T;
+  if (!opts.includeScore) {
+    const { score: _omit, ...rest } = body;
+    void _omit;
+    body = rest as T;
+  }
+  const shared = sharedListingPayeeOf(body);
+  if (shared !== false && body.facts && "settlement_30d_real" in body.facts) {
+    body = { ...body, facts: publicSellerFacts(body.facts as SellerFacts, shared) };
+  }
+  const { shared_listing_payee: _shared, ...publicBody } = body;
+  void _shared;
+  return publicBody as T;
 }
 
 export type BuildInput =
@@ -523,8 +539,12 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
     return r.value;
   };
   const tOutcomes = req.missTiming ? performance.now() : 0;
+  const decisionAt = new Date();
   // 2026-12-16: 判定だけ、同じ resource_id で pay_to・network が同じ兄弟行の購入も L1 に数える（L2 はこの行だけ）。
-  const loaded = await loadSellerFacts(req.observatoryId, { includeSiblingPurchases: true });
+  const loaded = await loadSellerFacts(req.observatoryId, {
+    includeSiblingPurchases: true,
+    decisionAt,
+  });
   if (req.missTiming) req.missTiming.db_outcomes = performance.now() - tOutcomes;
   if (!loaded) return null;
   const subject = subjectOf(loaded);
@@ -558,7 +578,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
       const registry = await waitRegistryOf();
       const tBuild = req.missTiming ? performance.now() : 0;
       // 版の門（l2ExampleMismatchAt）と、答えに刻む rules_version・scoredAt を同じ時刻で決める。
-      const now = new Date();
+      const now = decisionAt;
       const built = buildDecision({
         role: "payer",
         now,
@@ -603,7 +623,11 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         req.missTiming.db_decide_refunds_wait = performance.now() - tRefundsWait;
       }
       return attachSellerRefundsToDecision(
-        { ...built, catalog_pay_to: catalogPayTo },
+        {
+          ...built,
+          catalog_pay_to: catalogPayTo,
+          ...(loaded.sharedListingPayee === false ? {} : { shared_listing_payee: loaded.sharedListingPayee ?? null }),
+        },
         loaded.endpoint.canonicalUrl,
         undefined,
         refundsP,

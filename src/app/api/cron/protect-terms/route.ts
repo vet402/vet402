@@ -3,7 +3,7 @@ import { errorBody } from "@/lib/api/error-body";
 import { authorizeCron } from "@/lib/cron/auth";
 import { cronFailure } from "@/lib/cron/failure";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
-import { runProtectTermsFetch } from "@/lib/protect-terms/store";
+import { runProtectTermsFetch } from "@/lib/protect-terms/fetch";
 
 export const maxDuration = 60;
 

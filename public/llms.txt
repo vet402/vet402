@@ -115,6 +115,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - [x402 paid but no response](https://vet402.com/blog/x402-paid-but-no-response): what to check before you sign a second payment, with a transaction hash, without one, and on Solana. Markdown: https://vet402.com/blog/x402-paid-but-no-response.md
 - [Which x402 APIs actually work?](https://vet402.com/blog/which-x402-apis-actually-work): how often content came back when vet402 paid. Markdown: https://vet402.com/blog/which-x402-apis-actually-work.md
 - [How Settle Watch shows delivery](https://vet402.com/blog/settle-watch-delivery). Markdown: https://vet402.com/blog/settle-watch-delivery.md
+- [HISTOR and MCP tool changes](https://vet402.com/blog/histor-mcp-tool-changes). Markdown: https://vet402.com/blog/histor-mcp-tool-changes.md
 - [Do x402 sellers deliver after they are paid? (November 2026 ledger)](https://vet402.com/blog/do-x402-sellers-deliver-after-payment-2026-11): how many settled payments returned content, where the misses sat, and how to repeat the count.
 - [Monthly ledger freezes](https://vet402.com/reports): one frozen purchase ledger per closed UTC month, from the 1st of the next month, with the CSV body and a SHA-256. Per month: https://vet402.com/reports/YYYY-MM, CSV at https://vet402.com/api/v1/reports/YYYY-MM.csv, summary at https://vet402.com/api/v1/reports/YYYY-MM.json
 - [Corrections log](https://vet402.com/corrections) and JSON: https://vet402.com/api/v1/observatory/corrections

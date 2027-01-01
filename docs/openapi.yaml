@@ -2088,8 +2088,12 @@ paths:
       tags: [Observatory]
       summary: "Delivery feed: one row per URL, method and chain vet402 paid on (JSON)"
       description: |
-        Key-less JSON feed of active listings with at least one signed purchase attempt in
-        the last 30 days. One row per URL, method and chain vet402 paid on in the window.
+        Key-less JSON feed of listings vet402 purchased from. By default (`window_days` omitted
+        or 30) only active listings with at least one signed purchase attempt in the last 30 days.
+        With `window_days=90`, each row is the latest delivered purchase in the last 90 days per URL,
+        method and paid chain (`listed` says whether the listing is still active). Older purchases
+        say less about the present. `GET /api/v1/check` returns the current record for one URL.
+        Default window: one row per URL, method and chain vet402 paid on in the window.
         Rows sort by url, method and network ascending. Up to 2,000 rows per page; use
         next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license
         and rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose
@@ -2124,6 +2128,10 @@ paths:
           name: cursor
           schema: { type: string }
           description: Continuation token from next_cursor on the previous page.
+        - in: query
+          name: window_days
+          schema: { type: integer, enum: [30, 90] }
+          description: Rolling window in UTC days. 30 or omitted is the delivery-rate feed. 90 returns only last-delivered fields and omits rate counts. min_delivered is rejected on that window.
       responses:
         "200":
           description: Delivery feed envelope with `rows`
@@ -2437,6 +2445,7 @@ paths:
         Bazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body
         limit 2 MiB. Each returned item is the input object plus `delivery` (object or null).
         URL and method are taken from `resource` and `extensions.bazaar.info.input.method`.
+        An item without `resource` is read by its `url` field.
         An item without a method is looked up as GET, then as POST. When `delivery` is null,
         `delivery_reason` says why.
         Network disambiguation uses `accepts[0].network` when several feed rows share URL and method.
@@ -5538,8 +5547,8 @@ paths:
                   kind: https_signed_list
                   locator: "https://issuer.example/mandate-revocations.json"
                 issued_at: "2026-01-01T00:00:00.000Z"
-                expires_at: "2027-01-01T00:00:00.000Z"
-                signature: "0x9e40185fb18d2543559871533dee4d6dea6a4b0a7c162b2da46c649c5fda5d1d05a252a1b004075a1b1a442c292975683cfc6f63c3c96b23cfccdaf2cae3b4231b"
+                expires_at: "2099-01-01T00:00:00.000Z"
+                signature: "0xb8f991df4e5d8bbaa59cdaa38c5f1b97eb115d7e684e0d38d36b468f0e4e02350cdf365681dc41c55fc981c734c097f63cee452f56127371684b14be4023a9a31b"
               requested_amount_base: "500000"
               target_origin: "https://seller.example"
       responses:
@@ -6272,6 +6281,87 @@ paths:
           description: Rate limited
         "503":
           description: The chain could not be read right now (`chain_unreadable`); retry after the Retry-After seconds.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/v1/decision-log/payment:
+    post:
+      operationId: recordDecisionLogPayment
+      tags: [Observatory]
+      summary: Report the Celo transaction hash for a consented decision log entry
+      description: |
+        Keyed. Requires a Celo decision log agreement on the API key. The body
+        is network (eip155:42220), transaction (0x plus 64 hex), url (the http
+        or https URL used for the decision) and optional method. vet402 stores only the
+        lowercase transaction hash on the matching decision log row when the on
+        chain payment matches an active catalog accept for that url and the
+        block time falls within 24 hours after the decision. 60 requests per
+        minute per key. The response leaves out keys, query strings, payer
+        addresses and amounts.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [network, transaction, url]
+              properties:
+                network: { type: string, description: Must be eip155:42220. }
+                transaction: { type: string, description: Celo transaction hash. }
+                url: { type: string, description: Absolute http or https URL from the decision. }
+                method: { type: string, description: HTTP method when the catalog lists more than one. }
+      responses:
+        "200":
+          description: Transaction hash recorded or already stored for this url.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recorded: { type: boolean }
+                  decided_at: { type: string, format: date-time }
+                  transaction: { type: string }
+        "400":
+          description: Invalid body, network, transaction, url or method.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or invalid API key.
+        "403":
+          description: No Celo decision log agreement on this key (`no_agreement`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: No matching decision row in the time window (`no_decision`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: This transaction is already stored on a different row (`transaction_already_used`), or every matching decision row in the window already has a different transaction (`decision_already_recorded`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: On chain payment did not match catalog accepts (`payment_not_matched` with field).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - type: object
+                    properties:
+                      field:
+                        type: string
+                        enum: [status, ambiguous, pay_to, asset, amount, listing]
+        "429":
+          description: Rate limited per key (`rate_limited`).
+        "503":
+          description: Chain or database temporarily unavailable.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
@@ -13483,7 +13573,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-31.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2027-01-01.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -13610,7 +13700,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-31.1 (rules_version). Each paid attempt (one L1
+            Rules 2027-01-01.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -13702,42 +13792,54 @@ components:
             l2_conform_no_required_keys is added when the record shows that
             check required no key. Any other result on the sibling leaves
             this listing at the word it has without it. Since rules
-            2026-12-24.2, when this listing has no L0 probe of its own and
-            vet402 bought from this listing and it delivered in the last 30
-            days, the decision reads the L0 probes on the sibling listing
-            whose latest probe is newest among siblings with the same
-            resource_key, pay_to, network and HTTP method (GET when the
-            listing declares none). A listing that vet402 paid with an
-            example query of its own is left out of this L0 reading. Any
-            verdict on that sibling, including fail or unverified, is this
-            listing's L0, and a changed payTo in those probes counts for
-            this listing too. When this listing has even one L0 probe, its
-            own probes decide L0 as before. Since rules 2026-12-24.3, when
-            the live 402, or the catalog when the 402 names none, declares a
-            binary output (contentMediaType such as image/png) and the paid
-            body matches that declared kind, L2 records match and reads
-            conform even when the listing's JSON output schema names nothing
-            to check. vet402 compares declared media kind to leading bytes
-            only, not whether the image content is correct. Rows that stayed
-            no_declaration with a stored answerCheck binary_kind pass and
-            exact read as match without rewriting l2_schema. An older
-            mismatch without named missing keys gives way to the latest
-            newer delivered purchase of the last 30 days on the same
-            resource, pay_to and network when that latest one is such a
-            binary match, including on a sibling listing. When the latest
-            one is not, the mismatch stays. When this listing's catalog
-            declares JSON output (a required key or an example property), a
-            match on the media kind alone does not count for it: it reads
-            neither as match nor as conform and replaces no older mismatch.
-            Since rules 2026-12-25.1, a delivered purchase that vet402 made
-            on this listing's network to this listing's pay_to counts for
-            this listing when it is recorded under a listing of the same
-            resource on another network. L2 reads it the way it reads a
-            sibling delivery, and the evidence names the listing that holds
-            it. Purchases on another network or to another pay_to do not
-            count this way. Since rules 2026-12-27.2, when this listing's
-            pay_to differs from each pay_to that vet402 has a delivered
-            purchase to on this listing's network, the decision carries
+            2027-01-01.1, when the row vet402 paid through names no required
+            output keys, vet402 also compares the full paid body with the
+            required output keys of the active catalog listing that has the
+            same resource, HTTP method, network and payTo. That listing
+            reads l2_conform from the purchase only when the comparison
+            found every required key and its declaration is still the one
+            that was compared. A comparison that found a key missing, or
+            that could not run, does not support l2_conform. The purchase is
+            recorded in every case. When no comparison was stored, or the
+            declaration has changed since, vet402 compares the stored start
+            of the body with the current declaration, and only when that
+            start is the complete JSON body. Since rules 2026-12-24.2, when
+            this listing has no L0 probe of its own and vet402 bought from
+            this listing and it delivered in the last 30 days, the decision
+            reads the L0 probes on the sibling listing whose latest probe is
+            newest among siblings with the same resource_key, pay_to,
+            network and HTTP method (GET when the listing declares none). A
+            listing that vet402 paid with an example query of its own is
+            left out of this L0 reading. Any verdict on that sibling,
+            including fail or unverified, is this listing's L0, and a
+            changed payTo in those probes counts for this listing too. When
+            this listing has even one L0 probe, its own probes decide L0 as
+            before. Since rules 2026-12-24.3, when the live 402, or the
+            catalog when the 402 names none, declares a binary output
+            (contentMediaType such as image/png) and the paid body matches
+            that declared kind, L2 records match and reads conform even when
+            the listing's JSON output schema names nothing to check. vet402
+            compares declared media kind to leading bytes only, not whether
+            the image content is correct. Rows that stayed no_declaration
+            with a stored answerCheck binary_kind pass and exact read as
+            match without rewriting l2_schema. An older mismatch without
+            named missing keys gives way to the latest newer delivered
+            purchase of the last 30 days on the same resource, pay_to and
+            network when that latest one is such a binary match, including
+            on a sibling listing. When the latest one is not, the mismatch
+            stays. When this listing's catalog declares JSON output (a
+            required key or an example property), a match on the media kind
+            alone does not count for it: it reads neither as match nor as
+            conform and replaces no older mismatch. Since rules
+            2026-12-25.1, a delivered purchase that vet402 made on this
+            listing's network to this listing's pay_to counts for this
+            listing when it is recorded under a listing of the same resource
+            on another network. L2 reads it the way it reads a sibling
+            delivery, and the evidence names the listing that holds it.
+            Purchases on another network or to another pay_to do not count
+            this way. Since rules 2026-12-27.2, when this listing's pay_to
+            differs from each pay_to that vet402 has a delivered purchase to
+            on this listing's network, the decision carries
             payto_changed_unverified, a WARN, until a purchase delivers to
             the pay_to in use now. A delivery on another network does not
             count, and a listing with no delivery on its network is not
@@ -14399,7 +14501,7 @@ components:
       description: >-
         Seller facts for a Resource / Endpoint / Payee. Measurement
         records only — no trustScore, no recommendation.
-      required: [l0, l1, l2, availability_7d, availability_30d, offer_stability, payees, settlement_30d_real, settlement_30d_raw, settlement_30d_test, settlement_30d_measurement, unique_payers_30d_real, wash_dominated]
+      required: [l0, l1, l2, availability_7d, availability_30d, offer_stability, payees, wash_dominated]
       properties:
         l0:
           type: object
@@ -14482,15 +14584,30 @@ components:
           type: array
           items: { type: string }
           description: payee_id values (chain:address) declared by resources under this endpoint.
-        settlement_30d_real: { type: integer, description: "30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out." }
-        settlement_30d_raw: { type: integer, description: "Indexed 30-day settlements, including wash, test, and measurement." }
+        settlement_30d_real:
+          type: integer
+          description: >-
+            30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out.
+            Omitted when the seller lists more than one URL with the same payTo and price, because a transfer does not name the URL.
+        settlement_30d_raw:
+          type: integer
+          description: >-
+            Indexed 30-day settlements, including wash, test, and measurement.
+            Omitted when the seller lists more than one URL with the same payTo and price.
         settlement_30d_test:
           type: integer
-          description: Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement.
+          description: >-
+            Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement.
+            Omitted when the seller lists more than one URL with the same payTo and price.
         settlement_30d_measurement:
           type: integer
-          description: Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator.
-        unique_payers_30d_real: { type: integer }
+          description: >-
+            Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator.
+            Omitted when the seller lists more than one URL with the same payTo and price.
+        unique_payers_30d_real:
+          type: integer
+          description: >-
+            Distinct payers in settlement_30d_real. Omitted when the seller lists more than one URL with the same payTo and price.
         wash_dominated:
           type: boolean
           description: >-
@@ -14501,7 +14618,7 @@ components:
           allOf: [{ $ref: "#/components/schemas/DemandShape" }]
           description: >-
             Shape of real demand in the last 30 UTC days. The shape of demand, not a finding of fraud.
-            It does not change the recommendation.
+            It does not change the recommendation. Omitted when the seller lists more than one URL with the same payTo and price.
     BuyerFacts:
       type: object
       description: Buyer facts for a Payer / Agent (role=payee decisions).
@@ -15373,6 +15490,12 @@ components:
             - invalid_caller_dialect
             - payer_required
             - decision_unavailable
+            - decision_already_recorded
+            - invalid_transaction
+            - no_agreement
+            - no_decision
+            - payment_not_matched
+            - transaction_already_used
             # caller policy queries (2026-09-07): the SDK's own caller-error words
             - invalid_amount_usd
             - invalid_policy
@@ -15485,6 +15608,8 @@ components:
             - signature_unavailable
             - not_available
             - not_implemented
+            - min_delivered_unsupported
+            - cursor_window_mismatch
         details:
           type: object
           description: Present for `invalid_request` — Zod validation error detail (flattened).

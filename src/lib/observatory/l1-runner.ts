@@ -304,6 +304,7 @@ import {
   type L2Detail,
   type LiveOutputExampleShadow,
 } from "./l2-check";
+import { attachCatalogSiblingL2ToDetail } from "./catalog-sibling-l2";
 import {
   buildSellerRetestCandidate,
   claimSellerRequestAuthSlot,
@@ -312,6 +313,7 @@ import {
   sellerRequestAccepts,
   sellerRequestBodiesEqual,
   sellerRequestIdsAttemptedToday,
+  pendingSellerRequestUnitsByNetwork,
   sellerResponseHeadersOf,
   sellerRetestCatalogForBatch,
   utcDateString,
@@ -4597,6 +4599,24 @@ export async function runL1Batch(
   }
   // END seller_request_lane
 
+  // 2027-01-01: 承認済みでまだ買っていない依頼の分を残高から取り置く（この後の普通の購入だけに効く）。専用の回（coverage など）にも効かせる。
+  // 買い終わった依頼を読めない回は、期限内の依頼を全部まだ買っていないとみなす（普通の購入を減らす側）。
+  if (!onlyEndpointId && sellerRetestLaneEnabled()) {
+    let completedForReserve = new Set<string>();
+    try {
+      completedForReserve = await completedSellerRequestIds(db);
+    } catch (error) {
+      logServerErrorSafe("observatory.l1.request_reserve", redactedError(error));
+    }
+    const pendingUnits = pendingSellerRequestUnitsByNetwork(
+      options.sellerRetestCatalog ?? sellerRetestCatalogForBatch(),
+      completedForReserve,
+      utcDateString(),
+    );
+    payerFunds.setReserve("base", pendingUnits.get(BASE_CAIP2) ?? 0n);
+    payerFunds.setReserve("celo", pendingUnits.get(CELO_CAIP2) ?? 0n);
+  }
+
   for (const [index, candidate] of candidates.entries()) {
     // Start nothing we cannot finish inside maxDuration. Purchases already in
     // flight are never interrupted — the whole point is that a signed
@@ -6337,7 +6357,7 @@ async function purchaseOne(input: {
       };
     }
   } else {
-    const funds = await payerFunds.check(payerChain, payerOwner, amount);
+    const funds = await payerFunds.check(payerChain, payerOwner, amount, { forRequest: candidate.sellerRequest !== undefined });
     if (!funds.ok) {
       onPayerUnfunded(payerChain, { ...funds, amountUnits: String(amount) });
       return { kind: "payer_unfunded", settled: false, spent: 0n, payerChain, skipReason: `payer_unfunded_${payerChain}` };
@@ -7048,6 +7068,21 @@ async function purchaseOne(input: {
         } catch {
           // 影だけを諦める。l2_schema と declarationSource は上の判定のまま。
         }
+      }
+      if (l2Detail) {
+        l2Detail = (await attachCatalogSiblingL2ToDetail(
+          db,
+          candidate.id,
+          paidBody,
+          contentType,
+          paidBodyRead.incomplete,
+          l2Detail as Record<string, unknown>,
+          {
+            declaredSchema: candidate.declaredSchema,
+            liveOutputExample,
+            liveOutputSchema,
+          },
+        )) as typeof l2Detail;
       }
     }
     // 2026-10-15: 2xx で返った本文が答えの形をしていないか（200 の中のエラー・HTML・空の箱）。影の記録だけで、

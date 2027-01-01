@@ -249,6 +249,10 @@
     {
       "path": "/api/cron/discovery-verdicts",
       "schedule": "25 * * * *"
+    },
+    {
+      "path": "/api/cron/ingest-evm-lane",
+      "schedule": "20 1 * * *"
     }
   ]
 }

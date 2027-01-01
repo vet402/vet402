@@ -6,7 +6,9 @@
 //   → Protect の加味（check-protect.ts。スイッチが入っている時だけ効く）。
 // 先に limit の数だけ読み、全部 ALLOW ならそこで終わる。違う物があれば予備を足す。上位に BLOCK があって入れ替わった時だけ、続けて読む（予備の後に 2 回まで）。同じ受取先の名簿は 1 回だけ引く。
 // 同じ出品を同時に判定している要求は、1 回の読みを分け合う。読みには上限時間があり、読めなければ候補を出さない。
-import { othersOf, type Others30d } from "@/lib/answer-summary/others";
+import { type Others30d } from "@/lib/answer-summary/others";
+import { othersForPublic } from "@/lib/decision/per-listing-settlement-public";
+import { sharedListingPayeeOf } from "@/lib/decision/shared-listing-payee";
 import { decide, type DecisionResult } from "@/lib/decision/decide";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { applyManualListAfterCache, decidePayerWithManualList, listWalletsForCatalogSeller, ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
@@ -24,10 +26,21 @@ const MAX_ROUNDS = 3;
 const NEXT_NAMED = 2;
 
 /** others は判定の facts から写した値で、check の欄には出さない（shownCheck が外す）。 */
-export type FindCheck = { recommendation: "ALLOW" | "WARN" | "BLOCK" | null; reason_codes: string[]; checked_at: string | null; others?: Others30d | null; newest_delivery_network?: string | null };
+export type FindCheck = {
+  recommendation: "ALLOW" | "WARN" | "BLOCK" | null;
+  reason_codes: string[];
+  checked_at: string | null;
+  others?: Others30d | null;
+  newest_delivery_network?: string | null;
+  not_in_catalog?: boolean;
+  pay_to_flags?: readonly unknown[];
+  full_url_needed?: boolean;
+};
 
+/** 戻る条件の照合だけが読む欄。答えには出さない。 */
+type InnerCheckField = "others" | "not_in_catalog" | "pay_to_flags" | "full_url_needed";
 /** 行に載せる check の欄。 */
-export const shownCheck = ({ others: _others, ...check }: FindCheck): Omit<FindCheck, "others"> => check;
+export const shownCheck = ({ others: _o, not_in_catalog: _n, pay_to_flags: _p, full_url_needed: _f, ...check }: FindCheck): Omit<FindCheck, InnerCheckField> => check;
 /** 有料の find の形は変えない（網の欄を出さない）。 */
 export const paidShownCheck = ({ newest_delivery_network: _network, ...check }: FindCheck) => shownCheck(check);
 /** 行に載せる、ほかの財布の数。無料の答えだけ。 */
@@ -92,7 +105,13 @@ export async function shareRead(key: string, read: () => Promise<FindCheck>, ms:
   return started;
 }
 
-const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, newest_delivery_network: recordNetworkOf(d), reason_codes: [...d.reason_codes], checked_at: d.scoredAt, others: othersOf(d.facts) });
+const answerOf = (d: DecisionResult): FindCheck => ({
+  recommendation: d.recommendation,
+  newest_delivery_network: recordNetworkOf(d),
+  reason_codes: [...d.reason_codes],
+  checked_at: d.scoredAt,
+  others: othersForPublic(d.facts, sharedListingPayeeOf(d)),
+});
 
 /** 行の掲載の判定を残す時。BLOCK は払う網の答えに関わらず残し（行ごと外れる）、WARN は払う網の ALLOW で上げない。 */
 const holdsRow = (own: FindCheck, there: FindCheck): boolean =>
@@ -146,7 +165,14 @@ export const checkFindRows: FindRowsChecker = async (rows, payNetwork = null) =>
         });
         const said = { ...answerOf(final), ...(adjusted ? { recommendation: adjusted.recommendation, reason_codes: adjusted.reason_codes } : {}) };
         const { recommendation, reason_codes } = withNetworkCap({ ...said, reasons: [] }, scopeToNetwork(final, named), named, final.scoredAt);
-        return { ...said, recommendation, reason_codes };
+        return {
+          ...said,
+          recommendation,
+          reason_codes,
+          pay_to_flags: final.pay_to_flags ?? [],
+          not_in_catalog: false,
+          full_url_needed: false,
+        };
       }
     })]),
   );

@@ -10,6 +10,8 @@ import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { freeRangeSentence } from "@/lib/api/keyless-limits";
 import { WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
 import { SHORT_FIND_EXAMPLE } from "@/lib/short-url/refusal";
+import { protectTermsDisplayEnabled } from "@/lib/protect-terms/config";
+import { PROTECT_TERMS_T4 } from "@/lib/protect-terms/copy";
 import { SITE_URL } from "@/lib/site-url";
 
 export const EXAMPLE_SELLER_URL = "https://api.exa.ai/search";
@@ -48,7 +50,7 @@ Record: <url>
 JSON: <url>
 \`\`\`
 - ALLOW: pay only when you send that \`Method\` and recipient, asset, network and amount match the 402 you hold (a lower amount passes). Use the \`In the 402\` amount as is. No \`Method\` or \`In the 402\` line: hold and ask. Do as \`Next\` says.
-- WARN: hold and ask your user with \`reason_codes\`, \`record_url\`. BLOCK: do not pay.
+- WARN: hold and ask your user with \`reason_codes\`, \`record_url\`. BLOCK: do not pay.${protectTermsDisplayEnabled() ? `\n${PROTECT_TERMS_T4}` : ""}
 - NO RECORD or NO VERDICT (\`recommendation\` null, \`not_in_catalog\`): ${NO_RECORD_STEP}
 - NOT CHECKED or status other than 200: do not pay. A 402 from vet402.com is about vet402's own limit. A 429 for the minute limit clears after a minute.
 - CHECK THE FULL URL: do not pay on it. Use the JSON call.

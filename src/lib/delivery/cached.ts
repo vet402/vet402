@@ -3,8 +3,9 @@
 // ============================================================
 import { getDb } from "@/lib/db/client";
 import { buildPayPolicyIntent, buildPayPolicyYamlModel, serializePayPermissionsYaml } from "./pay-policy";
+import { buildDeliveryFeed90Payload, type DeliveryFeed90Payload } from "./sellers-feed-90d";
 import { buildDeliveryFeedPayload, type DeliveryFeedPayload } from "./sellers-feed";
-import { getDeliveryFeedSnapshotCached } from "./sellers-feed-cache";
+import { getDeliveryFeed90SnapshotCached, getDeliveryFeedSnapshotCached } from "./sellers-feed-cache";
 import type { PayPolicyQuery } from "./pay-policy-query";
 import type { DeliverySellersQuery } from "./sellers-feed-query";
 
@@ -14,15 +15,18 @@ function db() {
   return d;
 }
 
-let feedCachedForTest: ((query: DeliverySellersQuery) => Promise<DeliveryFeedPayload>) | null = null;
+let feedCachedForTest: ((query: DeliverySellersQuery) => Promise<DeliveryFeedPayload | DeliveryFeed90Payload>) | null = null;
 
 /** route テスト用: DB 読みを差し替える。 */
 export function setDeliveryFeedCachedForTest(loader: typeof feedCachedForTest): void {
   feedCachedForTest = loader;
 }
 
-export function getDeliverySellersFeedCached(query: DeliverySellersQuery): Promise<DeliveryFeedPayload> {
+export function getDeliverySellersFeedCached(query: DeliverySellersQuery): Promise<DeliveryFeedPayload | DeliveryFeed90Payload> {
   if (feedCachedForTest) return feedCachedForTest(query);
+  if ((query.windowDays ?? 30) === 90) {
+    return getDeliveryFeed90SnapshotCached(db()).then((snapshot) => buildDeliveryFeed90Payload(snapshot, query));
+  }
   return getDeliveryFeedSnapshotCached(db()).then((snapshot) => buildDeliveryFeedPayload(snapshot, query));
 }
 

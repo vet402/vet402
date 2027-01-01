@@ -11,6 +11,7 @@
 // 期限の CHECK_SELLER_PREFETCH_LEAD_SECONDS 秒前から裏で読み直し（鮮度の決まりはそのまま——まだ fresh な応答を返す間だけ走る）。
 // ============================================================
 import { unstable_cache } from "next/cache";
+import { SHARED_LISTING_OTHERS_MESSAGE, SHARED_LISTING_OTHERS_NOTE } from "@/lib/decision/per-listing-settlement-public";
 import { diagnoseUrlFor } from "@/lib/api/diagnose-url";
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { classifyQuery } from "@/lib/resolve/classify";
@@ -86,6 +87,8 @@ export type CheckSellerCachedPayload = {
   siblingWallets?: readonly SiblingListWallet[];
   /** alternatives の受取先。応答には出さない。 */
   alternativeListWallets?: readonly AlternativeListWallet[];
+  /** 同じ payTo と価格の別 URL がある掲載。要約の文のために返す時に印へ戻す。応答には出さない。 */
+  sharedListing?: boolean;
 };
 
 export function isCheckSellerCachedReadFresh(
@@ -116,9 +119,13 @@ function ensureWatchHint(out: CheckSellerOutput): CheckSellerOutput {
 }
 
 /** 返す形。呼び手ごとの値をこの要求の URL から作る。 */
-function checkSellerForCaller(out: CheckSellerOutput, url: string): CheckSellerOutput {
+function checkSellerForCaller(out: CheckSellerOutput, url: string, sharedListing: boolean | undefined): CheckSellerOutput {
   // この欄が無い頃に保存した本文にも、空で付ける。
-  const stored = { ...out, related_listings: out.related_listings ?? [] };
+  const stored = {
+    ...out,
+    related_listings: out.related_listings ?? [],
+    ...(sharedListing ? { [SHARED_LISTING_OTHERS_NOTE]: SHARED_LISTING_OTHERS_MESSAGE } : {}),
+  };
   const base = out.not_in_catalog ? { ...stored, diagnose_url: diagnoseUrlFor(url) } : stored;
   return ensureWatchHint(base);
 }
@@ -134,6 +141,7 @@ function payloadFromFresh(
     listWallets: fresh.listWallets,
     siblingWallets: fresh.siblingWallets,
     alternativeListWallets: fresh.alternativeListWallets,
+    ...(fresh.sharedListing ? { sharedListing: true } : {}),
   };
 }
 
@@ -151,7 +159,7 @@ function neutralFromFreshRead(
 ): NeutralCheck {
   if (fresh.usageNetwork) deps.captureUsageNetwork?.(fresh.usageNetwork);
   return {
-    out: checkSellerForCaller(checkSellerForStore(fresh.out), callerUrl),
+    out: checkSellerForCaller(checkSellerForStore(fresh.out), callerUrl, fresh.sharedListing),
     listWallets: fresh.listWallets ?? [],
     siblingWallets: fresh.siblingWallets ?? [],
     alternativeListWallets: fresh.alternativeListWallets ?? [],
@@ -188,7 +196,7 @@ function neutralFromPayload(
 ): NeutralCheck {
   if (payload.usageNetwork) deps.captureUsageNetwork?.(payload.usageNetwork);
   return {
-    out: checkSellerForCaller(stripCheckSellerCachedPayload(payload), callerUrl),
+    out: checkSellerForCaller(stripCheckSellerCachedPayload(payload), callerUrl, payload.sharedListing),
     listWallets: payload.listWallets ?? [],
     siblingWallets: payload.siblingWallets ?? [],
     alternativeListWallets: payload.alternativeListWallets ?? [],
@@ -209,6 +217,7 @@ const freshInflight = new Map<
       listWallets: readonly string[];
       siblingWallets: readonly SiblingListWallet[];
       alternativeListWallets: readonly AlternativeListWallet[];
+      sharedListing: boolean;
     }>;
     startedAt: string;
   }
@@ -266,6 +275,7 @@ async function readCheckSellerFresh(
   listWallets: readonly string[];
   siblingWallets: readonly SiblingListWallet[];
   alternativeListWallets: readonly AlternativeListWallet[];
+  sharedListing: boolean;
 }> {
   let usageNetwork: string | undefined;
   const wrapped: CheckSellerDeps = {
@@ -282,6 +292,7 @@ async function readCheckSellerFresh(
     listWallets: bundle.listWallets,
     siblingWallets: bundle.siblingWallets,
     alternativeListWallets: bundle.alternativeListWallets,
+    sharedListing: SHARED_LISTING_OTHERS_NOTE in bundle.seller,
   };
 }
 
@@ -458,7 +469,7 @@ export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller
         if (payloadHasListWallets(cached)) {
           return neutralFromPayload(deps, cached, input.url);
         }
-        const sellerOut = checkSellerForCaller(stripCheckSellerCachedPayload(cached), input.url);
+        const sellerOut = checkSellerForCaller(stripCheckSellerCachedPayload(cached), input.url, cached.sharedListing);
         if (cached.usageNetwork) deps.captureUsageNetwork?.(cached.usageNetwork);
         return {
           out: sellerOut,

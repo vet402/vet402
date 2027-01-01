@@ -47,6 +47,7 @@ import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
 import { primaryListingUrl } from "@/lib/verdict/card-data";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import SellerRefundSection from "@/components/site/sellers/SellerRefundSection";
+import SellerProtectOrdersSection from "@/components/site/sellers/SellerProtectOrdersSection";
 import SellerErc8004Section from "@/components/site/sellers/SellerErc8004Section";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 import { readSellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
@@ -281,6 +282,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
             <SellerNonBaseListingsSection host={detail.host} listings={nonBaseListings} />
             <SellerCalledVsDeliveredSection host={detail.host} />
             <SellerRefundSection host={detail.host} />
+            <SellerProtectOrdersSection host={detail.host} />
             <SellerErc8004Section host={detail.host} />
             <DisputesSection host={detail.host} />
             <RetestRequestsSection host={detail.host} />
