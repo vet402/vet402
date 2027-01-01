@@ -1,0 +1,6 @@
+## 2027-01-01 S14 lane B: Protect return terms display and find filter (switches off)
+
+- `PROTECT_TERMS_ENABLED` defaults off. When on (with `PROTECT_TERMS_FETCH_ENABLED`), free check/decision JSON, MCP check, short answers, find rows, and `/index.md` gain Protect return copy; `protect_supported=true` filters via signed seller-terms + L0 `meta.protect` instead of the registry alone.
+- Logic lives in `src/lib/protect-terms/{copy,attach,l0-latest,find-filter}.ts`. Verdict modules do not import protect-terms. Paid check/find, batch, and presign are unchanged.
+- Round 2: find uses one batched L0 read (300ms) and the same verdict mapping as check (`findListingVerdict`); filter runs after ranking with shared `previews`. Empty accepting-new snapshot is a successful read (200 `none_with_protect_terms`), not 503. MCP find attaches five protect fields before the 7,000-byte budget; `tools/list` omits `protect_terms` in the check schema when the flag is off.
+- Rule for old terms: a seller file that has ended, or ends within 360 seconds, counts as unreadable. A filtered find then answers 503, a plain find keeps its rows without marks. The end time is judged on every call, and only the row is cached (60 seconds). MCP find also filters and marks its `untested` rows.

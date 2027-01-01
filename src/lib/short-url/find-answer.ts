@@ -11,6 +11,7 @@ import { searchAgainOf, splitJobsOf, splitJobsText } from "@/lib/find/terms";
 import { KNOWN_JOBS } from "@/lib/find/topics";
 import { hasInstructionText } from "@/lib/find/seller-text";
 import { canonicalNetworkId, isKnownNetworkFilterInput, publicChainLabel } from "@/lib/observatory/chains";
+import { PROTECT_TERMS_T3 } from "@/lib/protect-terms/copy";
 import { SITE_URL } from "@/lib/site-url";
 import { shownSellerUrl } from "./seller-url";
 
@@ -25,6 +26,7 @@ export type FindRow = {
   last_paid_test_at: string | null;
   record_url: string;
   check?: { recommendation: "ALLOW" | "WARN" | "BLOCK" | null };
+  protect_terms?: Record<string, unknown>;
   call_with: CallWith;
 };
 export type FindJson = {
@@ -115,6 +117,7 @@ function rowLines(r: FindRow, rank: number, payNetwork: string | null): string[]
     `   Last check: ${r.check?.recommendation ?? "NO VERDICT"}. ${price}. ${when}. ${r.delivered_30d} of ${r.paid_attempts_30d} paid tests delivered in 30 days`,
     `   ${sendLine(r.call_with)}`,
     `   Record: ${r.record_url}`,
+    ...(r.protect_terms ? [`   ${PROTECT_TERMS_T3}`] : []),
     ...(check ? [`   Check before you pay: ${check}`] : []),
   ];
 }
