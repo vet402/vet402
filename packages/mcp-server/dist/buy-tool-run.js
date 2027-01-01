@@ -123,13 +123,14 @@ async function payThroughProtect(p) {
         if (readProtectPay(raw).signedNow === false)
             releaseSessionSpend(maxUsd);
     };
-    // Protect refuses a payment made since the call started, by its time. Here the rows of the ledger say it, before Protect is asked.
-    if (await paidMeanwhile(input, deps, snap.signer, timing.callStart, true)) {
+    // The payments that were finished when this call started go to Protect by their ids, so no clock decides what came before.
+    const finishedIds = timing.callStart?.finishedIds ?? null;
+    if (finishedIds === null || (await paidMeanwhile(input, deps, snap.signer, timing.callStart, true))) {
         releaseSessionSpend(maxUsd);
         return "again";
     }
     const args = {
-        url: input.url, method, max_usd: maxUsd, call_started_at_ms: timing.startedMs, privacy_level: "none", relay: "none",
+        url: input.url, method, max_usd: maxUsd, call_started_at_ms: timing.startedMs, call_finished_ids: [...finishedIds], privacy_level: "none", relay: "none",
         ...(facts.buyAgain === null || buysDirectAgain(facts) ? {} : { buy_again: facts.buyAgain }),
     };
     const pay = await child.call("protect_pay", args, deps.protectCallTimeoutMs);

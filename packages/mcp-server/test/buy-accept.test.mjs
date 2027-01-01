@@ -513,6 +513,23 @@ test("A32g Protect was chosen, and another program paid in between: Protect is n
   assert.equal(outOf(r).payment_state, "paid");
 });
 
+test("A32h the clock goes back while Protect waits, and another program pays: Protect does not pay on top of it", o, async (t) => {
+  const w = world(t);
+  w.set({ waitBeforePayMs: 6_000 });
+  const waiting = w.start([buy()]);
+  await w.until(() => w.calls("protect_pay").length > 0);
+  await w.run([["safe_pay", { url: URL_A, maxUsd: 0.05 }]]);
+  assert.equal(w.signs(), 1, "the other program paid while Protect waited");
+  // The time of that payment is a day before the call, as after a clock that went back.
+  const file = join(w.dir, "spend/ledger-v1.json");
+  const ledger = JSON.parse(readFileSync(file, "utf8"));
+  ledger.rows = ledger.rows.map((row) => ({ ...row, at: row.at - 86_400_000, updatedAt: row.updatedAt - 86_400_000 }));
+  writeFileSync(file, JSON.stringify(ledger), { mode: 0o600 });
+  const [r] = await waiting.done;
+  assert.deepEqual([w.signs(), outOf(r).spent_usd], [1, 0]);
+  assert.notEqual(outOf(r).payment_state, "not_paid");
+});
+
 test("A20 buy_again that names no purchase", o, async (t) => {
   const w = world(t);
   const other = `0x${"12".repeat(32)}`;

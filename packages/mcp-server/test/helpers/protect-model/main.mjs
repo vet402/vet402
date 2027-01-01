@@ -74,7 +74,7 @@ function crash(point) {
 const INPUTS = {
   protect_order: ["url", "method"],
   protect_quote: ["url", "method", "max_usd"],
-  protect_pay: ["url", "method", "max_usd", "resume_only", "buy_again", "call_started_at_ms", "privacy_level", "relay", "job_keys"],
+  protect_pay: ["url", "method", "max_usd", "resume_only", "buy_again", "call_started_at_ms", "call_finished_ids", "privacy_level", "relay", "job_keys"],
 };
 function wrongInput(name, a) {
   const unknown = Object.keys(a).find((k) => !INPUTS[name]?.includes(k));
@@ -127,7 +127,8 @@ async function resume(a) {
 }
 
 // The rows that were already settled when the caller started. A row settled later stays outside, so it stops the payment.
-async function callStartAt(atMs) {
+async function callStartAt(atMs, given) {
+  if (given !== undefined) return { atMs, finishedIds: given };
   const { finishedIds } = await spendLedgerCallStart(ledger);
   if (finishedIds === null) return { atMs, finishedIds: null };
   const file = join(spend, "ledger-v1.json");
@@ -147,7 +148,7 @@ async function pay(a) {
   const host = new URL(a.url).host;
   const resourceId = createHash("sha256").update(keyOf(a)).digest("hex");
   const repeating = typeof a.buy_again === "string" && own?.hash?.toLowerCase() === a.buy_again.toLowerCase();
-  const callStart = a.call_started_at_ms === undefined ? undefined : await callStartAt(a.call_started_at_ms);
+  const callStart = a.call_started_at_ms === undefined ? undefined : await callStartAt(a.call_started_at_ms, a.call_finished_ids);
   const row = await ledger.reservePayment({
     nowMs: Date.now(), amountMicros: String(Math.round((fake().price ?? 0.01) * 1e6)), network: NETWORK, testnet: false, payer: PAYER, payTo: PAY_TO,
     asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", host, resourceId, requestKey: await spendLedgerRequestKey(key, false, NETWORK, PAYER),
@@ -213,7 +214,7 @@ lines.on("line", async (line) => {
   if (id === undefined) return;
   running += 1;
   const result = method === "initialize" ? { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "vet402-protect-buyer", version: "9.9.9" } }
-    : method === "tools/list" ? { tools: [...Object.keys(INPUTS), "protect_status"].map((name) => ({ name })) }
+    : method === "tools/list" ? { tools: [...Object.keys(INPUTS), "protect_status"].map((name) => ({ name, inputSchema: { type: "object", properties: Object.fromEntries((INPUTS[name] ?? []).map((k) => [k, {}])) } })) }
       : { content: [{ type: "text", text: JSON.stringify(await answer(params.name, params.arguments).catch((e) => { log("threw", { why: String(e) }); return { error: "internal" }; })) }] };
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
   running -= 1;
