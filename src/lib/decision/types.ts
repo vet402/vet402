@@ -103,6 +103,7 @@ export type SellerFacts = {
   availability_30d: number | null;
   offer_stability: OfferStability;
   payees: string[];
+  /** 判定では常に数える。公開で共有 payTo・価格の掲載のときは載せない。 */
   settlement_30d_real: number;
   settlement_30d_raw: number;
   /** raw のうち vet402 自身の測定購入（wash_flag test）。分母から外して開示する。 */

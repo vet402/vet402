@@ -10,7 +10,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderAll } from "../scripts/gen-rules-text";
 import { decisionRulesTextAt, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
-import { NAMED_NETWORK_RULES_ROW, PAY_TO_SANCTIONS_BLOCK_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
+import {
+  L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
+  l2CatalogSiblingShadowAt,
+  NAMED_NETWORK_RULES_ROW,
+  PAY_TO_SANCTIONS_BLOCK_RULES_ROW,
+  rulesVersionAt,
+} from "@/lib/decision/rules-version";
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES } from "@/lib/sellers/fix-modes";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import { SELLER_EXPORT_COLUMN_NOTES } from "@/lib/sellers/export";
@@ -27,12 +33,13 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
   }
 });
 
-test("規則 2026-12-31.1 の発効の後に書き出しても、静的な面は今の正典と一致する（L0・L2 兄弟・別チェーン購入の文を含む）", () => {
-  const at = new Date(Date.parse(PAY_TO_SANCTIONS_BLOCK_RULES_ROW.effectiveAtUtc) + 1_800_000);
+test("規則 2027-01-01.1 の発効の後に書き出しても、静的な面は今の正典と一致する", () => {
+  const at = new Date(Date.parse(L2_CATALOG_SIBLING_SHADOW_RULES_ROW.effectiveAtUtc) + 1_800_000);
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${PAY_TO_SANCTIONS_BLOCK_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.match(read("public/llms-full-prose.txt"), /when the row vet402 paid through names no required output keys/);
   assert.match(read("public/llms-full-prose.txt"), /when pay_to_flags is not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list/);
   assert.match(read("public/llms-full-prose.txt"), /shows one answer and is not a required mark\./);
   assert.match(read("public/llms-full-prose.txt"), /Since rules 2026-12-30\.2, when you name a network, .* and the last delivery was on another network, an ALLOW is given as a WARN with network_not_delivered/);
@@ -41,6 +48,21 @@ test("規則 2026-12-31.1 の発効の後に書き出しても、静的な面は
   assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);
   assert.match(read("public/llms-full-prose.txt"), /contentMediaType such as image\/png/);
   assert.match(read("public/llms-full-prose.txt"), /listing of the same resource on another network/);
+});
+
+test("2027-01-01T00:30Z は 2026-12-31.1 のままで、影は無効", () => {
+  const at = new Date("2027-01-01T00:30:00.000Z");
+  assert.equal(l2CatalogSiblingShadowAt(at), false);
+  assert.equal(rulesVersionAt(at), PAY_TO_SANCTIONS_BLOCK_RULES_ROW.version);
+  const text = decisionRulesTextAt(at);
+  assert.equal(text.includes("when the row vet402 paid through names no required output keys"), false);
+});
+
+test("規則 2026-12-31.1 の時点の正典は catalog shadow の文をまだ含まない", () => {
+  const at = new Date(Date.parse(PAY_TO_SANCTIONS_BLOCK_RULES_ROW.effectiveAtUtc) + 1_800_000);
+  const text = decisionRulesTextAt(at);
+  assert.match(text, new RegExp(`^Rules ${PAY_TO_SANCTIONS_BLOCK_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.ok(!text.includes("when the row vet402 paid through names no required output keys"));
 });
 
 test("規則 2026-12-12.3 の発効の後（2026-12-13）の正典は、L2 兄弟の文をまだ含まない", () => {
@@ -114,4 +136,12 @@ test("監査 4 回目: npm に出す MCP の dist も、src の生成物と同�
     return JSON.parse(m[1]!) as string;
   };
   assert.equal(lit(distText), lit(srcText), "cd packages/mcp-server && npm run build");
+});
+
+test("影の文は発効の前の生成に出ず、後の生成に出る。listings に古い言い回しが残らない", () => {
+  const phrase = "when the row vet402 paid through names no required output keys";
+  const t = Date.parse(L2_CATALOG_SIBLING_SHADOW_RULES_ROW.effectiveAtUtc);
+  for (const f of renderAll(ROOT, new Date(t - 3_600_000))) assert.equal(f.expected.replace(/\s+/g, " ").includes(phrase), false, f.path);
+  for (const f of renderAll(ROOT, new Date(t + 1_800_000))) assert.equal(f.expected.replace(/\s+/g, " ").includes(phrase), true, f.path);
+  assert.equal(read("data/listings/openapi.json").includes("when a purchase checked the body against an output example in the live 402"), false);
 });

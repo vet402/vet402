@@ -4,7 +4,11 @@
 import { canonicalNetworkId, isKnownNetworkFilterInput, networkFilterIds } from "@/lib/observatory/chains";
 import type { FeedListedIn } from "./listed-in";
 
+export type DeliveryFeedWindowDays = 30 | 90;
+
 export type DeliverySellersQuery = {
+  /** 省略時は 30。parseDeliverySellersQuery は常に入れる。 */
+  windowDays?: DeliveryFeedWindowDays;
   network: string | null;
   minDelivered: number | null;
   listedIn: FeedListedIn | null;
@@ -13,7 +17,14 @@ export type DeliverySellersQuery = {
 
 const LISTED_IN_VALUES = new Set<string>(["bazaar", "circle", "mpp", "operator", "pay_skills"]);
 
-export type FeedCursor = { url: string; method: string; network: string | null; endpoint_id: string };
+export type FeedCursor = {
+  url: string;
+  method: string;
+  network: string | null;
+  endpoint_id: string;
+  /** 無いときは 30（後方互換）。 */
+  window_days?: DeliveryFeedWindowDays;
+};
 
 export function compareFeedRows(
   a: Pick<FeedCursor, "url" | "method" | "network" | "endpoint_id">,
@@ -31,7 +42,20 @@ export function compareFeedRows(
 }
 
 export function encodeFeedCursor(c: FeedCursor): string {
-  return Buffer.from(JSON.stringify(c), "utf8").toString("base64url");
+  const body: {
+    url: string;
+    method: string;
+    network: string | null;
+    endpoint_id: string;
+    window_days?: 90;
+  } = {
+    url: c.url,
+    method: c.method,
+    network: c.network,
+    endpoint_id: c.endpoint_id,
+  };
+  if (c.window_days === 90) body.window_days = 90;
+  return Buffer.from(JSON.stringify(body), "utf8").toString("base64url");
 }
 
 export function decodeFeedCursor(raw: string): FeedCursor | "invalid" {
@@ -42,7 +66,10 @@ export function decodeFeedCursor(raw: string): FeedCursor | "invalid" {
     if (typeof o.url !== "string" || typeof o.method !== "string" || typeof o.endpoint_id !== "string") return "invalid";
     const network = o.network === null || o.network === undefined ? null : String(o.network);
     if (network !== null && network === "") return "invalid";
-    return { url: o.url, method: o.method, network, endpoint_id: o.endpoint_id };
+    const wd = o.window_days;
+    const window_days = wd === 90 ? 90 : wd === 30 || wd === undefined ? 30 : ("invalid" as const);
+    if (window_days === "invalid") return "invalid";
+    return { url: o.url, method: o.method, network, endpoint_id: o.endpoint_id, window_days };
   } catch {
     return "invalid";
   }
@@ -53,12 +80,20 @@ function isKnownNetworkQuery(value: string): boolean {
 }
 
 export function parseDeliverySellersQuery(params: URLSearchParams): DeliverySellersQuery | "invalid" | "invalid_network" {
+  let windowDays: DeliveryFeedWindowDays = 30;
+  let sawWindowDays = false;
   let network: string | null = null;
   let minDelivered: number | null = null;
   let listedIn: FeedListedIn | null = null;
   let cursor: string | null = null;
   for (const [name, value] of params.entries()) {
-    if (name === "network") {
+    if (name === "window_days") {
+      if (sawWindowDays) return "invalid";
+      sawWindowDays = true;
+      if (value === "30") windowDays = 30;
+      else if (value === "90") windowDays = 90;
+      else return "invalid";
+    } else if (name === "network") {
       if (network !== null) return "invalid";
       if (!isKnownNetworkQuery(value)) return "invalid_network";
       network = canonicalNetworkId(value);
@@ -80,10 +115,23 @@ export function parseDeliverySellersQuery(params: URLSearchParams): DeliverySell
       return "invalid";
     }
   }
-  return { network, minDelivered, listedIn, cursor };
+  return { windowDays, network, minDelivered, listedIn, cursor };
 }
 
 /** 文書に許す network クエリの例（chains.ts の NETWORK_FILTER_SPELLINGS から代表）。 */
+/** cursor の window_days がクエリの窓と合わないとき false。 */
+export function feedWindowDaysOf(query: DeliverySellersQuery): DeliveryFeedWindowDays {
+  return query.windowDays ?? 30;
+}
+
+export function feedCursorMatchesWindow(
+  cursor: FeedCursor | "invalid",
+  windowDays: DeliveryFeedWindowDays,
+): boolean {
+  if (cursor === "invalid") return false;
+  return (cursor.window_days ?? 30) === windowDays;
+}
+
 export const DELIVERY_FEED_NETWORK_QUERY_EXAMPLES = [
   "eip155:8453",
   "eip155:5042",

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { publicRateLimit, PUBLIC_DISCLAIMER } from "@/lib/api/public-route";
+import { publicSellerFacts } from "@/lib/decision/per-listing-settlement-public";
 import { l2EvidenceOf, loadSellerFacts } from "@/lib/decision/seller-facts";
 import { assertEvidenceContract, vet402Evidence } from "@/lib/decision/evidence";
 import { getEndpoint } from "@/lib/resolve/lookup";
@@ -30,7 +31,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
     if (!ref) return NextResponse.json(errorBody({ error: "not_found", message: `No listing has this id. ${ENDPOINT_ID_MESSAGE}` }), { status: 404, headers: gate.headers });
     const loaded = await loadSellerFacts(ref.observatory_id);
     if (!loaded) return NextResponse.json(errorBody({ error: "not_found", message: `No listing has this id. ${ENDPOINT_ID_MESSAGE}` }), { status: 404, headers: gate.headers });
-    const { facts, endpoint } = loaded;
+    const { endpoint } = loaded;
+    const facts = publicSellerFacts(loaded.facts, loaded.sharedListingPayee ?? null);
     const freshness: Freshness = { l0: facts.l0.observed_at, l1: facts.l1.observed_at, l2: facts.l2.observed_at };
     // /decision と同じ行契約。この面も我々自身の台帳しか読まないので source は vet402。
     const evidence: Evidence[] = [vet402Evidence({ level: "L0", url: `https://vet402.com/observatory/e/${endpoint.id}` })];

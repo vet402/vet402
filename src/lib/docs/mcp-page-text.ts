@@ -42,7 +42,8 @@ export const MCP_DOCS_SETTLED_NOT_DELIVERED_FEED =
 
 export const MCP_DOCS_FEED_INTRO =
   "GET /api/v1/delivery/sellers.json lists active listings where vet402 made at least one signed purchase attempt in the last 30 days. Each JSON row is one listing URL, method and chain vet402 paid on in that window. Rows sort by url, method and network ascending. " +
-  `Pages hold at most ${DELIVERY_FEED_PAGE_SIZE.toLocaleString("en-US")} rows. Use next_cursor to continue.`;
+  `Pages hold at most ${DELIVERY_FEED_PAGE_SIZE.toLocaleString("en-US")} rows. Use next_cursor to continue. ` +
+  "Optional `window_days=90` returns the latest delivered purchase per URL, method and paid chain in the last 90 days (including delisted listings). Older purchases say less about the present. `GET /api/v1/check` returns the current record for one URL.";
 
 export const MCP_DOCS_FEED_STALENESS =
   "The feed snapshot is cached in the vet402 process for 300 seconds. HTTP responses use Cache-Control public, s-maxage=300, stale-while-revalidate=600.";
