@@ -3422,3 +3422,24 @@ claims:
     check: null
     why_unverifiable: "読み方の案内。記録の無い URL の答えは tests の check の契約の試験が固定する"
     verified_at: 2027-01-01
+  - id: x402_doctor_post_daily_scan
+    surface: src/lib/answers/x402-doctor.ts
+    quote: "The daily scan uses the full seller list to find endpoints."
+    means: "x402 Doctor の毎日の走査が、vet402 の売り手の一覧の全部から口の住所と method を読む"
+    check: null
+    why_unverifiable: "相手の道具の動き。公開のコード（Fizzl13/x402-doctor の lib/trust-scan.js）にあり、2027-01-01 に作者が事実として確かめた"
+    verified_at: 2027-01-01
+  - id: x402_doctor_post_celo_only
+    surface: src/lib/answers/x402-doctor.ts
+    quote: "The preflight, the check before a payment, uses only the Celo deliveries."
+    means: "支払い前の点検が読むのは、vet402 の一覧のうち Celo で届いた行だけ"
+    check: null
+    why_unverifiable: "相手の道具の動き。公開のコード（lib/delivery-elsewhere.js）にあり、2027-01-01 に作者が事実として確かめた"
+    verified_at: 2027-01-01
+  - id: x402_doctor_post_six_hours
+    surface: src/lib/answers/x402-doctor.ts
+    quote: "x402 Doctor downloads these deliveries at most every six hours."
+    means: "最初の点検の時に読み、6 時間より古くなったら読み直す"
+    check: null
+    why_unverifiable: "相手の道具の動き。「at most」は作者が 2027-01-01 の返事で示した言い方"
+    verified_at: 2027-01-01

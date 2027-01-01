@@ -1,6 +1,6 @@
 // ============================================================
-// 表とコードの載る記事の、一覧・検索・構造化データに使う欄。本文は before-paying.ts・paid-no-response.ts・which-work.ts・settle-watch.ts・histor.ts。
-// 入口: ANSWER_POSTS、ANSWER_PATHS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG、SETTLE_WATCH_SLUG、HISTOR_SLUG。
+// 表とコードの載る記事の、一覧・検索・構造化データに使う欄。本文は before-paying.ts・paid-no-response.ts・which-work.ts・settle-watch.ts・histor.ts・x402-doctor.ts。
+// 入口: ANSWER_POSTS、ANSWER_PATHS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG、SETTLE_WATCH_SLUG、HISTOR_SLUG、X402_DOCTOR_SLUG。
 // 測った数字はここに書かない（一覧と RSS は DB を読まない）。公開の日は PUBLISHED（別の日に出した記事は、その記事の行）。
 // ============================================================
 import type { BlogPost } from "@/lib/blog";
@@ -11,6 +11,7 @@ export const PAID_NO_RESPONSE_SLUG = "x402-paid-but-no-response";
 export const WHICH_WORK_SLUG = "which-x402-apis-actually-work";
 export const SETTLE_WATCH_SLUG = "settle-watch-delivery";
 export const HISTOR_SLUG = "histor-mcp-tool-changes";
+export const X402_DOCTOR_SLUG = "x402-doctor-seller-list";
 
 /** 最初の 3 本の公開の日（UTC の日付）。 */
 const PUBLISHED = "2026-12-29";
@@ -25,7 +26,7 @@ const link = {
 };
 
 /** `.md` のある記事の住所。proxy と /md の route が読む（src/lib/front-door/paths.ts）。 */
-export const ANSWER_PATHS: readonly string[] = [BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG, SETTLE_WATCH_SLUG, HISTOR_SLUG].map((slug) => `/blog/${slug}`);
+export const ANSWER_PATHS: readonly string[] = [BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG, SETTLE_WATCH_SLUG, HISTOR_SLUG, X402_DOCTOR_SLUG].map((slug) => `/blog/${slug}`);
 
 export const ANSWER_POSTS: BlogPost[] = [
   {
@@ -101,6 +102,22 @@ export const ANSWER_POSTS: BlogPost[] = [
     description:
       "HISTOR logs changes to MCP tool definitions. For two tools with a paid x402 route, it links to the record of what came back when vet402 paid.",
     seoTitle: "HISTOR: MCP tool changes and paid records",
+    publishedAt: "2027-01-01",
+    updatedAt: "2027-01-01",
+    hasBlocks: true,
+    body: [],
+    related: [
+      { href: `/blog/${SETTLE_WATCH_SLUG}`, label: "how Settle Watch shows paid delivery beside its grade" },
+      { href: "/observatory/methodology", label: "the methodology" },
+      link.before,
+    ],
+  },
+  {
+    slug: X402_DOCTOR_SLUG,
+    title: "How x402 Doctor uses vet402's seller list",
+    description:
+      "x402 Doctor reads vet402's public lists twice: to find endpoints for its scan, and to show paid Celo deliveries next to its own check.",
+    seoTitle: "How x402 Doctor uses vet402's seller list",
     publishedAt: "2027-01-01",
     updatedAt: "2027-01-01",
     hasBlocks: true,
