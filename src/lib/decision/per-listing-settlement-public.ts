@@ -10,6 +10,12 @@ import { perListingSettlementReadable } from "./shared-listing-payee";
 export const SHARED_LISTING_OTHERS_MESSAGE =
   "Payments from other wallets cannot be tied to this listing, because the seller lists more than one URL with the same payTo and price.";
 
+/**
+ * checkSeller の答えから要約へ、上の文を渡す印。Symbol なので JSON にも型の確認（strict）にも出ない。
+ * 文字の欄にすると、checkSeller を呼ぶ口ごとに外し忘れが起きる。
+ */
+export const SHARED_LISTING_OTHERS_NOTE: unique symbol = Symbol("sharedListingOthersNote");
+
 const SETTLEMENT_KEYS = [
   "settlement_30d_real",
   "settlement_30d_raw",

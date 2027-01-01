@@ -4,6 +4,7 @@
 
 - `sharedListingPayeeForEndpoint` は payee_id の等号で兄弟を最大 501 行読み、その範囲だけ一致を見る。一致あり＝共有。読み切って一致なし・価格や受取先が無い＝共有でない。上限まで読んで一致なし・読みの失敗＝分からない。
 - 共有と分からない時は、件数を公開の答えに出さない。共有の時だけ、件数のあった所に `SHARED_LISTING_OTHERS_MESSAGE` を出す。
+- 要約へ文を渡す印は Symbol（`SHARED_LISTING_OTHERS_NOTE`）。`checkSeller` の答えを使うどの口でも、JSON と型の確認に出ない。check の控え（JSON）では `sharedListing` を控えの側に持ち、返す時に印へ戻す。
 - 判定・理由・並び・wash_dominated に渡す値は変えない。公開へ出す直前に外す。`decide` は共有か分からない時だけ DecisionResult に印を付け、`presentDecision` が落とす。
 
 | 出す所 | 欄 | 扱い |

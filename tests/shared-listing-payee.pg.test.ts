@@ -142,7 +142,8 @@ if (!TEST_DB) {
     const { resourceId } = await import("@/lib/ids/canonical");
     const { productionMcpDeps } = await import("@/lib/mcp/deps");
     const { beforePaySummary } = await import("@/lib/answer-summary/before-pay");
-    const { withoutOthers, withoutSharedListingNote } = await import("@/lib/api/check-answer-notes");
+    const { checkSellerOutput } = await import("@/lib/mcp/schemas");
+    const { handleCheck } = await import("@/lib/api/check-handler");
     const db = getDb()!;
     for (const shared of [true, false]) {
       await db.execute(sql`TRUNCATE x402_endpoints CASCADE`);
@@ -161,8 +162,18 @@ if (!TEST_DB) {
       const said = beforePaySummary(seller).record?.others_30d;
       if (shared) assert.equal(said, SHARED_LISTING_OTHERS_MESSAGE);
       else assert.match(String(said), /^No payment from others seen/);
-      for (const body of [withoutOthers(seller), withoutSharedListingNote(seller)]) {
-        assert.equal("shared_listing_others_note" in body, false);
+      // checkSeller を呼ぶどの口でも、答えは公開の型に合う（知らないキーを落とさず誤りにする型）。
+      checkSellerOutput.parse(seller);
+      // 2 回目は控えから返る。文は控えを通っても残る。
+      for (let n = 0; n < 2; n++) {
+        const res = await handleCheck(
+          new Request(`https://vet402.com/api/v1/check?url=${encodeURIComponent("https://ex.example/80")}`, { headers: { "x-forwarded-for": shared ? "203.0.113.80" : "203.0.113.81" } }),
+          productionMcpDeps(),
+          { completeUrl: true, allowEndpointPin: true },
+        );
+        assert.equal(res.status, 200);
+        const rest = (await res.json()) as { summary: { record: { others_30d?: string } } };
+        assert.equal(rest.summary.record.others_30d, said);
       }
     }
   });
