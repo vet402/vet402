@@ -312,6 +312,7 @@ import {
   sellerRequestAccepts,
   sellerRequestBodiesEqual,
   sellerRequestIdsAttemptedToday,
+  pendingSellerRequestUnitsByNetwork,
   sellerResponseHeadersOf,
   sellerRetestCatalogForBatch,
   utcDateString,
@@ -4597,6 +4598,24 @@ export async function runL1Batch(
   }
   // END seller_request_lane
 
+  // 2027-01-01: 承認済みでまだ買っていない依頼の分を残高から取り置く（この後の普通の購入だけに効く）。専用の回（coverage など）にも効かせる。
+  // 買い終わった依頼を読めない回は、期限内の依頼を全部まだ買っていないとみなす（普通の購入を減らす側）。
+  if (!onlyEndpointId && sellerRetestLaneEnabled()) {
+    let completedForReserve = new Set<string>();
+    try {
+      completedForReserve = await completedSellerRequestIds(db);
+    } catch (error) {
+      logServerErrorSafe("observatory.l1.request_reserve", redactedError(error));
+    }
+    const pendingUnits = pendingSellerRequestUnitsByNetwork(
+      options.sellerRetestCatalog ?? sellerRetestCatalogForBatch(),
+      completedForReserve,
+      utcDateString(),
+    );
+    payerFunds.setReserve("base", pendingUnits.get(BASE_CAIP2) ?? 0n);
+    payerFunds.setReserve("celo", pendingUnits.get(CELO_CAIP2) ?? 0n);
+  }
+
   for (const [index, candidate] of candidates.entries()) {
     // Start nothing we cannot finish inside maxDuration. Purchases already in
     // flight are never interrupted — the whole point is that a signed
@@ -6337,7 +6356,7 @@ async function purchaseOne(input: {
       };
     }
   } else {
-    const funds = await payerFunds.check(payerChain, payerOwner, amount);
+    const funds = await payerFunds.check(payerChain, payerOwner, amount, { forRequest: candidate.sellerRequest !== undefined });
     if (!funds.ok) {
       onPayerUnfunded(payerChain, { ...funds, amountUnits: String(amount) });
       return { kind: "payer_unfunded", settled: false, spent: 0n, payerChain, skipReason: `payer_unfunded_${payerChain}` };

@@ -17,7 +17,7 @@ if (!TEST_DB) {
   process.env.DATABASE_URL = TEST_DB;
 
   test("coverage run", async (t) => {
-    const KEYS = ["OBSERVATORY_L1_ENABLED", "OBSERVATORY_WALLET_PRIVATE_KEY", "L1_COVERAGE_MAX_PER_DAY", "L1_COVERAGE_MAX_USD_PER_DAY", "L1_COVERAGE_ASKED_HOSTS", "L1_REFRESH_MAX_PER_DAY", "L1_REFRESH_MAX_USD_PER_DAY", "BLIND_PURCHASES_ENABLED", "HIDDEN_SAMPLE_SHARE", "OBSERVATORY_BLIND_WALLET_PRIVATE_KEY", "OBSERVATORY_ARBITRUM_L1_ENABLED", "ARBITRUM_RPC_URL"] as const;
+    const KEYS = ["OBSERVATORY_L1_ENABLED", "OBSERVATORY_WALLET_PRIVATE_KEY", "L1_COVERAGE_MAX_PER_DAY", "L1_COVERAGE_MAX_USD_PER_DAY", "L1_COVERAGE_ASKED_HOSTS", "L1_REFRESH_MAX_PER_DAY", "L1_REFRESH_MAX_USD_PER_DAY", "BLIND_PURCHASES_ENABLED", "HIDDEN_SAMPLE_SHARE", "OBSERVATORY_BLIND_WALLET_PRIVATE_KEY", "OBSERVATORY_ARBITRUM_L1_ENABLED", "ARBITRUM_RPC_URL", "OBSERVATORY_SELLER_RETEST_ENABLED"] as const;
     const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
     const { runL1Batch, publicL1Summary } = await import("@/lib/observatory/l1-runner");
     const { syncCatalog } = await import("@/lib/observatory/catalog-sync");
@@ -309,6 +309,38 @@ if (!TEST_DB) {
       assert.equal(s2.payerUnfunded, 1);
       assert.deepEqual(poor.signed, []);
       assert.equal(await count(), 1);
+    });
+
+    await t.test("money for approved requests that are not bought yet is kept back from regular purchases", async () => {
+      process.env.OBSERVATORY_SELLER_RETEST_ENABLED = "true"; // 本番は既定で入っている
+      const today = new Date().toISOString().slice(0, 10);
+      const req = (id: string, o: Record<string, unknown> = {}) => ({
+        id, requestedOn: today, sellerDomain: "asked.example", url: `https://asked.example/${id}`, method: "GET" as const,
+        network: BASE, payTo: pay(70), expiresOn: today, amountUnits: "16000", ...o,
+      });
+      const pending = [req("reserve-a"), req("reserve-b")];
+      const a = L("regular", 1);
+      const buy = async (balance: bigint, sellerRetestCatalog: unknown) => {
+        await seed([a]);
+        await past(a, { daysAgo: 26 });
+        const w = wallFor([a]);
+        const s = await run(w, { getPayerUsdcBalance: async () => balance, sellerRetestCatalog });
+        return [w.signed.length, s.payerUnfunded];
+      };
+      assert.deepEqual(await buy(41_999n, pending), [0, 1], "one unit short of 0.032 kept back plus 0.01");
+      assert.deepEqual(await buy(42_000n, pending), [1, 0]);
+      assert.deepEqual(await buy(10_000n, []), [1, 0], "nothing is kept back without a request");
+      assert.deepEqual(await buy(10_000n, [req("reserve-old", { expiresOn: "2026-01-01" })]), [1, 0], "an expired request keeps nothing");
+      assert.deepEqual(await buy(10_000n, [req("reserve-celo", { network: "eip155:42220" })]), [1, 0], "another chain's request keeps nothing on Base");
+
+      // 買い終わった依頼の分は戻る。
+      await seed([a]);
+      await past(a, { daysAgo: 26 });
+      await past(a, { daysAgo: 26 });
+      await db.execute(sql`UPDATE x402_l1_purchases SET raw_response_meta = '{"sellerRequestId":"reserve-a"}'::jsonb, auth_nonce = '0xdone' WHERE id = (SELECT id FROM x402_l1_purchases LIMIT 1)`);
+      const w = wallFor([a]);
+      await run(w, { getPayerUsdcBalance: async () => 26_000n, sellerRetestCatalog: pending });
+      assert.equal(w.signed.length, 1, "0.016 is kept back for the one left");
     });
 
     await t.test("the daily run is unchanged by the coverage limits", async () => {
