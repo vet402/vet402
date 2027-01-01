@@ -5,7 +5,7 @@
 export const LEGAL_REVISION_DAY = "2026-12-30";
 
 /** Privacy policy alone ships on this day when only that page changes. */
-export const LEGAL_PRIVACY_REVISION_DAY = "2026-12-31";
+export const LEGAL_PRIVACY_REVISION_DAY = "2027-01-01";
 
 function legalRevisionDisplay(day: string): string {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
