@@ -66,7 +66,7 @@ export async function runOnce(input: BuyToolInput, deps: BuyToolDeps, timing: Bu
     const signer = await signerOf(deps);
     const neverFacts = await protectNeverUsedFacts(deps.env);
     const snap = await readBuySnapshot(input, deps, setup, signer, child, neverFacts, readAgain, ceiling.effective);
-    const facts = snapshotToFacts(input, deps, snap);
+    const facts = snapshotToFacts(input, deps, snap, timing.callStart);
     const decision = chooseBuyRoute(facts);
     const p: Pass = { input, deps, timing, decision, facts, snap, notes };
     last = p;
@@ -183,7 +183,7 @@ async function payDirect(p: Pass): Promise<Done> {
     },
   );
   deps.onDirect?.(out);
-  return directOutput(out, p, (await readBoughtBefore(input, deps, snap.signer)) ?? null);
+  return directOutput(out, p, (await readBoughtBefore(input, deps, snap.signer))?.number ?? null);
 }
 
 function directOutput(out: SafePayToolOutput, p: Pass, bought: string | null): BuyToolOutput {

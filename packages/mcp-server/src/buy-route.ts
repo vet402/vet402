@@ -159,7 +159,7 @@ export type BuyFacts = {
   readAgain: boolean;
   /** The `payment_info_hash` of an earlier answer, when the caller wants to buy that again. */
   buyAgain: string | null;
-  /** The newest purchase of this request on the spend ledger that is settled and was not made by Protect, as its `payment_info_hash`. */
+  /** The number of the newest purchase of this request on the spend ledger. Null when Protect made it and still has the order. */
   boughtBefore: string | null;
   /** What `earlierPaymentState` says of this request. Leave it "may_have_paid" when that could not be read. */
   earlier: ToolPaymentState;
@@ -185,7 +185,7 @@ export type BuyRouteRule = {
   when: (f: BuyFacts) => boolean;
   act: BuyAction | ((f: BuyFacts) => BuyAction);
   /** `answer`: the answer of the action says it. `known`: {@link knownState}. */
-  state: "answer" | "known" | "paid" | "may_have_paid" | ((f: BuyFacts) => "answer" | "known" | "may_have_paid");
+  state: "answer" | "known" | "may_have_paid" | ((f: BuyFacts) => "answer" | "known" | "paid" | "may_have_paid");
   reason: (f: BuyFacts) => string;
 };
 
@@ -280,7 +280,7 @@ export const BUY_ROUTE_RULES: readonly BuyRouteRule[] = [
     id: "bought_before",
     when: (f) => f.boughtBefore !== null && !buysDirectAgain(f) && !buysThisAgain(f),
     act: "stop",
-    state: "paid",
+    state: (f) => (typeof f.boughtBefore === "string" ? "paid" : "may_have_paid"),
     reason: () => "This was already bought, and its answer was sent. To buy it again, call buy with this payment_info_hash as buy_again.",
   },
   {

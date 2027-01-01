@@ -457,6 +457,51 @@ test("A32c buy_again on the direct way that is refused buys nothing and still sa
   assert.deepEqual([blocked.payment_state, blocked.spent_usd, w.signs()], ["paid", 0, 1]);
 });
 
+test("A32d the clock went back between two purchases: the same buy_again is still one purchase", o, async (t) => {
+  const w = world(t, NOT_OFFERED);
+  const first = await one(w, buy());
+  // The first purchase now has a time that is later than everything after it.
+  const file = join(w.dir, "spend/ledger-v1.json");
+  const ledger = JSON.parse(readFileSync(file, "utf8"));
+  ledger.rows = ledger.rows.map((row) => ({ ...row, at: row.at + 86_400_000, updatedAt: row.updatedAt + 86_400_000 }));
+  writeFileSync(file, JSON.stringify(ledger), { mode: 0o600 });
+  const again = buy({ buy_again: first.payment_info_hash });
+  const second = await one(w, again);
+  assert.deepEqual([second.payment_state, second.spent_usd, w.signs()], ["paid", 0.01, 2]);
+  for (let i = 0; i < 2; i += 1) {
+    const replay = await one(w, again);
+    assert.deepEqual([replay.payment_state, replay.spent_usd, replay.payment_info_hash, w.signs()], ["paid", 0, second.payment_info_hash, 2]);
+  }
+});
+
+test("A32e bought again through Protect, and Protect lost its orders: the ledger still knows the purchase", o, async (t) => {
+  const w = world(t, NOT_OFFERED);
+  const first = await one(w, buy());
+  w.set({});
+  const again = buy({ buy_again: first.payment_info_hash });
+  const second = await one(w, again);
+  assert.deepEqual([second.route, second.payment_state, w.signs()], ["protect", "paid", 2]);
+  // With the order still there, the same call receives that purchase.
+  await one(w, again);
+  assert.equal(w.signs(), 2);
+  rmSync(join(w.dir, "orders.json"));
+  for (const call of [again, buy()]) {
+    const replay = await one(w, call);
+    assert.deepEqual([replay.payment_state, replay.spent_usd, w.signs()], ["paid", 0, 2]);
+  }
+});
+
+test("A32f buy, and another program pays for the same thing after the records were read: one signature", o, async (t) => {
+  const w = world(t, { ...NOT_OFFERED, secondOrderDelayMs: 15_000 });
+  const waiting = w.start([buy()]);
+  await w.until(() => existsSync(join(w.dir, "ordering")));
+  await w.run([["safe_pay", { url: URL_A, maxUsd: 0.05 }]]);
+  writeFileSync(join(w.dir, "go-on"), "");
+  const [r] = await waiting.done;
+  assert.equal(w.signs(), 1);
+  assert.notEqual(outOf(r).payment_state, "not_paid");
+});
+
 test("A20 buy_again that names no purchase", o, async (t) => {
   const w = world(t);
   const other = `0x${"12".repeat(32)}`;

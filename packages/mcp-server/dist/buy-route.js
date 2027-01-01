@@ -177,7 +177,7 @@ export const BUY_ROUTE_RULES = [
         id: "bought_before",
         when: (f) => f.boughtBefore !== null && !buysDirectAgain(f) && !buysThisAgain(f),
         act: "stop",
-        state: "paid",
+        state: (f) => (typeof f.boughtBefore === "string" ? "paid" : "may_have_paid"),
         reason: () => "This was already bought, and its answer was sent. To buy it again, call buy with this payment_info_hash as buy_again.",
     },
     {

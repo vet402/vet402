@@ -2,17 +2,19 @@
 // `expected` below says the rules a second time, in other words and without reading the table.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BUY_ROUTE_RULES, ORDER_UNREAD, QUOTE_UNCLEAR, chooseBuyRoute, protectNeverUsed, readProtectOrder, readProtectPay, readProtectQuote, readingsWithoutProtect,
   nothingBoughtAgain, stateAfterProtectPay,
 } from "../dist/buy-route.js";
+import { paidMeanwhile, readBoughtBefore, snapshotToFacts } from "../dist/buy-tool-snapshot.js";
 import { earlierPaymentState } from "../dist/earlier-payment.js";
 import { createFileSpendLedger } from "../../sdk/dist/file-spend-ledger.js";
 import { paymentRequestKey, spendLedgerRequestKey } from "../../sdk/dist/payment-guard.js";
 
+const HASH_TEXT = /^0x[0-9a-f]{64}$/;
 const HASH = `0x${"ab".repeat(32)}`;
 const quoteOk = { available: true, reason: "ok", amount_usd: 0.5, network: "eip155:8453", refund: "full_if_not_delivered", refund_decided_within_sec: 900, required_keys: ["data"] };
 const quoteNo = (reason, over = {}) => ({ available: false, reason, amount_usd: null, network: null, refund: "none", refund_decided_within_sec: null, required_keys: null, ...over });
@@ -347,4 +349,47 @@ test("a protect_pay row on the ledger is read as open until it is closed, and a 
   // So the order has to be looked at too: a refusal to buy it again must not say that nothing was paid.
   const again = chooseBuyRoute({ ...PLAIN, order: readProtectOrder(orderOf("paid")), buyAgain: HASH, earlier, verdict: "block" });
   assert.deepEqual([again.rule, again.state], ["verdict", "paid"]);
+});
+
+test("without the list of what was finished before the call, the ledger counts as unreadable, and a payment made meanwhile as possible", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "buy-facts-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { VET402_SPEND_DIR: dir };
+  const input = { url: "https://seller.example/a", max_usd: 1 };
+  const signer = { address: `0x${"11".repeat(20)}` };
+  const snap = { ...PLAIN, method: "GET", signer, child: null, setup: { ledger: createFileSpendLedger({ dir }), rules: null } };
+  const ledgerAt = (callStart) => snapshotToFacts(input, { env }, snap, callStart).ledger;
+  assert.equal(ledgerAt({ atMs: 1, finishedIds: [] }), "ok");
+  for (const callStart of [undefined, { atMs: 1, finishedIds: null }]) {
+    assert.equal(ledgerAt(callStart), "unreadable");
+    assert.equal(await paidMeanwhile(input, { env }, signer, callStart), true);
+  }
+  assert.equal(await paidMeanwhile(input, { env }, signer, { atMs: 1, finishedIds: [] }), false);
+});
+
+test("the purchase before is found without a wallet too, and a ledger that cannot be read is not the same as none", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "buy-before-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { VET402_SPEND_DIR: dir };
+  const input = { url: "https://seller.example/a", max_usd: 1 };
+  const payer = `0x${"11".repeat(20)}`;
+  const network = "eip155:8453";
+  const ledger = createFileSpendLedger({ dir });
+  assert.equal(await readBoughtBefore(input, { env }, { address: payer }), null);
+  const requestKey = await spendLedgerRequestKey(await paymentRequestKey({ network, payer, resource: input.url, request: { method: "GET" } }), false, network, payer);
+  const r = await ledger.reservePayment({
+    nowMs: Date.now(), amountMicros: "10000", network, testnet: false, payer, payTo: `0x${"22".repeat(20)}`, asset: `0x${"33".repeat(20)}`, host: "seller.example",
+    resourceId: "d".repeat(64), requestKey, named: false, jobKeys: [], evm: null, svm: null, tool: "safe_pay",
+    intent: { payTo: `0x${"22".repeat(20)}`, host: "seller.example", resourceId: "d".repeat(64), recommendation: null, deliveryRate: null }, rules: null, rulesEnforced: false,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(await readBoughtBefore(input, { env }, { address: payer }), null);
+  assert.equal((await ledger.finishPayment({ nowMs: Date.now(), rowId: r.rowId, outcome: "settled", delivered: true })).ok, true);
+  const known = await readBoughtBefore(input, { env }, { address: payer });
+  assert.match(known.number, HASH_TEXT);
+  assert.equal(known.byProtect, false);
+  assert.deepEqual(await readBoughtBefore(input, { env }, null), known);
+  assert.equal(await readBoughtBefore({ ...input, url: "https://seller.example/b" }, { env }, null), null);
+  writeFileSync(join(dir, "ledger-v1.json"), "{");
+  assert.equal(await readBoughtBefore(input, { env }, { address: payer }), undefined);
 });

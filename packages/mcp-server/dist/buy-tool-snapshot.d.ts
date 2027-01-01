@@ -24,15 +24,20 @@ export type BuySnapshot = {
 };
 /** What the spend ledger and the chain say of an earlier payment for this request, now. Not read counts as open. */
 export declare function readEarlier(input: BuyToolInput, deps: BuyToolDeps, setup: SpendLedgerSetup, signer: SafePaySigner | null): Promise<ToolPaymentState>;
+/** One purchase on the ledger. `number` is made from the id of its row, and not a payment hash. */
+export type BoughtBefore = {
+    number: string;
+    byProtect: boolean;
+};
 /**
- * The number of the newest purchase of this request that Protect did not make. Protect keeps its own orders.
+ * The newest purchase of this request. The ledger adds each row at the end, so the order of the rows decides and no clock.
  * Undefined when the ledger could not be read.
  */
-export declare function readBoughtBefore(input: BuyToolInput, deps: BuyToolDeps, signer: SafePaySigner | null): Promise<string | null | undefined>;
+export declare function readBoughtBefore(input: BuyToolInput, deps: BuyToolDeps, signer: SafePaySigner | null): Promise<BoughtBefore | null | undefined>;
 /**
  * Whether another program paid for this request since the call started. {@link readEarlier} says "not_paid" of a payment
  * whose answer was delivered, but one made at the same time is why Protect signed nothing. Not read counts as yes.
  */
 export declare function paidMeanwhile(input: BuyToolInput, deps: BuyToolDeps, signer: SafePaySigner | null, callStart: SpendLedgerCallStart | undefined): Promise<boolean>;
 export declare function readBuySnapshot(input: BuyToolInput, deps: BuyToolDeps, setup: SpendLedgerSetup, signer: SafePaySigner | null, child: ProtectChild | null, neverFacts: ProtectNeverUsedFacts, readAgain: boolean, maxUsd: number): Promise<BuySnapshot>;
-export declare function snapshotToFacts(input: BuyToolInput, deps: BuyToolDeps, snap: BuySnapshot): BuyFacts;
+export declare function snapshotToFacts(input: BuyToolInput, deps: BuyToolDeps, snap: BuySnapshot, callStart: SpendLedgerCallStart | undefined): BuyFacts;

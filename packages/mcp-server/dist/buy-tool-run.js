@@ -42,7 +42,7 @@ export async function runOnce(input, deps, timing) {
         const signer = await signerOf(deps);
         const neverFacts = await protectNeverUsedFacts(deps.env);
         const snap = await readBuySnapshot(input, deps, setup, signer, child, neverFacts, readAgain, ceiling.effective);
-        const facts = snapshotToFacts(input, deps, snap);
+        const facts = snapshotToFacts(input, deps, snap, timing.callStart);
         const decision = chooseBuyRoute(facts);
         const p = { input, deps, timing, decision, facts, snap, notes };
         last = p;
@@ -168,7 +168,7 @@ async function payDirect(p) {
         ...(timing.callStart === undefined ? {} : { callStart: timing.callStart }),
     });
     deps.onDirect?.(out);
-    return directOutput(out, p, (await readBoughtBefore(input, deps, snap.signer)) ?? null);
+    return directOutput(out, p, (await readBoughtBefore(input, deps, snap.signer))?.number ?? null);
 }
 function directOutput(out, p, bought) {
     // Refused: what the caller wanted to buy again was still bought before.

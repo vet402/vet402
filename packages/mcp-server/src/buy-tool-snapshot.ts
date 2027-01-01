@@ -111,8 +111,8 @@ export async function readEarlier(input: BuyToolInput, deps: BuyToolDeps, setup:
   }
 }
 
-/** The settled rows of this request on the spend ledger. Empty without a ledger file. Throws when they cannot be read. */
-async function settledRows(input: BuyToolInput, dir: string, payer: string): Promise<SpendLedgerRow[]> {
+/** The settled rows of this request on the spend ledger, of every wallet on it when the wallet is not known. Empty without a ledger file. Throws when they cannot be read. */
+async function settledRows(input: BuyToolInput, dir: string, signer: SafePaySigner | null): Promise<SpendLedgerRow[]> {
   const sdk = (await import("@vet402/sdk")) as typeof import("@vet402/sdk");
   let text: string;
   try {
@@ -124,24 +124,28 @@ async function settledRows(input: BuyToolInput, dir: string, payer: string): Pro
   const { rows } = JSON.parse(text) as { rows: SpendLedgerRow[] };
   const request = { url: input.url, method: input.method ?? "GET", body: input.body ?? null };
   const keys = new Set<string>();
-  for (const network of new Set(rows.map((row) => row.network))) {
+  const wallets = new Map(rows.map((row) => [`${row.network} ${signer?.address ?? row.payer}`, { network: row.network, payer: signer?.address ?? row.payer }]));
+  for (const { network, payer } of wallets.values()) {
     const key = await sdk.paymentRequestKey({ network, payer, resource: input.url, request });
     keys.add(await sdk.spendLedgerRequestKey(key, false, network, payer));
   }
   return rows.filter((row) => keys.has(row.requestKey) && row.state === "settled");
 }
 
+/** One purchase on the ledger. `number` is made from the id of its row, and not a payment hash. */
+export type BoughtBefore = { number: string; byProtect: boolean };
+
 /**
- * The number of the newest purchase of this request that Protect did not make. Protect keeps its own orders.
+ * The newest purchase of this request. The ledger adds each row at the end, so the order of the rows decides and no clock.
  * Undefined when the ledger could not be read.
  */
-export async function readBoughtBefore(input: BuyToolInput, deps: BuyToolDeps, signer: SafePaySigner | null): Promise<string | null | undefined> {
+export async function readBoughtBefore(input: BuyToolInput, deps: BuyToolDeps, signer: SafePaySigner | null): Promise<BoughtBefore | null | undefined> {
   const dir = resolveSpendDirectory(deps.env);
-  if (dir === null || signer === null) return null;
+  if (dir === null) return null;
   try {
-    const rows = (await settledRows(input, dir, signer.address)).filter((row) => row.tool !== "protect_pay");
-    const newest = rows.reduce<SpendLedgerRow | null>((a, b) => (a !== null && a.at > b.at ? a : b), null);
-    return newest === null ? null : `0x${createHash("sha256").update(`vet402-buy:${newest.id}`).digest("hex")}`;
+    const newest = (await settledRows(input, dir, signer)).at(-1);
+    if (newest === undefined) return null;
+    return { number: `0x${createHash("sha256").update(`vet402-buy:${newest.id}`).digest("hex")}`, byProtect: newest.tool === "protect_pay" };
   } catch {
     return undefined;
   }
@@ -153,10 +157,10 @@ export async function readBoughtBefore(input: BuyToolInput, deps: BuyToolDeps, s
  */
 export async function paidMeanwhile(input: BuyToolInput, deps: BuyToolDeps, signer: SafePaySigner | null, callStart: SpendLedgerCallStart | undefined): Promise<boolean> {
   const dir = resolveSpendDirectory(deps.env);
-  if (dir === null || signer === null || callStart === undefined) return true;
+  const finished = callStart?.finishedIds ?? null;
+  if (dir === null || signer === null || finished === null) return true;
   try {
-    return (await settledRows(input, dir, signer.address)).some((row) =>
-      (callStart.finishedIds === null ? row.updatedAt >= callStart.atMs : !callStart.finishedIds.includes(row.id)));
+    return (await settledRows(input, dir, signer)).some((row) => !finished.includes(row.id));
   } catch {
     return true;
   }
@@ -205,19 +209,22 @@ export async function readBuySnapshot(
     order,
     quote,
     earlier,
-    boughtBefore: before ?? null,
+    // Protect has its own record of what it bought. Only when it has none is the row here all that is left.
+    boughtBefore: before && !(before.byProtect && order.state !== "none") ? before.number : null,
     verdict,
     readAgain,
     buyAgain: normalizeBuyAgain(input),
   };
 }
 
-export function snapshotToFacts(input: BuyToolInput, deps: BuyToolDeps, snap: BuySnapshot): BuyFacts {
+export function snapshotToFacts(input: BuyToolInput, deps: BuyToolDeps, snap: BuySnapshot, callStart: SpendLedgerCallStart | undefined): BuyFacts {
   const headers = input.headers !== undefined && Object.keys(input.headers).length > 0;
   const needsBodyOrHeaders = headers || (input.body !== undefined && snap.method === "POST");
   const child = snap.child;
+  const ledger = ledgerState(deps.env, snap.setup);
   return {
-    ledger: ledgerState(deps.env, snap.setup),
+    // What was finished before the call is known by its rows. Without that list a payment made meanwhile could be missed.
+    ledger: ledger === "ok" && (callStart?.finishedIds ?? null) === null ? "unreadable" : ledger,
     walletReady: snap.signer !== null,
     sameWallet: child === null ? true : sameWalletAsProtect(deps.env),
     order: snap.order,
