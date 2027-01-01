@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { signedJson } from "@/lib/signing/response-signature";
 import { getClientIp } from "@/lib/api/client-ip";
+import { errorBody } from "@/lib/api/error-body";
 import { exportBusyResponse, rejectUnknownQuery } from "@/lib/api/export-guard";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { getDb } from "@/lib/db/client";
@@ -11,7 +12,7 @@ import {
   DELIVERY_FEED_LICENSE_URL,
   DELIVERY_FEED_RATE_PER_MIN,
 } from "@/lib/delivery/sellers-feed";
-import { parseDeliverySellersQuery } from "@/lib/delivery/sellers-feed-query";
+import { decodeFeedCursor, feedCursorMatchesWindow, parseDeliverySellersQuery } from "@/lib/delivery/sellers-feed-query";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -22,7 +23,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 
 const RL_LIMIT = DELIVERY_FEED_RATE_PER_MIN;
 const RL_WINDOW_MS = 60_000;
-const ALLOWED_QUERY = ["network", "min_delivered", "listed_in", "cursor"] as const;
+const ALLOWED_QUERY = ["network", "min_delivered", "listed_in", "cursor", "window_days"] as const;
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 50;
@@ -49,6 +50,25 @@ export async function GET(request: NextRequest) {
   }
   if (parsed === "invalid") {
     return signedJson(request, { error: "invalid_query", allowed: [...ALLOWED_QUERY] }, { status: 400, headers: perCaller });
+  }
+
+  const windowDays = parsed.windowDays ?? 30;
+  if (windowDays === 90 && parsed.minDelivered !== null) {
+    return signedJson(
+      request,
+      { ...errorBody({ error: "min_delivered_unsupported", message: "min_delivered applies only when window_days is 30 or omitted" }), window_days: 90 },
+      { status: 400, headers: perCaller },
+    );
+  }
+  if (parsed.cursor) {
+    const cur = decodeFeedCursor(parsed.cursor);
+    if (!feedCursorMatchesWindow(cur, windowDays)) {
+      return signedJson(
+        request,
+        errorBody({ error: "cursor_window_mismatch", message: "cursor belongs to a different window_days value" }),
+        { status: 400, headers: perCaller },
+      );
+    }
   }
 
   if (!getDb()) {

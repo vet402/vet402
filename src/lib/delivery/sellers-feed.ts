@@ -294,7 +294,7 @@ export function deliveryFeedRowPriceUsd(
     : null;
 }
 
-function purchaseRowsForFeedChain(pRows: readonly Record<string, unknown>[], chain: string | null): Record<string, unknown>[] {
+export function purchaseRowsForFeedChain(pRows: readonly Record<string, unknown>[], chain: string | null): Record<string, unknown>[] {
   return pRows.filter((r) => {
     const c = purchaseChainFromRow(r);
     if (chain === null) return c === null;
@@ -444,7 +444,7 @@ export function paginateDeliveryFeedRows(
   const last = page[page.length - 1];
   const next =
     start + pageSize < filtered.length && last
-      ? encodeFeedCursor({ url: last.url, method: last.method, network: last.network, endpoint_id: last.endpoint_id })
+      ? encodeFeedCursor({ url: last.url, method: last.method, network: last.network, endpoint_id: last.endpoint_id, window_days: 30 })
       : null;
   return { page, next_cursor: next };
 }

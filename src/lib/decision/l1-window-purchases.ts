@@ -367,7 +367,8 @@ export async function fetchLastDeliveredPurchaseRow(
 }
 
 /** フィード用: 複数出品の窓内 200 行（endpoint_id 付き・分類列付き・1 本の JOIN）。 */
-export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
+export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL, windowDays: number = L1_WINDOW_DAYS): SQL {
+  const windowInterval = sql`(${windowDays} * interval '1 day')`;
   return sql`
     SELECT w.endpoint_id::text AS endpoint_id,
            w.attempted_at::text AS attempted_at, w.status, w.latency_ms, w.http_status_paid, w.payload_non_empty,
@@ -406,7 +407,7 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
       FROM x402_l1_purchases pu
       INNER JOIN (${activeEpSubquery}) ep ON ep.id = pu.endpoint_id
       INNER JOIN x402_endpoints e ON e.id = pu.endpoint_id
-      WHERE pu.attempted_at > now() - ${WINDOW_INTERVAL}
+      WHERE pu.attempted_at > now() - ${windowInterval}
         AND ${sql.raw(publicPurchaseVisible("pu"))}
     ) w
     WHERE w.rn <= ${L1_WINDOW_PURCHASE_LIMIT}
