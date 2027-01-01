@@ -8,6 +8,7 @@ import {
   isCeloNamedNetwork,
   resourceRowsIncludeCeloNetworkColumn,
 } from "@/lib/answer/celo-accept-verdict";
+import type { ReasonExplanation } from "@/lib/decision/reason-explain";
 import { withNetworkCap, NETWORK_NOT_DELIVERED } from "@/lib/answer-summary/network-cap";
 import { CELO_ACCEPT_VERDICT_RULES_ROW } from "@/lib/decision/rules-version";
 import { CATALOG_SOURCE } from "@/lib/observatory/catalog-source";
@@ -127,7 +128,7 @@ test("scopeOnDeclared clears unread deliveredHere for cap", () => {
 test("an unread Celo delivery keeps the ordinary network_not_delivered text", () => {
   const unread = { terms: null, deliveredHere: null, other: { network: CELO, network_name: "Celo", delivered_at: "2027-01-01T00:00:00.000Z", record_url: null, note: "vet402 could not read its purchases on Celo for this answer." } };
   const scoredAt = new Date(Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc) + 86_400_000).toISOString();
-  const capped = withNetworkCap({ recommendation: "ALLOW", reason_codes: [], reasons: [] }, scopeOnDeclared(unread, [PAY_A]), CELO, scoredAt);
+  const capped = withNetworkCap({ recommendation: "ALLOW", reason_codes: [], reasons: [] as ReasonExplanation[] }, scopeOnDeclared(unread, [PAY_A]), CELO, scoredAt);
   assert.deepEqual([capped.recommendation, capped.reason_codes], ["WARN", [NETWORK_NOT_DELIVERED]]);
   assert.equal(capped.reasons.at(-1)!.text.includes("no longer names"), false);
 });
