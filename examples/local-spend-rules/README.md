@@ -4,14 +4,15 @@ This example registers local spend caps on `x402Client.onBeforePaymentCreation`.
 
 A payment that was created counts toward the caps, even if the seller never settles it. Daily caps use a rolling 24-hour window from the payment time, not calendar midnight.
 
-Save the following as `rules.json` with mode `0600`. The loader rejects the file when the group or others can write it.
+Save the following as `rules.json` with mode `0600`. The loader rejects the file when the group or others can write it, or when they can write the directory that contains it.
 
 ```bash
 cd examples/local-spend-rules
 npm install --ignore-scripts
 npm test
-mkdir -p ledger
 umask 077
+chmod go-w .
+mkdir -p ledger
 cat > rules.json <<'EOF'
 {
   "version": 1,

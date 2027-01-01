@@ -37,7 +37,7 @@ function capNumber(value: unknown): number | null {
 }
 
 function evmPayToKeyMustBeLowercase(key: string): boolean {
-  if (/^0x[0-9a-fA-F]{40}$/.test(key) && key !== key.toLowerCase()) return false;
+  if (/^0x[0-9a-fA-F]{40}$/i.test(key) && key !== key.toLowerCase()) return false;
   return true;
 }
 

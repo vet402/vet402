@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 import { x402Client } from "@x402/fetch";
 import { getAddress } from "viem";
 import { spendLedgerRequestKey, ledgerTestnetForNetwork } from "@vet402/sdk";
+import { canonicalPayTo } from "../src/usdc-payment.ts";
+import { parseSpendRulesFileJson } from "../src/load-spend-rules-file.ts";
 import { withSpendRules, probeSpendRules, createSpendRulesServices } from "../src/hook.ts";
 import {
   clientWithFakeScheme,
@@ -105,9 +107,10 @@ test("trailing dot host matches perHost cap", async () => {
 test("deny_pay_to matches checksum payTo on 402", async () => {
   const home = tempSpendHome();
   try {
-    const lower = PAY_TO.toLowerCase();
+    const lower = "0x5aaeb6053f3e94c9b9a09f33669435ceafa6beb2";
     writeRules(home.rulesFile, { ...BASE_RULES, denyPayTo: [lower] });
     const checksummed = getAddress(lower);
+    assert.notEqual(checksummed, lower);
     const { client, signed } = clientWithFakeScheme();
     withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await assert.rejects(client.createPaymentPayload(makePaymentRequired({ payTo: checksummed })), /deny_pay_to/);
@@ -473,6 +476,51 @@ test("two processes sharing a ledger stay within max_per_day", async () => {
     const { client, signed } = clientWithFakeScheme();
     withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await assert.rejects(client.createPaymentPayload(makePaymentRequired({ amount: "10000" })), /max_per_day/);
+    assert.deepEqual(signed, []);
+  } finally {
+    home.cleanup();
+  }
+});
+const UPPER_0X = "0X5aaeb6053f3e94c9b9a09f33669435ceafa6beb2";
+
+test("canonicalPayTo lowercases 0X eip155 addresses", () => {
+  assert.equal(canonicalPayTo("eip155:8453", UPPER_0X), UPPER_0X.toLowerCase());
+  assert.equal(canonicalPayTo("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", UPPER_0X), UPPER_0X);
+});
+
+test("0X address is invalid in the rules file", () => {
+  assert.equal(parseSpendRulesFileJson({ version: 1, rules: { maxPerDayUsd: 1, denyPayTo: [UPPER_0X] } }), null);
+  assert.equal(
+    parseSpendRulesFileJson({ version: 1, rules: { maxPerDayUsd: 1, perPayee: { [UPPER_0X]: { maxPerDayUsd: 1 } } } }),
+    null,
+  );
+  assert.notEqual(
+    parseSpendRulesFileJson({ version: 1, rules: { maxPerDayUsd: 1, denyPayTo: [UPPER_0X.toLowerCase()] } }),
+    null,
+  );
+});
+
+test("deny_pay_to matches 0X prefix on 402", async () => {
+  const home = tempSpendHome();
+  try {
+    writeRules(home.rulesFile, { ...BASE_RULES, denyPayTo: [UPPER_0X.toLowerCase()] });
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    await assert.rejects(client.createPaymentPayload(makePaymentRequired({ payTo: UPPER_0X })), /deny_pay_to/);
+    assert.deepEqual(signed, []);
+  } finally {
+    home.cleanup();
+  }
+});
+
+test("group-writable rules directory blocks before signing", async () => {
+  const home = tempSpendHome();
+  try {
+    writeRules(home.rulesFile, BASE_RULES);
+    chmodSync(dirname(home.rulesFile), 0o775);
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    await assert.rejects(client.createPaymentPayload(makePaymentRequired()), /spend rules file invalid/);
     assert.deepEqual(signed, []);
   } finally {
     home.cleanup();

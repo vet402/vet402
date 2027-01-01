@@ -23,7 +23,7 @@ export function canonicalHostname(hostname: string): string {
 }
 
 export function canonicalPayTo(network: string, payTo: string): string {
-  if (network.startsWith("eip155:") && /^0x[0-9a-fA-F]{40}$/.test(payTo)) return payTo.toLowerCase();
+  if (network.startsWith("eip155:") && /^0x[0-9a-fA-F]{40}$/i.test(payTo)) return payTo.toLowerCase();
   return payTo;
 }
 
