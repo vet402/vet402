@@ -29,6 +29,7 @@ import {
 } from "@/lib/answer/pick";
 import { identifyUrlRow, pickPrimaryAmongSiblings } from "@/lib/answer/identify";
 import { LISTING_SOURCES, NOT_LISTED_DOC_URL, type ListingSource } from "@/lib/observatory/listing-sources";
+import { perListingSettlementReadable, readSharedListingPayee } from "@/lib/decision/shared-listing-payee";
 
 /** この Node プロセスで resolve の計測が初めて走った要求か（1 なら cold）。 */
 let resolveModuleCold = true;
@@ -688,6 +689,34 @@ export function txHashSpellings(txHash: string) {
   return sql.join([...new Set(all)].map((t) => sql`${t}`), sql`, `);
 }
 
+/** 共有の掲載への送金で、URL を出さない理由（SHARED_LISTING_OTHERS_MESSAGE と同じ事実を、送金1件の言い方で）。 */
+export const SHARED_LISTING_TX_NOTE =
+  "This transfer cannot be tied to one URL, because the seller lists more than one URL with the same payTo and price.";
+
+/** 共有かどうかを読み切れなかった時。売り手が重ねて掲載しているとは言わない。 */
+export const SHARED_LISTING_TX_UNKNOWN_NOTE =
+  "This transfer is not tied to a URL here, because vet402 could not check whether the seller lists another URL with the same payTo and price.";
+
+/** 公開の tx 逆引きで、索引が URL を言い切れないとき settlement から URL 由来の欄を外す。 */
+export function settlementWithoutUrlAttribution(s: SettlementRef): SettlementRef {
+  return { ...s, resource_id: null, endpoint_id: null };
+}
+
+/** vet402 自身の購入（公開してよい行だけ）なら、買った掲載が分かる。索引の付けた掲載と同じ時だけ true。 */
+async function vet402BoughtListingWithTx(db: NonNullable<ReturnType<typeof getDb>>, txHash: string, endpointId: string): Promise<boolean> {
+  const rows = rowsOf<{ one: number }>(
+    await timedDbExecute(() =>
+      db.execute(sql`
+        SELECT 1 AS one FROM x402_l1_purchases p
+        WHERE p.tx_hash IN (${txHashSpellings(txHash)})
+          AND p.endpoint_id = ${endpointId}::uuid
+          AND ${sql.raw(publicPurchaseVisible("p"))}
+        LIMIT 1`),
+    ),
+  );
+  return rows.length > 0;
+}
+
 export async function settlementByTx(txHash: string): Promise<SettlementRef | null> {
   const db = getDb();
   if (!db) return null;
@@ -825,8 +854,26 @@ async function resolveRaw(q: string, opts: ResolveOpts): Promise<ResolveRaw> {
     case "tx": {
       const s = await settlementByTx(query.value);
       if (s) {
-        out.settlement = s;
-        if (s.endpoint_id) {
+        const db = getDb();
+        let settlement: SettlementRef = s;
+        let showResource = false;
+        if (s.endpoint_id && db) {
+          if (await vet402BoughtListingWithTx(db, query.value, s.endpoint_id)) {
+            showResource = true;
+          } else {
+            const shared = await readSharedListingPayee(db, s.endpoint_id);
+            if (perListingSettlementReadable(shared)) {
+              showResource = true;
+            } else {
+              settlement = settlementWithoutUrlAttribution(s);
+              out.note = shared === true ? SHARED_LISTING_TX_NOTE : SHARED_LISTING_TX_UNKNOWN_NOTE;
+            }
+          }
+        } else if (s.endpoint_id) {
+          showResource = true;
+        }
+        out.settlement = settlement;
+        if (showResource && s.endpoint_id) {
           const row = await endpointRow(s.endpoint_id);
           if (row) {
             out.resource = toRef(row);
