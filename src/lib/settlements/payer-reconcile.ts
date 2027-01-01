@@ -109,6 +109,11 @@ export type PayerReconcileChainOk = {
   externalLedger?: string;
   unrecorded: number;
   unrecordedTxs: string[];
+  /**
+   * Surplus unrecorded transfers that may be index-only withheld rows on an external ledger
+   * (cannot prove tx hashes match those rows).
+   */
+  possibleWithheld?: number;
   excluded: number;
   excludedByReason: Record<string, number>;
   windowFrom: string;
@@ -132,6 +137,7 @@ export type PayerReconcileChainUnavailable = {
     | "externalLedger"
     | "unrecorded"
     | "unrecordedTxs"
+    | "possibleWithheld"
     | "excluded"
     | "excludedByReason"
     | "windowFrom"
@@ -225,6 +231,8 @@ export function reconcilePayerTransfers(input: {
   purchaseTxHashes: ReadonlySet<string>;
   /** 払い手ごとの別の台帳の tx。どちらの台帳にも無い送金だけを未記録にする。 */
   externalTxHashes?: ReadonlySet<string>;
+  /** Upper bound on surplus unrecorded that may be possible withheld ledger rows. */
+  possibleWithheldRowCap?: number;
   ownWallets: OwnWalletContext;
 }): Omit<
   PayerReconcileChainOk,
@@ -233,7 +241,6 @@ export function reconcilePayerTransfers(input: {
   const unique = uniqueByTx(input.network, input.transfers);
   let matched = 0;
   let matchedExternal = 0;
-  let unrecorded = 0;
   let excluded = 0;
   const excludedByReason: Record<string, number> = {};
   const unrecordedTxs: string[] = [];
@@ -255,16 +262,24 @@ export function reconcilePayerTransfers(input: {
       matchedExternal++;
       continue;
     }
-    unrecorded++;
     unrecordedTxs.push(alertTxHash(input.network, t.txHash));
   }
   unrecordedTxs.sort();
+  const cap =
+    typeof input.possibleWithheldRowCap === "number" && input.possibleWithheldRowCap > 0
+      ? input.possibleWithheldRowCap
+      : 0;
+  const possibleWithheld = cap > 0 ? Math.min(unrecordedTxs.length, cap) : 0;
+  const unrecorded = unrecordedTxs.length - possibleWithheld;
+  // どの送金が伏せた行の物かは分からない。警報を出す時は余った送金を全部並べ、本物の未記録を隠さない。
+  const alertingTxs = unrecorded > 0 ? unrecordedTxs : [];
   return {
     read: unique.length,
     matched,
     ...(input.externalTxHashes ? { matchedExternal } : {}),
     unrecorded,
-    unrecordedTxs,
+    unrecordedTxs: alertingTxs,
+    ...(possibleWithheld > 0 ? { possibleWithheld } : {}),
     excluded,
     excludedByReason,
   };
@@ -634,6 +649,9 @@ async function reconcileOneNetworkPayer(
       transfers,
       purchaseTxHashes: hashes,
       ...(external ? { externalTxHashes: external.txHashes } : {}),
+      ...(external?.possibleWithheldRows
+        ? { possibleWithheldRowCap: external.possibleWithheldRows }
+        : {}),
       ownWallets,
     }),
     ...(external ? { externalLedger: external.ledger } : {}),

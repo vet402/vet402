@@ -55,6 +55,7 @@ const HALTED: L1BatchSummary = {
   laneSkippedForTime: 4,
   gatewayPostBodyUnknownActive: 2,
   gatewayPostBodyUnknownSignSkipped: 0,
+  sampleIdRebuySkipped: 0,
   ...emptyRequiredInputSkipSummary(),
   setupMs: 61_234,
   pinnedActive: 0,
