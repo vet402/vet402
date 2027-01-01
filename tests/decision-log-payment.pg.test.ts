@@ -1,8 +1,10 @@
 // decision_log_entries.tx_hash — POST /api/v1/decision-log/payment
 // TEST_DATABASE_URL=postgres://localhost/cur_celotx
-import { describe, test } from "node:test";
+import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { sql, type SQLWrapper } from "drizzle-orm";
 import postgres from "postgres";
@@ -183,6 +185,12 @@ if (!TEST_DB) {
   process.env.PROXY_HEADER_SOURCE = "generic";
 
   describe("decision log payment pg", { concurrency: 1 }, () => {
+    before(() => {
+      // この表は schema の push では作られない。ほかの試験の後でなくても回るように、ここで自分で当てる。
+      for (const f of ["2026-10-26-decision-usage-chain.sql", "2026-12-24-hook-usage-daily.sql", "2026-12-29-batch-usage-count.sql", "2026-12-30-decision-log.sql"]) {
+        execFileSync("psql", [TEST_DB!, "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql", f)], { stdio: "pipe" });
+      }
+    });
     test("403 without consent", async () => {
       const { getDb } = await import("@/lib/db/client");
       const db = getDb()!;
