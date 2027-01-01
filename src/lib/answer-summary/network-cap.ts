@@ -9,11 +9,10 @@
 //     出品の id だけの問いと、網の無い問いには効かない。
 // ============================================================
 import type { Recommendation } from "@/lib/decision/rules";
-import type { NetworkScope } from "@/lib/decision/network-terms";
+import { recipientNotNamed, type NetworkScope } from "@/lib/decision/network-terms";
 import type { ReasonExplanation } from "@/lib/decision/reason-explain";
 import { REASON_TEXT } from "@/lib/decision/reason-text";
 import { NAMED_NETWORK_RULES_ROW } from "@/lib/decision/rules-version";
-import { canonicalNetworkId } from "@/lib/observatory/chains";
 
 export const NETWORK_NOT_DELIVERED = "network_not_delivered";
 
@@ -42,6 +41,6 @@ export function withNetworkCap<T extends Verdict>(out: T, scope: NetworkScope, n
     recommendation: "WARN",
     listing_recommendation: "ALLOW",
     reason_codes: [...out.reason_codes, NETWORK_NOT_DELIVERED],
-    reasons: [...out.reasons, scope.other.network === canonicalNetworkId(namedNetwork) ? RECIPIENT_NOT_LISTED_REASON : NETWORK_NOT_DELIVERED_REASON],
+    reasons: [...out.reasons, recipientNotNamed(scope.other) ? RECIPIENT_NOT_LISTED_REASON : NETWORK_NOT_DELIVERED_REASON],
   };
 }

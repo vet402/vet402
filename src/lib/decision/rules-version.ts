@@ -123,8 +123,9 @@ export const PAY_TO_SANCTIONS_BLOCK_RULES_ROW = { version: "2026-12-31.1", effec
 export const L2_CATALOG_SIBLING_SHADOW_RULES_ROW = { version: "2027-01-01.1", effectiveAtUtc: "2027-01-01T03:00:00.000Z" } as const;
 
 /**
- * 2027-01-05.1  名指し Celo（eip155:42220）で active な Celo 列の行が無く、別網の掲載の raw_accepts が L1 と同じ
- *               Celo 関門を通るとき、network_unmatched ではなくその anchor で decide し、Celo の購入だけで答えを組み立てる。
+ * 2027-01-05.1  Celo（eip155:42220）を名指しし、その URL・method の Celo の掲載が無く（取り下げも無し）、別の網の掲載の 402 が
+ *               vet402 の Celo の購入と同じ関門を通る時、network_unmatched でなくその掲載で判定する。件数と条件の出し方は、
+ *               網を名指した今の答えと同じ。ALLOW は、30 日の中の Celo の配達が、今の 402 が Celo で名指す受取先へ届いている時だけ。
  */
 export const CELO_ACCEPT_VERDICT_RULES_ROW = { version: "2027-01-05.1", effectiveAtUtc: "2027-01-05T00:00:00.000Z" } as const;
 

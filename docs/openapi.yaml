@@ -3888,8 +3888,9 @@ paths:
         `GET /api/v1/check?network=`. When no listing is active on that chain,
         `recommendation` is null and `network_unmatched` is true, with
         `delivered_on_network` naming the newest delivered purchase vet402 made there, or
-        null when there is none. From 2027-01-05, when a listing of the same URL on another
-        chain accepts USDC on Celo, a question naming Celo (eip155:42220) gets a verdict.
+        null when there is none. From 2027-01-05, a question naming Celo (eip155:42220)
+        can get a verdict from a listing on another chain whose 402 accepts USDC on Celo. The
+        conditions are in the decision rules (`rules_version` 2027-01-05.1).
         An unrecognized `network` or `payment_requirements.network` on an item answers
         `error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`
         for an unknown chain. Those elements do not consume quota.

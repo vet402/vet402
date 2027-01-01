@@ -53,7 +53,7 @@ export type CeloAcceptCatalogRow = {
 
 async function readCeloAcceptCatalogRow(observatoryId: string): Promise<CeloAcceptCatalogRow | null> {
   const db = getDb();
-  if (!db) return null;
+  if (!db) throw new Error("celo accept: no database client");
   const raw = await db.execute(sql`
     SELECT e.raw_accepts,
            e.source,

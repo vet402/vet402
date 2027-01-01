@@ -142,6 +142,10 @@ export function scopeToNetwork(d: Scoped, asked: string | null | undefined, twin
   return { terms, deliveredHere: rows ? fresh : null, other: otherOf(newest, mine, theirs, twin) };
 }
 
+/** 届いた受取先を今の 402 が名指していない事を言う note の句。withNetworkCap が理由の文を選ぶ時も、これで見分ける。 */
+const RECIPIENT_NOT_NAMED = "to a recipient the listed 402 no longer names on ";
+export const recipientNotNamed = (other: OtherNetworkDelivery): boolean => other.note.includes(RECIPIENT_NOT_NAMED);
+
 /**
  * 掲載の行が無い網を、別の網の掲載の 402 が受け付けている時の scope（規則 2027-01-05.1）。declared は、その 402 が今その網で名指す受取先。
  * その網の配達を読めない時と、届いた購入の受取先が今の受取先に無い時は、その網で届いたとは言わない（withNetworkCap が ALLOW を WARN に下げる）。
@@ -160,7 +164,7 @@ export function scopeOnDeclared(scope: NetworkScope, declared: readonly string[]
       network_name: name,
       delivered_at: vt.verified_at,
       record_url: null,
-      note: `Its last delivered purchase on ${name} was on ${day(vt.verified_at)}, to a recipient the listed 402 no longer names on ${name}.`,
+      note: `Its last delivered purchase on ${name} was on ${day(vt.verified_at)}, ${RECIPIENT_NOT_NAMED}${name}.`,
     },
   };
 }

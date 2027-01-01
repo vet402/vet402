@@ -126,7 +126,7 @@ export const PAY_TO_SANCTIONS_BLOCK_RULE_TEXT =
 
 /** 2027-01-05.1 で足す文。発効より前の版の文には入れない。 */
 export const CELO_ACCEPT_VERDICT_RULE_TEXT =
-  `Since rules ${CELO_ACCEPT_VERDICT_RULES_ROW.version}, when you name Celo (eip155:42220) and no listing of this URL is on Celo, vet402 answers from the listing on another network if its 402 accepts a USDC payment on Celo that vet402 can test. ALLOW then needs a delivered purchase on Celo in the last 30 days to a recipient that 402 names on Celo. Without one the answer is at most a WARN with network_not_delivered. `;
+  `Since rules ${CELO_ACCEPT_VERDICT_RULES_ROW.version}, when you name Celo (eip155:42220) and vet402 has no Celo listing of this URL and method, current or delisted, it answers from the current listing on another network if that listing was seen recently and its 402 accepts a USDC payment on Celo that vet402 can test. Every recipient that 402 names on Celo is checked against the lists that lead to BLOCK. An ALLOW needs a delivered purchase on Celo in the last ${L1_FRESH_DAYS} days to one of those recipients and is given as WARN with network_not_delivered without one. `;
 
 function rulesCoreText(rulesVersion: string): string {
   return (

@@ -23,7 +23,7 @@ import { withNetworkUnmatchedNext } from "@/lib/answer-summary/network-unmatched
 import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
 import { byCloseness, isCloseListing, isTemplateListing, otherMethodNextStep, readCloseListings, RELATED_LISTINGS_MAX, relatedDeliveredOnHost, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { listedPriceOf, listedTermsOf } from "@/lib/answer-summary/listed-terms";
-import { celoAcceptMaterial, type CeloAcceptMaterial } from "@/lib/answer/celo-accept-verdict";
+import { celoAcceptMaterial, isCeloNamedNetwork, type CeloAcceptMaterial } from "@/lib/answer/celo-accept-verdict";
 import { withNetworkCap } from "@/lib/answer-summary/network-cap";
 import { evidenceAgeOnNetwork, recordNetworkOf, scopeOnDeclared, scopeToNetwork, twinHold } from "@/lib/decision/network-terms";
 import { notDeliveredOf } from "@/lib/answer-summary/attempts";
@@ -891,6 +891,10 @@ export async function checkSellerBundle(
       );
       }
     }
+  }
+  // 出品の id で別の網の掲載を指し、Celo を名指した問いも、その 402 が Celo で名指す受取先を全部確かめる。
+  if (resource && !celoAcceptMaterialRow && isCeloNamedNetwork(input.network)) {
+    celoAcceptMaterialRow = await readCeloMaterial(resource, input.network!, now);
   }
   const decideReq = {
     role: "payer" as const,

@@ -754,4 +754,47 @@ if (!TEST_DB) {
       await db().execute(sql`DELETE FROM customer_lists WHERE wallet = ${PAY_OLD}`);
     }
   });
+
+  test("T22: a question that pins the other listing and names Celo checks every Celo recipient", async () => {
+    const pinnedCheck = async (s: { url: string; id: string }, d = deps()) => {
+      fresh();
+      const res = await handleCheck(
+        new Request(`https://vet402.com/api/v1/check?url=${encodeURIComponent(s.url)}&network=celo&endpoint=${s.id}`, { headers: ip() }),
+        d,
+        { completeUrl: true, allowEndpointPin: true },
+      );
+      const rest = (await res.json()) as Body;
+      fresh();
+      const mcp = (await checkSeller(d, { url: s.url, method: "GET", network: CELO, observatoryId: s.id })) as unknown as Body;
+      return { rest, mcp };
+    };
+    const blocked = await pinnedCheck(await t6Scene("t22-block"));
+    for (const [mouth, b] of Object.entries(blocked)) assert.deepEqual([b.recommendation, b.reason_codes], ["BLOCK", BLOCKED_CODES], mouth);
+    const allowed = await pinnedCheck(await scene("t22-allow", [{ network: CELO, daysAgo: 1 }]));
+    for (const [mouth, b] of Object.entries(allowed)) assert.deepEqual([b.recommendation, b.verified_terms!.network], ["ALLOW", CELO], mouth);
+    const moved = await pinnedCheck(await scene("t22-moved", [{ network: CELO, daysAgo: 1, payTo: PAY_OLD }]));
+    for (const [mouth, b] of Object.entries(moved)) assert.deepEqual([b.recommendation, b.reason_codes, b.verified_terms], ["WARN", CAPPED_CODES, null], mouth);
+  });
+
+  test("T23: presign, batch and MCP flip at the effective time, and a chain with no listing stays unmatched", async () => {
+    const s = await scene("t23", [{ network: CELO, daysAgo: 1 }]);
+    const mouths = async () => {
+      fresh();
+      const batch = (await checkBatchAnswerFieldsFromSeller(deps(), s.url, "GET", CELO)) as unknown as Body;
+      fresh();
+      const presign = await presignBody(s.url, [celoAccept(PAY)], CELO);
+      fresh();
+      const mcp = (await checkSeller(deps(), { url: s.url, method: "GET", network: CELO })) as unknown as Body;
+      return [batch, presign, mcp].map((b) => [b.recommendation, b.network_unmatched === true]);
+    };
+    mock.timers.setTime(EFFECTIVE - 1);
+    const before = await mouths();
+    mock.timers.setTime(EFFECTIVE);
+    const after = await mouths();
+    mock.timers.setTime(NOW_MS);
+    fresh();
+    const arbitrum = await checkRes(s.url, "eip155:42161");
+    assert.deepEqual([before.map((b) => b[1]), after], [[true, true, true], [["ALLOW", false], ["ALLOW", false], ["ALLOW", false]]]);
+    assert.deepEqual([arbitrum.recommendation, arbitrum.network_unmatched], [null, true]);
+  });
 }
