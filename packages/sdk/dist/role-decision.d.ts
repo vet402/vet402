@@ -93,6 +93,8 @@ export declare function parseDecision(raw: unknown): ParseDecisionResult;
 /** JCS (role-decision) then SHA-256 hex; shared by filled decisions and scored-buyer forecasts. */
 export declare function jcsSha256Hex(value: unknown): string;
 export declare function projectPublic(input: ProjectPublicInput): ProjectPublicRow;
+/** @internal shared with quote-check, not in the package exports */
+export declare function extractSurfaceNumbers(text: string): string[];
 export declare function fillDecision(input: {
     decision: RoleDecision;
     sources: readonly SourceBlob[];
