@@ -112,8 +112,67 @@ export function remeasureDayTxs(
 }
 
 export type ExternalLedgerLoad =
-  | { ok: true; ledger: string; txHashes: Set<string>; days: string[]; missingDays: string[] }
+  | {
+      ok: true;
+      ledger: string;
+      txHashes: Set<string>;
+      days: string[];
+      missingDays: string[];
+      /** Robinhood roots only: withheld leaves whose day is in the reconcile window (index-only rows). */
+      possibleWithheldRows?: number;
+    }
   | { ok: false; ledger: string; detail: string };
+
+const MS_PER_UTC_DAY = 24 * 60 * 60_000;
+
+function utcDayIndex(d: Date): number {
+  return Math.floor(d.getTime() / MS_PER_UTC_DAY);
+}
+
+/** YYYY-MM-DD が窓 [from, to] の UTC 日に含まれるか。形が違えば null（差し引かない側）。 */
+export function externalLedgerDayInWindow(day: string, window: { from: Date; to: Date }): boolean | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const t = Date.parse(`${day}T00:00:00.000Z`);
+  if (!Number.isFinite(t)) return null;
+  const idx = utcDayIndex(new Date(t));
+  return idx >= utcDayIndex(window.from) && idx <= utcDayIndex(window.to);
+}
+
+/** vet402-delivery robinhood roots: withheld 行（record が無い index のみ）を窓の日付で数える。 */
+export function robinhoodPossibleWithheldInWindow(
+  body: unknown,
+  window: { from: Date; to: Date },
+): { ok: true; count: number } | { ok: false; detail: string } {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return { ok: false, detail: "not an object" };
+  const b = body as Record<string, unknown>;
+  if (b.kind !== EVM_LANE_ROOTS_KIND) return { ok: false, detail: `kind is ${JSON.stringify(b.kind)}` };
+  if (b.lane !== "robinhood") return { ok: false, detail: `lane is ${JSON.stringify(b.lane)}` };
+  if (b.chain !== ROBINHOOD_CAIP2) return { ok: false, detail: `chain is ${JSON.stringify(b.chain)}` };
+  if (!Array.isArray(b.days)) return { ok: false, detail: "days missing" };
+  let count = 0;
+  const seen = new Set<string>();
+  for (const dayEntry of b.days) {
+    if (typeof dayEntry !== "object" || dayEntry === null) continue;
+    const dayStr = (dayEntry as { day?: unknown }).day;
+    if (typeof dayStr !== "string") continue;
+    const inWindow = externalLedgerDayInWindow(dayStr, window);
+    if (inWindow !== true) continue;
+    const leaves = (dayEntry as { leaves?: unknown }).leaves;
+    if (!Array.isArray(leaves)) continue;
+    for (const leaf of leaves) {
+      if (typeof leaf !== "object" || leaf === null) continue;
+      if ((leaf as { withheld?: unknown }).withheld !== true) continue;
+      const leafIndex = (leaf as { leafIndex?: unknown }).leafIndex;
+      if (typeof leafIndex === "number" || typeof leafIndex === "string") {
+        const key = `${dayStr}\0${String(leafIndex)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      count++;
+    }
+  }
+  return { ok: true, count };
+}
 
 export type ExternalLedgerFetch = (url: string, init: { signal: AbortSignal }) => Promise<{
   status: number;
@@ -156,6 +215,7 @@ export function robinhoodRootsTxs(
 
 async function loadRobinhoodRootsTxHashes(
   ledger: PayerExternalLedger,
+  window: { from: Date; to: Date },
   opts: { deadlineAt: number; fetchImpl?: ExternalLedgerFetch },
 ): Promise<ExternalLedgerLoad> {
   const doFetch = opts.fetchImpl ?? defaultFetch;
@@ -166,9 +226,19 @@ async function loadRobinhoodRootsTxHashes(
       signal: timeoutSignal(Math.min(remaining, EXTERNAL_LEDGER_FETCH_TIMEOUT_MS)),
     });
     if (res.status !== 200) return { ok: false, ledger: ledger.ledger, detail: `HTTP ${res.status}` };
-    const parsed = robinhoodRootsTxs(await res.json(), ledger.payer);
+    const body = await res.json();
+    const parsed = robinhoodRootsTxs(body, ledger.payer);
     if (!parsed.ok) return { ok: false, ledger: ledger.ledger, detail: parsed.detail };
-    return { ok: true, ledger: ledger.ledger, txHashes: new Set(parsed.txs), days: [], missingDays: [] };
+    const withheld = robinhoodPossibleWithheldInWindow(body, window);
+    if (!withheld.ok) return { ok: false, ledger: ledger.ledger, detail: withheld.detail };
+    return {
+      ok: true,
+      ledger: ledger.ledger,
+      txHashes: new Set(parsed.txs),
+      days: [],
+      missingDays: [],
+      possibleWithheldRows: withheld.count,
+    };
   } catch (e) {
     const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
     return { ok: false, ledger: ledger.ledger, detail: msg.slice(0, 200) };
@@ -181,7 +251,7 @@ export async function loadExternalLedgerTxHashes(
   window: { from: Date; to: Date },
   opts: { deadlineAt: number; fetchImpl?: ExternalLedgerFetch },
 ): Promise<ExternalLedgerLoad> {
-  if (ledger.ledger === VET402_DELIVERY_ROBINHOOD_LEDGER) return loadRobinhoodRootsTxHashes(ledger, opts);
+  if (ledger.ledger === VET402_DELIVERY_ROBINHOOD_LEDGER) return loadRobinhoodRootsTxHashes(ledger, window, opts);
   const doFetch = opts.fetchImpl ?? defaultFetch;
   const days = externalLedgerDays(window.from, window.to);
   const txHashes = new Set<string>();
