@@ -15,6 +15,24 @@ export function parseL2Detail(v: unknown): PurchaseInput["l2Detail"] {
     live && typeof live === "object" && !Array.isArray(live)
       ? { exampleHash: typeof (live as Record<string, unknown>).exampleHash === "string" ? (live as Record<string, unknown>).exampleHash as string : null }
       : null;
+  const rawSib = o.catalogSibling;
+  const catalogSibling =
+    rawSib && typeof rawSib === "object" && !Array.isArray(rawSib)
+      ? {
+          declarationHash:
+            typeof (rawSib as Record<string, unknown>).declarationHash === "string"
+              ? ((rawSib as Record<string, unknown>).declarationHash as string)
+              : null,
+          status: typeof (rawSib as Record<string, unknown>).status === "string" ? ((rawSib as Record<string, unknown>).status as string) : "not_checked",
+          reason:
+            typeof (rawSib as Record<string, unknown>).reason === "string"
+              ? ((rawSib as Record<string, unknown>).reason as string)
+              : null,
+          missing: Array.isArray((rawSib as Record<string, unknown>).missing)
+            ? ((rawSib as Record<string, unknown>).missing as unknown[]).filter((k): k is string => typeof k === "string")
+            : [],
+        }
+      : undefined;
   return {
     missing: Array.isArray(o.missing) ? o.missing.filter((k): k is string => typeof k === "string") : [],
     declarationHash: typeof o.declarationHash === "string" ? o.declarationHash : null,
@@ -24,6 +42,7 @@ export function parseL2Detail(v: unknown): PurchaseInput["l2Detail"] {
     ...(o.catalogRequired !== undefined
       ? { catalogRequired: Array.isArray(o.catalogRequired) && o.catalogRequired.every((k): k is string => typeof k === "string") ? o.catalogRequired : null }
       : {}),
+    ...(catalogSibling ? { catalogSibling } : {}),
   };
 }
 
@@ -45,6 +64,12 @@ export type PurchaseInput = {
     liveOutputExample?: { exampleHash: string | null } | null;
     /** 2026-12-30: 購入の時の目録の必須の印。記録の無い行は undefined、読み切れない形は null。 */
     catalogRequired?: string[] | null;
+    catalogSibling?: {
+      declarationHash: string | null;
+      status: string;
+      reason?: string | null;
+      missing: string[];
+    } | null;
   } | null;
   /**
    * 2026-12-30.1: 購入の時の 402 の出力の schema の節と見本（L2 = mismatch の行だけ読む）。

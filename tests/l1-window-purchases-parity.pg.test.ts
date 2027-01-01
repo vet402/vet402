@@ -22,6 +22,7 @@ if (!TEST_DB) {
     const { sql } = await import("drizzle-orm");
     const { L1_WINDOW_DAYS } = await import("@/lib/decision/rules");
     const { fetchL1WindowPurchaseRows, purchaseInputFromL1WindowRow } = await import("@/lib/decision/l1-window-purchases");
+    const { purchaseBodyHeadSelectSql } = await import("@/lib/observatory/l2-check");
     const { assembleSellerFacts, loadSellerFacts, SIGNED_STATUSES } = await import("@/lib/decision/seller-facts");
     const { DELIVERED_HTTP_MIN, DELIVERED_HTTP_MAX, ACCEPTED_NOT_DONE_HTTP } = await import("@/lib/observatory/delivery");
     const { readRecordSides } = await import("@/lib/sellers/reader");
@@ -117,7 +118,7 @@ if (!TEST_DB) {
                    CASE WHEN (challenge_402 #> '{document,extensions,bazaar,schema}')::text ~ '"([$]ref|allOf|anyOf|oneOf|if)" *:' THEN '"unreadable"'::jsonb END
                  ) END END AS live_output_node,
                CASE WHEN l2_schema = 'mismatch' THEN challenge_402 #> '{document,extensions,bazaar,info,output,example}' END AS live_output_example,
-               CASE WHEN l2_schema = 'mismatch' AND jsonb_typeof(raw_response_meta) = 'object' THEN left(raw_response_meta->>'bodyHead', 500) END AS body_head,
+               ${sql.raw(`${purchaseBodyHeadSelectSql("p")} AS body_head`)},
                CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
                  'requestBody', CASE WHEN raw_response_meta ? 'requestBody' THEN
                    CASE WHEN jsonb_typeof(raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,

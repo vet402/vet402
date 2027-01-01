@@ -13565,7 +13565,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-31.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2027-01-01.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -13692,7 +13692,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-31.1 (rules_version). Each paid attempt (one L1
+            Rules 2027-01-01.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -13784,42 +13784,54 @@ components:
             l2_conform_no_required_keys is added when the record shows that
             check required no key. Any other result on the sibling leaves
             this listing at the word it has without it. Since rules
-            2026-12-24.2, when this listing has no L0 probe of its own and
-            vet402 bought from this listing and it delivered in the last 30
-            days, the decision reads the L0 probes on the sibling listing
-            whose latest probe is newest among siblings with the same
-            resource_key, pay_to, network and HTTP method (GET when the
-            listing declares none). A listing that vet402 paid with an
-            example query of its own is left out of this L0 reading. Any
-            verdict on that sibling, including fail or unverified, is this
-            listing's L0, and a changed payTo in those probes counts for
-            this listing too. When this listing has even one L0 probe, its
-            own probes decide L0 as before. Since rules 2026-12-24.3, when
-            the live 402, or the catalog when the 402 names none, declares a
-            binary output (contentMediaType such as image/png) and the paid
-            body matches that declared kind, L2 records match and reads
-            conform even when the listing's JSON output schema names nothing
-            to check. vet402 compares declared media kind to leading bytes
-            only, not whether the image content is correct. Rows that stayed
-            no_declaration with a stored answerCheck binary_kind pass and
-            exact read as match without rewriting l2_schema. An older
-            mismatch without named missing keys gives way to the latest
-            newer delivered purchase of the last 30 days on the same
-            resource, pay_to and network when that latest one is such a
-            binary match, including on a sibling listing. When the latest
-            one is not, the mismatch stays. When this listing's catalog
-            declares JSON output (a required key or an example property), a
-            match on the media kind alone does not count for it: it reads
-            neither as match nor as conform and replaces no older mismatch.
-            Since rules 2026-12-25.1, a delivered purchase that vet402 made
-            on this listing's network to this listing's pay_to counts for
-            this listing when it is recorded under a listing of the same
-            resource on another network. L2 reads it the way it reads a
-            sibling delivery, and the evidence names the listing that holds
-            it. Purchases on another network or to another pay_to do not
-            count this way. Since rules 2026-12-27.2, when this listing's
-            pay_to differs from each pay_to that vet402 has a delivered
-            purchase to on this listing's network, the decision carries
+            2027-01-01.1, when the row vet402 paid through names no required
+            output keys, vet402 also compares the full paid body with the
+            required output keys of the active catalog listing that has the
+            same resource, HTTP method, network and payTo. That listing
+            reads l2_conform from the purchase only when the comparison
+            found every required key and its declaration is still the one
+            that was compared. A comparison that found a key missing, or
+            that could not run, does not support l2_conform. The purchase is
+            recorded in every case. When no comparison was stored, or the
+            declaration has changed since, vet402 compares the stored start
+            of the body with the current declaration, and only when that
+            start is the complete JSON body. Since rules 2026-12-24.2, when
+            this listing has no L0 probe of its own and vet402 bought from
+            this listing and it delivered in the last 30 days, the decision
+            reads the L0 probes on the sibling listing whose latest probe is
+            newest among siblings with the same resource_key, pay_to,
+            network and HTTP method (GET when the listing declares none). A
+            listing that vet402 paid with an example query of its own is
+            left out of this L0 reading. Any verdict on that sibling,
+            including fail or unverified, is this listing's L0, and a
+            changed payTo in those probes counts for this listing too. When
+            this listing has even one L0 probe, its own probes decide L0 as
+            before. Since rules 2026-12-24.3, when the live 402, or the
+            catalog when the 402 names none, declares a binary output
+            (contentMediaType such as image/png) and the paid body matches
+            that declared kind, L2 records match and reads conform even when
+            the listing's JSON output schema names nothing to check. vet402
+            compares declared media kind to leading bytes only, not whether
+            the image content is correct. Rows that stayed no_declaration
+            with a stored answerCheck binary_kind pass and exact read as
+            match without rewriting l2_schema. An older mismatch without
+            named missing keys gives way to the latest newer delivered
+            purchase of the last 30 days on the same resource, pay_to and
+            network when that latest one is such a binary match, including
+            on a sibling listing. When the latest one is not, the mismatch
+            stays. When this listing's catalog declares JSON output (a
+            required key or an example property), a match on the media kind
+            alone does not count for it: it reads neither as match nor as
+            conform and replaces no older mismatch. Since rules
+            2026-12-25.1, a delivered purchase that vet402 made on this
+            listing's network to this listing's pay_to counts for this
+            listing when it is recorded under a listing of the same resource
+            on another network. L2 reads it the way it reads a sibling
+            delivery, and the evidence names the listing that holds it.
+            Purchases on another network or to another pay_to do not count
+            this way. Since rules 2026-12-27.2, when this listing's pay_to
+            differs from each pay_to that vet402 has a delivered purchase to
+            on this listing's network, the decision carries
             payto_changed_unverified, a WARN, until a purchase delivers to
             the pay_to in use now. A delivery on another network does not
             count, and a listing with no delivery on its network is not

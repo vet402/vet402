@@ -304,6 +304,7 @@ import {
   type L2Detail,
   type LiveOutputExampleShadow,
 } from "./l2-check";
+import { attachCatalogSiblingL2ToDetail } from "./catalog-sibling-l2";
 import {
   buildSellerRetestCandidate,
   claimSellerRequestAuthSlot,
@@ -7067,6 +7068,21 @@ async function purchaseOne(input: {
         } catch {
           // 影だけを諦める。l2_schema と declarationSource は上の判定のまま。
         }
+      }
+      if (l2Detail) {
+        l2Detail = (await attachCatalogSiblingL2ToDetail(
+          db,
+          candidate.id,
+          paidBody,
+          contentType,
+          paidBodyRead.incomplete,
+          l2Detail as Record<string, unknown>,
+          {
+            declaredSchema: candidate.declaredSchema,
+            liveOutputExample,
+            liveOutputSchema,
+          },
+        )) as typeof l2Detail;
       }
     }
     // 2026-10-15: 2xx で返った本文が答えの形をしていないか（200 の中のエラー・HTML・空の箱）。影の記録だけで、

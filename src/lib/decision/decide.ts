@@ -523,8 +523,12 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
     return r.value;
   };
   const tOutcomes = req.missTiming ? performance.now() : 0;
+  const decisionAt = new Date();
   // 2026-12-16: 判定だけ、同じ resource_id で pay_to・network が同じ兄弟行の購入も L1 に数える（L2 はこの行だけ）。
-  const loaded = await loadSellerFacts(req.observatoryId, { includeSiblingPurchases: true });
+  const loaded = await loadSellerFacts(req.observatoryId, {
+    includeSiblingPurchases: true,
+    decisionAt,
+  });
   if (req.missTiming) req.missTiming.db_outcomes = performance.now() - tOutcomes;
   if (!loaded) return null;
   const subject = subjectOf(loaded);
@@ -558,7 +562,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
       const registry = await waitRegistryOf();
       const tBuild = req.missTiming ? performance.now() : 0;
       // 版の門（l2ExampleMismatchAt）と、答えに刻む rules_version・scoredAt を同じ時刻で決める。
-      const now = new Date();
+      const now = decisionAt;
       const built = buildDecision({
         role: "payer",
         now,

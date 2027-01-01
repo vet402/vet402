@@ -18,6 +18,7 @@ import {
 } from "@/lib/observatory/delivery";
 import { envelopeDiffersFromChallengeSql } from "@/lib/observatory/envelope-mismatch-sql";
 import { resourceFromOtherRequestSql } from "@/lib/sellers/payment-shape-classification";
+import { purchaseBodyHeadSelectSql } from "@/lib/observatory/l2-check";
 import { L1_WINDOW_DAYS } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 
@@ -108,7 +109,7 @@ const PURCHASE_INPUT_COLUMNS = sql`
            raw_response_meta->'l2' AS l2_detail,
            ${sql.raw(liveOutputNodeSql(""))} AS live_output_node,
            CASE WHEN l2_schema = 'mismatch' THEN challenge_402 #> '{document,extensions,bazaar,info,output,example}' END AS live_output_example,
-           CASE WHEN l2_schema = 'mismatch' AND jsonb_typeof(raw_response_meta) = 'object' THEN left(raw_response_meta->>'bodyHead', 500) END AS body_head,
+           ${sql.raw(`${purchaseBodyHeadSelectSql("p")} AS body_head`)},
            CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
              'requestBody', CASE WHEN raw_response_meta ? 'requestBody' THEN
                CASE WHEN jsonb_typeof(raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,
@@ -375,7 +376,7 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
            to_char(w.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at_utc,
            CASE WHEN jsonb_typeof(w.raw_response_meta) = 'object' THEN left(w.raw_response_meta->>'contentType', 60) END AS content_type,
            w.raw_response_meta->'l2' AS l2_detail, w.live_output_node, w.live_output_example,
-           CASE WHEN w.l2_schema = 'mismatch' AND jsonb_typeof(w.raw_response_meta) = 'object' THEN left(w.raw_response_meta->>'bodyHead', 500) END AS body_head,
+           w.body_head,
            CASE WHEN jsonb_typeof(w.raw_response_meta) = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
              'requestBody', CASE WHEN w.raw_response_meta ? 'requestBody' THEN
                CASE WHEN jsonb_typeof(w.raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(w.raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,
@@ -398,6 +399,7 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
              pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units,
              pu.payer, pu.pay_to, pu.asset, pu.auth_nonce,
              pu.settlement_verified, pu.raw_response_meta, pu.raw_settlement,
+             ${sql.raw(`${purchaseBodyHeadSelectSql("pu")} AS body_head`)},
              ${sql.raw(liveOutputNodeSql("pu."))} AS live_output_node,
              CASE WHEN pu.l2_schema = 'mismatch' THEN pu.challenge_402 #> '{document,extensions,bazaar,info,output,example}' END AS live_output_example,
              pu.blind_until, -- asyncFinalMetaPairsSql("w") が盲検の行に印を付けないために読む

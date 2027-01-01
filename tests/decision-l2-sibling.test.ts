@@ -17,7 +17,7 @@ import {
 import { decidePayer } from "@/lib/decision/rules";
 import { toIsoUtc } from "@/lib/util/iso-utc";
 
-const NOW = new Date("2026-12-24T16:00:00Z");
+const NOW = new Date("2027-01-02T16:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
 const pass = (h: number): ProbeInput => ({
   probedAt: hoursAgo(h),
@@ -88,6 +88,7 @@ function decideInput(purchases: PurchaseInput[], over: Partial<SellerFactsInput>
     lastAttemptAt: sorted[0]?.attemptedAt ?? null,
     lastSignedAttemptAt: sorted[0]?.attemptedAt ?? null,
     lastDeliveredAt: sorted.find((p) => p.httpStatusPaid === 200)?.attemptedAt ?? null,
+    catalogSiblingShadowEnabled: true,
     ...over,
   };
   const l1Timeline = l1TimelineOf(input, NOW.getTime());
@@ -243,11 +244,29 @@ test("(h) macro-snapshot 型: 目録に必須4・兄弟は outputSchema match �
   assert.ok(!d.reason_codes.includes("l2_conform_no_required_keys"));
 });
 
-test("(i) 見本 match・目録に必須あり → WARN", () => {
+test("(i) 見本 match・目録に必須あり・catalogSibling も match → ALLOW", () => {
+  const example = { result: "ok" };
+  const catHash = sha(DECL);
+  const base = siblingExampleMatch(2, example);
+  const sib: PurchaseInput = {
+    ...base,
+    l2Detail: {
+      ...base.l2Detail!,
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d, facts } = decideInput([sib], { siblingDeclaredSchemaByEndpointId: { [SIB]: null } });
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+  assert.ok(d.reason_codes.includes("l2_conform"));
+});
+
+test("(i2) 見本 match・目録に必須あり・shadow 記録なし → WARN", () => {
   const example = { result: "ok" };
   const sib = siblingExampleMatch(2, example);
   const { d, facts } = decideInput([sib], {
     siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+    catalogSiblingShadowEnabled: false,
   });
   assert.equal(facts.l2.status, "not_checked");
   assert.equal(d.recommendation, "WARN");
