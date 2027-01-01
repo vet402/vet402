@@ -372,6 +372,7 @@ export function l0RunLogDetail(input: {
     normalAbandoned: number;
     itemErrors: number;
     capped: readonly string[];
+    deliveredCadenceUnprobeable?: number;
   };
 }): string {
   const s = input.summary;
@@ -390,6 +391,9 @@ export function l0RunLogDetail(input: {
     `itemErrors=${s.itemErrors}`,
     `capped=${s.capped.length > 0 ? s.capped.join(",") : "none"}`,
     input.selection ? `selection=${input.selection}` : "",
+    s.deliveredCadenceUnprobeable !== undefined
+      ? `deliveredCadenceUnprobeable=${Math.max(0, Math.trunc(s.deliveredCadenceUnprobeable))}`
+      : "",
   ]
     .filter(Boolean)
     .join(" ");

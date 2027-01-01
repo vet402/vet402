@@ -11,6 +11,9 @@
 // (b) 7 日以内の異議のあと、まだプローブが無い出品。署名付きは disputes、
 //     フォームは record_subscriptions（kind = dispute）。メールだけでは無い。
 //     異議は (a)(a') が使わなかった枠だけを使う（異議を大量に出しても公開 fail の測り直しを押し出せない）。
+// (d) 直近 30 日に届いた active で、最後の L0 が 40 時間より古い出品（l0-delivered-cadence.ts・組 5）。
+//     cdp_bazaar / circle_discovery / vet402_delivery_ledger / 形の分かる seller_retest_request。
+//     宣言ずれ・旧規則・異議・delisted・protect より後で、残り枠だけ（枠の上限は同じ 50・5）。
 // (c) 目録から外れた（delisted）公開 fail（2026-12-21 DL1・DELISTED_FAIL_PRIORITY_CLASS）。delisted_at が
 //     DELISTED_FAIL_REPROBE_DAYS（30）日以内、直近 2 回が連続 fail、最新プローブから DELISTED_FAIL_MIN_PROBE_AGE_HOURS（24）時間以上。
 //     最新プローブが delisted_at より後の出品も入れる（普通の列は外れた後に測らないので、組 (c) で測り直した出品だけ）。
@@ -36,6 +39,7 @@ import {
   DELISTED_FAIL_MIN_PROBE_AGE_HOURS,
   DELISTED_FAIL_PRIORITY_CLASS,
   DELISTED_FAIL_REPROBE_DAYS,
+  DELIVERED_CADENCE_PRIORITY_CLASS,
   PROTECT_TERMS_PRIORITY_CLASS,
   PROTECT_TERMS_STALE_PROBE_HOURS,
   DISPUTE_PRIORITY_DAYS,
@@ -50,11 +54,13 @@ import {
   PRIORITY_REQUEST_TOTAL_MS,
   REPROBE_PRIORITY_LIMIT,
 } from "./reprobe-priority-const";
+import { deliveredCadencePriorityEligibleSql } from "./l0-delivered-cadence";
 
 export {
   DELISTED_FAIL_MIN_PROBE_AGE_HOURS,
   DELISTED_FAIL_PRIORITY_CLASS,
   DELISTED_FAIL_REPROBE_DAYS,
+  DELIVERED_CADENCE_PRIORITY_CLASS,
   PROTECT_TERMS_PRIORITY_CLASS,
   PROTECT_TERMS_STALE_PROBE_HOURS,
   ENDPOINT_LEASE_TTL_SECONDS,
@@ -305,6 +311,7 @@ export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0
   const protectCase = protectTermsQueue
     ? sql`WHEN ${protectTermsPrioritySql()} THEN ${PROTECT_TERMS_PRIORITY_CLASS}::int`
     : sql``;
+  const deliveredCadenceCase = sql`WHEN ${deliveredCadencePriorityEligibleSql()} THEN ${DELIVERED_CADENCE_PRIORITY_CLASS}::int`;
   const host = sql`lower(split_part(split_part(cand.resource_url, '://', 2), '/', 1))`;
   return sql`
     WITH cand AS (
@@ -358,12 +365,15 @@ export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0
             AND NOT (e.last_seen_at > now() - make_interval(days => ${SETTLEMENT_WINDOW_DAYS})) THEN ${PRIORITY_CLASS.ruleChange}::int
           WHEN disp.dispute_at IS NOT NULL THEN ${PRIORITY_CLASS.dispute}::int
           ${protectCase}
+          ${deliveredCadenceCase}
         END AS priority_class
       ) cls ON true
       WHERE (e.status = 'active' OR ${delistedWindowSql()})
         AND ${notPathTemplateSql()}
-        -- 売り手依頼の行（2026-10-30）は L0 の優先の再プローブにも載せない（L0 の層と同じ共通の条件）。
-        AND ${notSellerRetestRequestSourceSql()}
+        AND (
+          cls.priority_class = ${DELIVERED_CADENCE_PRIORITY_CLASS}::int
+          OR ${notSellerRetestRequestSourceSql()}
+        )
         AND cls.priority_class IS NOT NULL
         AND (latest.probed_at IS NULL OR latest.probed_at < now() - make_interval(mins => ${PRIORITY_MIN_PROBE_AGE_MINUTES}))
     ), ranked AS (
