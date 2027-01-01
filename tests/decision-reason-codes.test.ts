@@ -30,6 +30,7 @@ import {
   L2_EXAMPLE_KEYS_RULES_ROW,
   NAMED_NETWORK_RULES_ROW,
   PAY_TO_SANCTIONS_BLOCK_RULES_ROW,
+  L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
   rulesVersionAt,
 } from "@/lib/decision/rules-version";
 import { withNetworkCap } from "@/lib/answer-summary/network-cap";
@@ -120,7 +121,8 @@ test("版: Integrity 1.3 は 2026-12-05 より前 2026-11-30.1、以後 2026-12-
   assert.equal(rulesVersionAt(new Date(Date.parse(L2_EXAMPLE_KEYS_RULES_ROW.effectiveAtUtc) - 1)), "2026-12-27.2");
   assert.equal(rulesVersionAt(new Date(Date.parse(NAMED_NETWORK_RULES_ROW.effectiveAtUtc) - 1)), L2_EXAMPLE_KEYS_RULES_ROW.version);
   assert.equal(rulesVersionAt(new Date(Date.parse(PAY_TO_SANCTIONS_BLOCK_RULES_ROW.effectiveAtUtc) - 1)), NAMED_NETWORK_RULES_ROW.version);
-  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), PAY_TO_SANCTIONS_BLOCK_RULES_ROW.version);
+  assert.equal(rulesVersionAt(new Date(Date.parse(L2_CATALOG_SIBLING_SHADOW_RULES_ROW.effectiveAtUtc) - 1)), PAY_TO_SANCTIONS_BLOCK_RULES_ROW.version);
+  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version);
 });
 
 // ------------------------------------------------------------------

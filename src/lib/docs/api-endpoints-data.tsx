@@ -572,6 +572,13 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "POST",
+    path: "/api/v1/decision-log/payment",
+    note: "Keyed. Requires a Celo decision log agreement on the API key. After a decision on Celo, report the transaction hash that paid the seller. The body is eip155:42220, the transaction id, the http or https url from the decision and optional method. vet402 stores only the lowercase hash when the on chain payment matches an active catalog accept and the block time is within 24 hours after the decision. 60 requests per minute per key.",
+    request: `{ "network": "eip155:42220", "transaction": "0x…", "url": "https://seller.example/v1/q", "method": "GET" }`,
+    response: `{ "recorded": true, "decided_at": "2027-01-01T12:00:00.000Z", "transaction": "0x…" }`,
+  },
+  {
+    method: "POST",
     path: "/api/v1/payment-proof",
     note: `Keyless read of one payment receipt. No wallet. Pass paymentResponse (the seller PAYMENT-RESPONSE header, base64 JSON) or network plus transaction. vet402 reads the transaction on Base, Celo, Arbitrum One, Avalanche C-Chain, BNB Chain, Solana, Arc, Tempo, XRPL and Stellar, the chains it reads again after a purchase, and returns found, network, tx, block, from, to, asset, amount in atomic units, status (confirmed, failed, not_found, unsupported_network), explorer and as_of. A chain outside that set comes back as unsupported_network. On an EVM chain it reads transfers of USDC and EURC where vet402 accepts them, USD1 on BNB Chain and USDC.e on Tempo. assets_read names the assets read on that chain. ambiguous is true when the transfers pay more than one recipient, and to is then the largest one or null. When several transfers go to the same recipient, asset and amount are those of the largest one. payer_found is false when readable transfers exist, none comes from the payer and the payer is not seen paying another way, and null when vet402 cannot tell, for example when the payer sent the transaction itself. not_found means not found yet, so check again later. ${keylessPaymentProofPerMinute()} requests a minute per IP. The chain read stops at ${PAYMENT_PROOF_RPC_TIMEOUT_MS / 1000} seconds. This route does not pay and does not sign.`,
     request: `{ "paymentResponse": "<base64>" }`,
@@ -843,7 +850,7 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
   {
     method: "GET",
     path: "/api/v1/delivery/sellers.json",
-    note: "Delivery feed: one row per URL, method and chain vet402 paid on in the last 30 days. Key-less, 30/min, process cache 300 seconds. CC-BY-4.0. Filters: network, min_delivered (0 to 100000), listed_in (bazaar | circle | mpp | operator), cursor. See /docs/mcp#feed.",
+    note: "Delivery feed: one row per URL, method and chain vet402 paid on in the last 30 days (default). Optional window_days=90 returns the latest delivered purchase per URL, method and paid chain in 90 days. Older purchases say less about the present. GET /api/v1/check returns the current record for one URL. Key-less, 30/min, process cache 300 seconds. CC-BY-4.0. Filters: network, min_delivered (0 to 100000, rejected when window_days is 90), listed_in (bazaar | circle | mpp | operator), cursor, window_days (30 or 90). See /docs/mcp#feed.",
     response: `{
   "as_of": "2026-10-28T12:00:00Z",
   "window_days": 30,

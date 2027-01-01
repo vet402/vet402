@@ -20,4 +20,5 @@ export function othersText(o: Others30d): string {
 }
 
 export const OTHERS_NOTE =
-  "others_30d is what other wallets paid this one listing (one URL and method), without vet402, measuring services and wallets tied to the seller. Some chains are not indexed, so 0 is no proof of no buyers.";
+  "others_30d is what other wallets paid this one listing (one URL and method), without vet402, measuring services and wallets tied to the seller. Some chains are not indexed, so 0 is no proof of no buyers. " +
+  "It is left out when the seller lists more than one URL with the same payTo and price, because a transfer does not name the URL.";

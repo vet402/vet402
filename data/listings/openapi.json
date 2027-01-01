@@ -3570,6 +3570,12 @@
               "invalid_caller_dialect",
               "payer_required",
               "decision_unavailable",
+              "decision_already_recorded",
+              "invalid_transaction",
+              "no_agreement",
+              "no_decision",
+              "payment_not_matched",
+              "transaction_already_used",
               "invalid_amount_usd",
               "invalid_policy",
               "invalid_evidence_policy",
@@ -3662,7 +3668,9 @@
               "invalid_use_bucket",
               "signature_unavailable",
               "not_available",
-              "not_implemented"
+              "not_implemented",
+              "min_delivered_unsupported",
+              "cursor_window_mismatch"
             ],
             "type": "string"
           },
@@ -7363,7 +7371,7 @@
                 "$ref": "#/components/schemas/DemandShape"
               }
             ],
-            "description": "Shape of real demand in the last 30 UTC days. The shape of demand, not a finding of fraud. It does not change the recommendation.",
+            "description": "Shape of real demand in the last 30 UTC days. The shape of demand, not a finding of fraud. It does not change the recommendation. Omitted when the seller lists more than one URL with the same payTo and price.",
             "nullable": true
           },
           "l0": {
@@ -7509,22 +7517,23 @@
             "type": "array"
           },
           "settlement_30d_measurement": {
-            "description": "Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator.",
+            "description": "Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator. Omitted when the seller lists more than one URL with the same payTo and price.",
             "type": "integer"
           },
           "settlement_30d_raw": {
-            "description": "Indexed 30-day settlements, including wash, test, and measurement.",
+            "description": "Indexed 30-day settlements, including wash, test, and measurement. Omitted when the seller lists more than one URL with the same payTo and price.",
             "type": "integer"
           },
           "settlement_30d_real": {
-            "description": "30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out.",
+            "description": "30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out. Omitted when the seller lists more than one URL with the same payTo and price, because a transfer does not name the URL.",
             "type": "integer"
           },
           "settlement_30d_test": {
-            "description": "Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement.",
+            "description": "Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement. Omitted when the seller lists more than one URL with the same payTo and price.",
             "type": "integer"
           },
           "unique_payers_30d_real": {
+            "description": "Distinct payers in settlement_30d_real. Omitted when the seller lists more than one URL with the same payTo and price.",
             "type": "integer"
           },
           "wash_dominated": {
@@ -7540,11 +7549,6 @@
           "availability_30d",
           "offer_stability",
           "payees",
-          "settlement_30d_real",
-          "settlement_30d_raw",
-          "settlement_30d_test",
-          "settlement_30d_measurement",
-          "unique_payers_30d_real",
           "wash_dominated"
         ],
         "type": "object"
@@ -12244,6 +12248,164 @@
         ]
       }
     },
+    "/api/v1/decision-log/payment": {
+      "post": {
+        "description": "Keyed. Requires a Celo decision log agreement on the API key. The body\nis network (eip155:42220), transaction (0x plus 64 hex), url (the http\nor https URL used for the decision) and optional method. vet402 stores only the\nlowercase transaction hash on the matching decision log row when the on\nchain payment matches an active catalog accept for that url and the\nblock time falls within 24 hours after the decision. 60 requests per\nminute per key. The response leaves out keys, query strings, payer\naddresses and amounts.\n",
+        "operationId": "recordDecisionLogPayment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "method": {
+                    "description": "HTTP method when the catalog lists more than one.",
+                    "type": "string"
+                  },
+                  "network": {
+                    "description": "Must be eip155:42220.",
+                    "type": "string"
+                  },
+                  "transaction": {
+                    "description": "Celo transaction hash.",
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "Absolute http or https URL from the decision.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "network",
+                  "transaction",
+                  "url"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "decided_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "recorded": {
+                      "type": "boolean"
+                    },
+                    "transaction": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Transaction hash recorded or already stored for this url."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, network, transaction, url or method."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No Celo decision log agreement on this key (`no_agreement`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No matching decision row in the time window (`no_decision`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "This transaction is already stored on a different row (`transaction_already_used`), or every matching decision row in the window already has a different transaction (`decision_already_recorded`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "properties": {
+                        "field": {
+                          "enum": [
+                            "status",
+                            "ambiguous",
+                            "pay_to",
+                            "asset",
+                            "amount",
+                            "listing"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "On chain payment did not match catalog accepts (`payment_not_matched` with field)."
+          },
+          "429": {
+            "description": "Rate limited per key (`rate_limited`)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Chain or database temporarily unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Report the Celo transaction hash for a consented decision log entry",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/delivery/annotate": {
       "post": {
         "description": "Key-less batch read. Body is JSON `{ \"items\": [ … ] }` where each element is one\nBazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body\nlimit 2 MiB. Each returned item is the input object plus `delivery` (object or null).\nURL and method are taken from `resource` and `extensions.bazaar.info.input.method`.\nAn item without `resource` is read by its `url` field.\nAn item without a method is looked up as GET, then as POST. When `delivery` is null,\n`delivery_reason` says why.\nNetwork disambiguation uses `accepts[0].network` when several feed rows share URL and method.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`,\n`window_days`, and `as_of`. Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
@@ -12677,7 +12839,7 @@
     },
     "/api/v1/delivery/sellers.json": {
       "get": {
-        "description": "Key-less JSON feed of active listings with at least one signed purchase attempt in\nthe last 30 days. One row per URL, method and chain vet402 paid on in the window.\nRows sort by url, method and network ascending. Up to 2,000 rows per page; use\nnext_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license\nand rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose\n`network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,\n`operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short\nchecked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the\nvet402 repository, `listed_in` `operator`); each entry names its reason and date, and\nsellers cannot pay or ask to be added.\nAny other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n`last_delivered_tx_30d` on a row can name a purchase copied from the public delivery\nledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a\ntransaction shown here can be missing there.\n",
+        "description": "Key-less JSON feed of listings vet402 purchased from. By default (`window_days` omitted\nor 30) only active listings with at least one signed purchase attempt in the last 30 days.\nWith `window_days=90`, each row is the latest delivered purchase in the last 90 days per URL,\nmethod and paid chain (`listed` says whether the listing is still active). Older purchases\nsay less about the present. `GET /api/v1/check` returns the current record for one URL.\nDefault window: one row per URL, method and chain vet402 paid on in the window.\nRows sort by url, method and network ascending. Up to 2,000 rows per page; use\nnext_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license\nand rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose\n`network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,\n`operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short\nchecked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the\nvet402 repository, `listed_in` `operator`); each entry names its reason and date, and\nsellers cannot pay or ask to be added.\nAny other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n`last_delivered_tx_30d` on a row can name a purchase copied from the public delivery\nledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a\ntransaction shown here can be missing there.\n",
         "operationId": "getDeliverySellersFeed",
         "parameters": [
           {
@@ -12719,6 +12881,18 @@
             "name": "cursor",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Rolling window in UTC days. 30 or omitted is the delivery-rate feed. 90 returns only last-delivered fields and omits rate counts. min_delivered is rejected on that window.",
+            "in": "query",
+            "name": "window_days",
+            "schema": {
+              "enum": [
+                30,
+                90
+              ],
+              "type": "integer"
             }
           }
         ],

@@ -209,4 +209,118 @@ if (!TEST_DB) {
     assert.equal(d.recommendation, "WARN");
     assert.ok(d.reason_codes.includes("l2_not_checked"));
   });
+
+  test("own が no_declaration で買い直しが影 match → 2027-01-02.1 門の後 l2_not_checked が消える", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schemaMod = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { loadSellerFacts } = await import("@/lib/decision/seller-facts");
+    const { decidePayer } = await import("@/lib/decision/rules");
+    const { catalogDeclarationHash } = await import("@/lib/observatory/l2-check");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+
+    const rid = "c".repeat(64);
+    const mainId = "11111111-1111-4111-8111-111111111111";
+    const sibId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const payTo = "0xabc";
+    const catHash = catalogDeclarationHash(PACKLENS_CATALOG);
+    assert.ok(catHash);
+
+    for (const [id, src] of [
+      [mainId, "cdp_bazaar"],
+      [sibId, "pay_skills"],
+    ] as const) {
+      await db.execute(sql`
+        INSERT INTO x402_endpoints (id, resource_key, resource_url, canonical_url, resource_id, source, method, network, pay_to, price_amount, status, declared_schema, last_seen_at)
+        VALUES (${id}::uuid, ${RESOURCE}, ${RESOURCE}, ${RESOURCE}, ${rid}, ${src}, 'GET', ${NETWORK}, ${payTo}, '1000', 'active',
+                ${JSON.stringify(PACKLENS_CATALOG)}::jsonb, '2027-01-01T00:00:00Z'::timestamptz)
+      `);
+    }
+
+    for (const hr of [1, 3, 5]) {
+      await db.insert(schemaMod.x402L0Probes).values({
+        endpointId: mainId,
+        probedAt: new Date("2027-01-05T12:00:00Z"),
+        verdict: "pass",
+        method: "GET",
+        dialect: "x402v2",
+        httpStatus: 402,
+        has402Challenge: true,
+        acceptsValid: true,
+        priceConsistent: true,
+        metadataConsistent: true,
+      } as never);
+    }
+
+    const body = JSON.stringify({
+      id: "w1",
+      status: "ok",
+      amount: "1",
+      currency: "USDC",
+      created_at: "2026-12-30T00:00:00Z",
+    });
+    await db.insert(schemaMod.x402L1Purchases).values({
+      endpointId: mainId,
+      attemptedAt: new Date("2026-11-01T00:00:00Z"),
+      status: "settled",
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      txHash: `0x${"b".repeat(64)}`,
+      network: NETWORK,
+      payTo,
+      amountUnits: "1000",
+      l2Schema: "no_declaration",
+      rawResponseMeta: { l2: { missing: [], declarationHash: null, responseHash: "r-old" } },
+    } as never);
+
+    await db.insert(schemaMod.x402L1Purchases).values({
+      endpointId: sibId,
+      attemptedAt: new Date("2027-01-05T10:00:00Z"),
+      status: "settled",
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      txHash: `0x${"c".repeat(64)}`,
+      network: NETWORK,
+      payTo,
+      amountUnits: "1000",
+      l2Schema: "match",
+      rawResponseMeta: {
+        contentType: "application/json",
+        bodyHead: body,
+        l2: {
+          missing: [],
+          declarationHash: "h",
+          responseHash: "r",
+          catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+        },
+      },
+    } as never);
+
+    const beforeGate = new Date("2027-01-01T12:00:00.000Z");
+    const loadedBefore = await loadSellerFacts(mainId, { includeSiblingPurchases: true, decisionAt: beforeGate });
+    assert.ok(loadedBefore);
+    const dBefore = decidePayer(loadedBefore.facts, {
+      l1NotCounted: loadedBefore.l1NotCounted,
+      l0UnverifiedCause: loadedBefore.l0UnverifiedCause ?? null,
+      l1Timeline: loadedBefore.l1Timeline,
+      now: beforeGate,
+    });
+    assert.equal(dBefore.recommendation, "WARN");
+    assert.ok(dBefore.reason_codes.includes("l2_not_checked"));
+
+    const afterGate = new Date("2027-01-06T00:00:00.000Z");
+    const loadedAfter = await loadSellerFacts(mainId, { includeSiblingPurchases: true, decisionAt: afterGate });
+    assert.ok(loadedAfter);
+    const dAfter = decidePayer(loadedAfter.facts, {
+      l1NotCounted: loadedAfter.l1NotCounted,
+      l0UnverifiedCause: loadedAfter.l0UnverifiedCause ?? null,
+      l1Timeline: loadedAfter.l1Timeline,
+      now: afterGate,
+    });
+    assert.equal(loadedAfter.facts.l2.status, "conform");
+    assert.equal(dAfter.recommendation, "ALLOW");
+    assert.ok(!dAfter.reason_codes.includes("l2_not_checked"));
+    assert.equal(loadedAfter.siblingEvidenceEndpointIds?.l2, sibId);
+  });
 }

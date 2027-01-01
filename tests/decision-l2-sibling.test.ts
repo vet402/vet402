@@ -917,3 +917,171 @@ test("(e6h) 見本追加で ALLOW→WARN になるのは hash 一致 mismatch �
     }
   }
 });
+
+// --- own が未確認／宣言なしのとき、新しい買い直し兄弟（影 match）を読む（2027-01-02.1）---
+
+const OWN_OUTSIDE_H = 24 * 31;
+
+function ownNoDeclaration(h: number): PurchaseInput {
+  return {
+    ...l2Row(h, "no_declaration", { declHash: null }),
+    l2Schema: "no_declaration",
+    l2Detail: { missing: [], declarationHash: null, responseHash: "r-own", reason: null },
+  };
+}
+
+function repurchaseShadowMatch(h: number, over: Partial<PurchaseInput> & { catalogStatus?: string; catHash?: string } = {}): PurchaseInput {
+  const catHash = over.catHash ?? sha(DECL);
+  const body = { result: "ok" };
+  const { catalogStatus, catHash: _c, ...rest } = over;
+  return {
+    ...l2Row(h, "match", { declHash: sha(body) }),
+    siblingListing: true,
+    endpointId: REGULAR_EP,
+    payTo: "0xabc",
+    network: "eip155:8453",
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(body),
+      responseHash: `r-sib-${h}`,
+      reason: null,
+      liveOutputExample: { exampleHash: sha(body) },
+      catalogSibling: {
+        declarationHash: catHash,
+        status: catalogStatus ?? "match",
+        reason: catalogStatus === "mismatch" ? "missing_keys" : null,
+        missing: catalogStatus === "mismatch" ? ["result"] : [],
+      },
+    },
+    ...rest,
+  };
+}
+
+function ownStaleBase(over: Partial<SellerFactsInput> = {}) {
+  const own = ownNoDeclaration(OWN_OUTSIDE_H);
+  const sib = repurchaseShadowMatch(2);
+  return decideInput([sib], {
+    lastDeliveryOutsideWindow: own,
+    lastDeliveredAt: own.attemptedAt,
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+    ...over,
+  });
+}
+
+test("(own-stale a) own=no_declaration（窓外）＋買い直し shadow match → conform・根拠は買い直し", () => {
+  const { d, facts, out } = ownStaleBase();
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+  assert.ok(d.reason_codes.includes("l2_conform"));
+  assert.equal(out.l2FromSibling, true);
+  assert.equal(out.l2SourceDelivery?.endpointId, REGULAR_EP);
+  assert.equal(facts.l2.observed_at, toIsoUtc(hoursAgo(2)));
+});
+
+test("(own-stale b) 門の前の時刻 → not_checked のまま", () => {
+  const { d, facts } = ownStaleBase({ exampleQuerySiblingL2Enabled: false });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+  assert.ok(d.reason_codes.includes("l2_not_checked"));
+});
+
+test("(own-stale c) 買い直し catalogSibling mismatch → own のまま not_checked", () => {
+  const own = ownNoDeclaration(OWN_OUTSIDE_H);
+  const { d, facts } = decideInput([repurchaseShadowMatch(2, { catalogStatus: "mismatch" })], {
+    lastDeliveryOutsideWindow: own,
+    lastDeliveredAt: own.attemptedAt,
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+  assert.notEqual(d.recommendation, "BLOCK");
+});
+
+test("(own-stale d) 影の declarationHash が今の目録と違う → own のまま", () => {
+  const own = ownNoDeclaration(OWN_OUTSIDE_H);
+  const { d, facts } = decideInput([repurchaseShadowMatch(2, { catHash: "0".repeat(64) })], {
+    lastDeliveryOutsideWindow: own,
+    lastDeliveredAt: own.attemptedAt,
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(own-stale e) 買い直しの payTo／network が掲載と違う → own のまま", () => {
+  const own = ownNoDeclaration(OWN_OUTSIDE_H);
+  const badNet = decideInput([repurchaseShadowMatch(2, { network: "eip155:1" })], {
+    lastDeliveryOutsideWindow: own,
+    lastDeliveredAt: own.attemptedAt,
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(badNet.facts.l2.status, "not_checked");
+  const badPay = decideInput([repurchaseShadowMatch(2, { payTo: "0xdef" })], {
+    lastDeliveryOutsideWindow: own,
+    lastDeliveredAt: own.attemptedAt,
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(badPay.facts.l2.status, "not_checked");
+});
+
+test("(own-stale f) own mismatch ＋新しい買い直し match → BLOCK のまま", () => {
+  const own = l2Row(4, "mismatch");
+  const sib = repurchaseShadowMatch(2);
+  const { d, facts } = decideInput([own, sib], {
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(facts.l2.status, "mismatch");
+  assert.equal(d.recommendation, "BLOCK");
+});
+
+test("(own-stale g) own の方が買い直しより新しい → own のまま", () => {
+  const own = ownNoDeclaration(3);
+  const sib = repurchaseShadowMatch(10);
+  const { d, facts } = decideInput([own, sib], {
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(own-stale h) own=match → 今までどおり", () => {
+  const own = l2Row(3, "match");
+  const sib = repurchaseShadowMatch(2);
+  const { d, facts, out } = decideInput([own, sib], {
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+  assert.notEqual(out.l2FromSibling, true);
+});
+
+test("(own-stale i) 最新の買い直しが不合格なら古い合格は見ない", () => {
+  const own = ownNoDeclaration(OWN_OUTSIDE_H);
+  const bad = repurchaseShadowMatch(2, { catHash: "0".repeat(64) });
+  const good = repurchaseShadowMatch(20);
+  const { d, facts } = decideInput([bad, good], {
+    lastDeliveryOutsideWindow: own,
+    lastDeliveredAt: own.attemptedAt,
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+});

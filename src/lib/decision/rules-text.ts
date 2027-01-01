@@ -96,6 +96,10 @@ export const L2_CATALOG_SIBLING_SHADOW_RULE_TEXT =
 export const L2_EXAMPLE_QUERY_SIBLING_RULE_TEXT =
   `Since rules ${L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.version}, a delivered purchase made with the listing's own declared example query also counts for the content check when its body has every output key the listing requires. `;
 
+/** 2027-01-02.1 で足す 1 文（買い直し兄弟）。発効より前の版の文には入れない。 */
+export const L2_OWN_UNCHECKED_SIBLING_RULE_TEXT =
+  `Since rules ${L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.version}, when this listing's own latest readable delivery was not checked against the current catalog declaration, a newer readable sibling purchase in the window whose stored comparison found every required output key of the current declaration can replace it for L2 and names that purchase in the evidence. `;
+
 /** 2026-12-24.2 で足す 1 文。発効より前の版の文には入れない。 */
 export const L0_SIBLING_PROBE_RULE_TEXT =
   `Since rules ${L0_SIBLING_PROBE_RULES_ROW.version}, when this listing has no L0 probe of its own and vet402 bought from this listing and it delivered in the last 30 days, the decision reads the L0 probes on the sibling listing whose latest probe is newest among siblings with the same resource_key, pay_to, network and HTTP method (GET when the listing declares none). A listing that vet402 paid with an example query of its own is left out of this L0 reading. Any verdict on that sibling, including fail or unverified, is this listing's L0, and a changed payTo in those probes counts for this listing too. When this listing has even one L0 probe, its own probes decide L0 as before. `;
@@ -140,6 +144,7 @@ function rulesCoreText(rulesVersion: string): string {
   (ruleRowIn(rulesVersion, L2_SIBLING_DELIVERY_RULES_ROW) ? L2_SIBLING_DELIVERY_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L2_CATALOG_SIBLING_SHADOW_RULES_ROW) ? L2_CATALOG_SIBLING_SHADOW_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L2_EXAMPLE_QUERY_SIBLING_RULES_ROW) ? L2_EXAMPLE_QUERY_SIBLING_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, L2_EXAMPLE_QUERY_SIBLING_RULES_ROW) ? L2_OWN_UNCHECKED_SIBLING_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L0_SIBLING_PROBE_RULES_ROW) ? L0_SIBLING_PROBE_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L2_BINARY_DECLARATION_RULES_ROW) ? L2_BINARY_DECLARATION_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, CROSS_NETWORK_PURCHASE_RULES_ROW) ? CROSS_NETWORK_PURCHASE_RULE_TEXT : "") +

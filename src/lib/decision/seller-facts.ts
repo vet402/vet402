@@ -86,6 +86,7 @@ import type { L1Timeline } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 import { pickL0Probes, siblingL0EndpointMatchSql, type L0SiblingProbeMaterial } from "./l0-sibling";
 import { LISTED_PAYTO_RULES_ROW, l2CatalogSiblingShadowAt, l2ExampleQuerySiblingL2At } from "./rules-version";
+import { readSharedListingPayee, type SharedListingPayeeRead } from "./shared-listing-payee";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
 export { pickL0Probes, L0_SIBLING_READING_NOTE } from "./l0-sibling";
 
@@ -512,7 +513,7 @@ function findStaleMismatchL2Override(
     const t = epoch(p.attemptedAt);
     return (
       Number.isFinite(t) &&
-      t > t0 &&
+      t >= t0 - 1 &&
       l2ReadableSigned(p) &&
       (isOwnListingPurchase(p) || isSiblingL2FallbackCandidate(p))
     );
@@ -525,6 +526,44 @@ function findStaleMismatchL2Override(
     Boolean(input.listingNetwork) &&
     p.network === input.listingNetwork;
   return latest.every(usable) ? latest[0]! : null;
+}
+
+/**
+ * 自身の最新 L2 読みが match でも mismatch でもないとき、own より新しい兄弟 1 件だけを見る（2027-01-02.1 の門）。
+ * 使えるのは影が今の目録宣言と完全に match（shadowMatch === true）のときだけ。
+ */
+function findNewerShadowSiblingForUncheckedOwn(
+  input: Pick<
+    SellerFactsInput,
+    | "purchases"
+    | "declaredSchema"
+    | "catalogSiblingShadowEnabled"
+    | "exampleQuerySiblingL2Enabled"
+    | "listingNetwork"
+    | "listingPayTo"
+  >,
+  own: PurchaseInput,
+): PurchaseInput | null {
+  const t0 = epoch(own.attemptedAt);
+  if (!Number.isFinite(t0)) return null;
+  const enabled = input.exampleQuerySiblingL2Enabled === true;
+  const currentHash = catalogDeclarationHash(input.declaredSchema);
+  const newer = input.purchases
+    .filter((p) => {
+      const t = epoch(p.attemptedAt);
+      return p.siblingListing === true && l2ReadableSigned(p) && Number.isFinite(t) && t > t0;
+    })
+    .sort((a, b) => epoch(b.attemptedAt) - epoch(a.attemptedAt));
+  const sibling = newer[0];
+  if (!sibling) return null;
+  if (!examplePaidThisListing(sibling, input.listingNetwork, input.listingPayTo)) return null;
+  const shadowMatch = shadowMatchForPurchase(sibling, input);
+  if (sibling.exampleQuerySibling === true) {
+    if (!enabled) return null;
+    if (exampleQueryL2Use(sibling, shadowMatch, currentHash) !== "use") return null;
+    return sibling;
+  }
+  return shadowMatch === true ? sibling : null;
 }
 
 /**
@@ -547,7 +586,15 @@ export function pickL2Delivery(
   >,
   own: PurchaseInput | null,
 ): L2DeliveryPick | null {
-  if (own) return { delivery: own, fromSibling: false };
+  if (own) {
+    const reading = l2ReadingForPurchase(own, input.declaredSchema);
+    if (reading === "match" || reading === "mismatch") return { delivery: own, fromSibling: false };
+    if (input.exampleQuerySiblingL2Enabled === true) {
+      const shadowSibling = findNewerShadowSiblingForUncheckedOwn(input, own);
+      if (shadowSibling) return { delivery: shadowSibling, fromSibling: true };
+    }
+    return { delivery: own, fromSibling: false };
+  }
   if (ownHasAnyDelivered(input.purchases, input.lastDeliveryOutsideWindow)) return null;
 
   const enabled = input.exampleQuerySiblingL2Enabled === true;
@@ -1124,6 +1171,8 @@ export type SellerFactsLoaded = {
   /** 2026-12-24.2: L0 を兄弟のプローブから読んだ（判定の includeSiblingPurchases のときだけ）。 */
   l0FromSibling?: boolean;
   l0SiblingEndpointId?: string | null;
+  /** 同じ payTo・価格の別 URL 掲載があるか。null は分からない。公開の件数欄の可否にだけ使う。 */
+  sharedListingPayee?: SharedListingPayeeRead;
   endpoint: {
     id: string;
     resourceId: string | null;
@@ -1256,7 +1305,10 @@ function siblingEvidenceEndpointIdsOf(
   const tx = lastPurchaseId ? lastPurchaseId.slice(lastPurchaseId.lastIndexOf(":") + 1) : null;
   const last = tx ? purchases.find((p) => p.siblingListing === true && p.txHash?.toLowerCase() === tx.toLowerCase()) : undefined;
   const l2Ep =
-    l2SourceDelivery && isSiblingL2FallbackCandidate(l2SourceDelivery) && l2SourceDelivery.endpointId && l2SourceDelivery.endpointId !== ownId
+    l2SourceDelivery &&
+    l2SourceDelivery.siblingListing === true &&
+    l2SourceDelivery.endpointId &&
+    l2SourceDelivery.endpointId !== ownId
       ? l2SourceDelivery.endpointId
       : null;
   return {
@@ -1598,6 +1650,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
              attempted_ts DESC, id DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
   `);
   const settlements30dP = getSettlementWindowData({ endpointId: endpointUuid });
+  const sharedListingPayeeP = readSharedListingPayee(db, endpointUuid);
 
   const [
     probeRowsRaw,
@@ -1607,6 +1660,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     verifiedTermsRows,
     verifiedPayToRows,
     settlementWindow,
+    sharedListingPayee,
   ] = await Promise.all([
     probeRowsP,
     purchaseRowsP,
@@ -1615,6 +1669,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     verifiedTermsP,
     verifiedPayToP,
     settlements30dP,
+    sharedListingPayeeP,
   ]);
   // 2026-12-16: 分類（sides）を読めなかったとき、兄弟行の購入をこの出品の宣言で分類しない。兄弟を合わせずに読み直す
   // （この出品だけで読むのと同じ結果。sides が読めないのは稀で、読み直しはそのときだけ）。
@@ -1871,6 +1926,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     ),
     paytoChange,
     inputShapeHash: inputShapeHash(declaredSchema, ep.raw_method),
+    sharedListingPayee,
     endpoint: {
       id: ep.id,
       resourceId: ep.resource_id,

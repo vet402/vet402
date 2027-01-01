@@ -2088,8 +2088,12 @@ paths:
       tags: [Observatory]
       summary: "Delivery feed: one row per URL, method and chain vet402 paid on (JSON)"
       description: |
-        Key-less JSON feed of active listings with at least one signed purchase attempt in
-        the last 30 days. One row per URL, method and chain vet402 paid on in the window.
+        Key-less JSON feed of listings vet402 purchased from. By default (`window_days` omitted
+        or 30) only active listings with at least one signed purchase attempt in the last 30 days.
+        With `window_days=90`, each row is the latest delivered purchase in the last 90 days per URL,
+        method and paid chain (`listed` says whether the listing is still active). Older purchases
+        say less about the present. `GET /api/v1/check` returns the current record for one URL.
+        Default window: one row per URL, method and chain vet402 paid on in the window.
         Rows sort by url, method and network ascending. Up to 2,000 rows per page; use
         next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license
         and rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose
@@ -2124,6 +2128,10 @@ paths:
           name: cursor
           schema: { type: string }
           description: Continuation token from next_cursor on the previous page.
+        - in: query
+          name: window_days
+          schema: { type: integer, enum: [30, 90] }
+          description: Rolling window in UTC days. 30 or omitted is the delivery-rate feed. 90 returns only last-delivered fields and omits rate counts. min_delivered is rejected on that window.
       responses:
         "200":
           description: Delivery feed envelope with `rows`
@@ -6273,6 +6281,87 @@ paths:
           description: Rate limited
         "503":
           description: The chain could not be read right now (`chain_unreadable`); retry after the Retry-After seconds.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/v1/decision-log/payment:
+    post:
+      operationId: recordDecisionLogPayment
+      tags: [Observatory]
+      summary: Report the Celo transaction hash for a consented decision log entry
+      description: |
+        Keyed. Requires a Celo decision log agreement on the API key. The body
+        is network (eip155:42220), transaction (0x plus 64 hex), url (the http
+        or https URL used for the decision) and optional method. vet402 stores only the
+        lowercase transaction hash on the matching decision log row when the on
+        chain payment matches an active catalog accept for that url and the
+        block time falls within 24 hours after the decision. 60 requests per
+        minute per key. The response leaves out keys, query strings, payer
+        addresses and amounts.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [network, transaction, url]
+              properties:
+                network: { type: string, description: Must be eip155:42220. }
+                transaction: { type: string, description: Celo transaction hash. }
+                url: { type: string, description: Absolute http or https URL from the decision. }
+                method: { type: string, description: HTTP method when the catalog lists more than one. }
+      responses:
+        "200":
+          description: Transaction hash recorded or already stored for this url.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recorded: { type: boolean }
+                  decided_at: { type: string, format: date-time }
+                  transaction: { type: string }
+        "400":
+          description: Invalid body, network, transaction, url or method.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or invalid API key.
+        "403":
+          description: No Celo decision log agreement on this key (`no_agreement`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: No matching decision row in the time window (`no_decision`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: This transaction is already stored on a different row (`transaction_already_used`), or every matching decision row in the window already has a different transaction (`decision_already_recorded`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: On chain payment did not match catalog accepts (`payment_not_matched` with field).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - type: object
+                    properties:
+                      field:
+                        type: string
+                        enum: [status, ambiguous, pay_to, asset, amount, listing]
+        "429":
+          description: Rate limited per key (`rate_limited`).
+        "503":
+          description: Chain or database temporarily unavailable.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
@@ -14412,7 +14501,7 @@ components:
       description: >-
         Seller facts for a Resource / Endpoint / Payee. Measurement
         records only — no trustScore, no recommendation.
-      required: [l0, l1, l2, availability_7d, availability_30d, offer_stability, payees, settlement_30d_real, settlement_30d_raw, settlement_30d_test, settlement_30d_measurement, unique_payers_30d_real, wash_dominated]
+      required: [l0, l1, l2, availability_7d, availability_30d, offer_stability, payees, wash_dominated]
       properties:
         l0:
           type: object
@@ -14495,15 +14584,30 @@ components:
           type: array
           items: { type: string }
           description: payee_id values (chain:address) declared by resources under this endpoint.
-        settlement_30d_real: { type: integer, description: "30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out." }
-        settlement_30d_raw: { type: integer, description: "Indexed 30-day settlements, including wash, test, and measurement." }
+        settlement_30d_real:
+          type: integer
+          description: >-
+            30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out.
+            Omitted when the seller lists more than one URL with the same payTo and price, because a transfer does not name the URL.
+        settlement_30d_raw:
+          type: integer
+          description: >-
+            Indexed 30-day settlements, including wash, test, and measurement.
+            Omitted when the seller lists more than one URL with the same payTo and price.
         settlement_30d_test:
           type: integer
-          description: Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement.
+          description: >-
+            Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement.
+            Omitted when the seller lists more than one URL with the same payTo and price.
         settlement_30d_measurement:
           type: integer
-          description: Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator.
-        unique_payers_30d_real: { type: integer }
+          description: >-
+            Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator.
+            Omitted when the seller lists more than one URL with the same payTo and price.
+        unique_payers_30d_real:
+          type: integer
+          description: >-
+            Distinct payers in settlement_30d_real. Omitted when the seller lists more than one URL with the same payTo and price.
         wash_dominated:
           type: boolean
           description: >-
@@ -14514,7 +14618,7 @@ components:
           allOf: [{ $ref: "#/components/schemas/DemandShape" }]
           description: >-
             Shape of real demand in the last 30 UTC days. The shape of demand, not a finding of fraud.
-            It does not change the recommendation.
+            It does not change the recommendation. Omitted when the seller lists more than one URL with the same payTo and price.
     BuyerFacts:
       type: object
       description: Buyer facts for a Payer / Agent (role=payee decisions).
@@ -15386,6 +15490,12 @@ components:
             - invalid_caller_dialect
             - payer_required
             - decision_unavailable
+            - decision_already_recorded
+            - invalid_transaction
+            - no_agreement
+            - no_decision
+            - payment_not_matched
+            - transaction_already_used
             # caller policy queries (2026-09-07): the SDK's own caller-error words
             - invalid_amount_usd
             - invalid_policy
@@ -15498,6 +15608,8 @@ components:
             - signature_unavailable
             - not_available
             - not_implemented
+            - min_delivered_unsupported
+            - cursor_window_mismatch
         details:
           type: object
           description: Present for `invalid_request` — Zod validation error detail (flattened).
