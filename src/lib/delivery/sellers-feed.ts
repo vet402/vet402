@@ -294,7 +294,7 @@ export function deliveryFeedRowPriceUsd(
     : null;
 }
 
-export function purchaseRowsForFeedChain(pRows: readonly Record<string, unknown>[], chain: string | null): Record<string, unknown>[] {
+function purchaseRowsForFeedChain(pRows: readonly Record<string, unknown>[], chain: string | null): Record<string, unknown>[] {
   return pRows.filter((r) => {
     const c = purchaseChainFromRow(r);
     if (chain === null) return c === null;

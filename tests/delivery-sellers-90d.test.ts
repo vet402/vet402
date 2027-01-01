@@ -154,9 +154,11 @@ test("HEAD on window_days=90 succeeds", async () => {
 });
 test("90 日の絞り込みは、届いた購入と公開してよい購入だけを見る", () => {
   const src = readFileSync(new URL("../src/lib/delivery/sellers-feed-90d.ts", import.meta.url), "utf8");
-  const start = src.indexOf("AND EXISTS (");
+  const start = src.indexOf("SELECT DISTINCT ON (");
   assert.ok(start > 0);
-  const exists = src.slice(start, start + 700);
-  assert.match(exists, /deliveredPredicate\("pu"\)/);
-  assert.match(exists, /publicPurchaseVisible\("pu"\)/);
+  const picked = src.slice(start, src.indexOf("ORDER BY", start));
+  assert.match(picked, /AND \$\{sql\.raw\(deliveredPredicate\("pu"\)\)\}/);
+  assert.match(picked, /AND \$\{sql\.raw\(publicPurchaseVisible\("pu"\)\)\}/);
+  // 購入の表を読むのは、この選び方の 1 か所だけ（条件の無い読み方が増えていない）。
+  assert.equal(src.split("FROM x402_l1_purchases").length - 1, 1);
 });

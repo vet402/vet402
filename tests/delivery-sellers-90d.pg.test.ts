@@ -181,6 +181,12 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", { ski
   const delisted = body90.rows.find((r) => r.url === delistedUrl);
   assert.ok(delisted, "delisted with delivery");
   assert.equal(delisted!.listed, false);
+  // 掲載の状態と購入の状態は同じ列名 status。取り違えると、掲載中の URL まで false になる。
+  assert.deepEqual(
+    body90.rows.filter((r) => !r.listed).map((r) => r.url),
+    [delistedUrl],
+    "only the delisted listing says listed: false",
+  );
 
   assert.ok(!body90.rows.some((r) => r.url === blindUrl), "blind purchase hidden");
 
@@ -261,10 +267,10 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", { ski
   await db.execute(sql`VACUUM ANALYZE x402_endpoints`);
   await db.execute(sql`VACUUM ANALYZE x402_l1_purchases`);
 
-  const { l1WindowPurchasesFeed90DistinctSql } = await import("@/lib/delivery/sellers-feed-90d");
+  const { latestDelivered90Sql } = await import("@/lib/delivery/sellers-feed-90d");
   const explain = await db.execute(sql`
     EXPLAIN (FORMAT TEXT)
-    SELECT 1 FROM (${l1WindowPurchasesFeed90DistinctSql(sql`SELECT id FROM x402_endpoints`)}) AS feed90 LIMIT 1`);
+    SELECT 1 FROM (${latestDelivered90Sql()}) AS feed90 LIMIT 1`);
   const explainText = JSON.stringify(explain);
   console.log("scale90_explain_snip", explainText.slice(0, 400));
   assert.ok(/Unique|Distinct/i.test(explainText), "EXPLAIN should show DISTINCT ON plan");
