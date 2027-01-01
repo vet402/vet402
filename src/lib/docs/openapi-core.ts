@@ -127,7 +127,7 @@ function answerSchema(spec: Json, node: unknown, depth: number): Json {
 }
 
 /** 欄の名前の言い直しか、いつからあるかだけの説明。短い版では何も伝えない。 */
-const SAYS_NOTHING = /^(?:Since (?:rules )?\d{4}-|CAIP-2, e\.g\.$|How to read this field\.$|Echoed |Seller host\.$|The latest of them\.$|The limit applied\.$|SDN name of that entry\.$|Content type of body\.$|Plain-language next step\.$|The next step\.$|The page with the full rule\.$|Decision rules version|One English sentence for|The recipient paid\.$|One reason code with its sentence, |Link to a purchase row, |Says that a seller below may not|Age of the last delivery from paid tests, |Present only when query\.kind is tx|Present when a url, domain, |Past purchases vet402 made of this listing |The entries of declared_pay_tos |Payments with no earlier payment |The https URL you called\.$)/;
+const SAYS_NOTHING = /^(?:Since (?:rules )?\d{4}-|CAIP-2, e\.g\.$|How to read this field\.$|Echoed |Seller host\.$|The latest of them\.$|The limit applied\.$|SDN name of that entry\.$|Content type of body\.$|Plain-language next step\.$|The next step\.$|The page with the full rule\.$|Decision rules version|One English sentence for|The recipient paid\.$|One reason code with its sentence, |Link to a purchase row, |Says that a seller below may not|Age of the last delivery from paid tests, |Present only when query\.kind is tx|Present when a url, domain, |Past purchases vet402 made of this listing |The entries of declared_pay_tos |Payments with no earlier payment |Payments whose previous payment |Pairs of judged purchases |The https URL you called\.$)/;
 
 /** 答えの欄の required・長さ・綴りの型は、送る側の役に立たないので短い版に載せない。130 字を超える説明も、金額の単位の文のほかは全体の版に任せる（送る本文の物は残す）。 */
 function withoutRequired(schema: Json): Json {

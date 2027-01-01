@@ -266,7 +266,7 @@ export const TOOL_TEXT = {
   check_concordium_agent: {
     title: "Concordium agent badge and vet402 verdict",
     description:
-      "Required: agent (a CIS-8004 token id such as 1350, or the account that owns it). For one agent on Concordium testnet: badge_status from the agent registry, and verdict go, no or unproven from the payments vet402 made to it. The two can differ. verdict_reason says why.",
+      "Required: agent. For one agent on Concordium testnet: badge_status from the agent registry, and verdict go, no or unproven from the payments vet402 made to it. The two can differ. verdict_reason says why.",
     detail:
       "Required: agent (Concordium CIS-8004 token id, for example 1350, or the Concordium account that owns it). " +
       "Look up one Concordium CIS-8004 agent on Concordium testnet. Read-only. It does not pay and signs nothing. " +
