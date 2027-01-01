@@ -16,6 +16,7 @@ import { scopeOnDeclared, scopeToNetwork } from "@/lib/decision/network-terms";
 import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
 import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { applyPayToSanctionsToSellerAnswer } from "@/lib/decision/payto-sanctions-enforce";
+import { SDN_SNAPSHOT } from "@/lib/payto-flags/ofac-sdn";
 
 const CELO = "eip155:42220";
 const BASE = "eip155:8453";
@@ -63,16 +64,12 @@ test("cond 2: scopeOnDeclared + withNetworkCap drops ALLOW when Celo undelivered
       CELO,
     ),
     [PAY_A],
-    CELO,
   );
-  const capped = withNetworkCap(
-    { recommendation: "ALLOW", reason_codes: [], reasons: [] },
-    scope,
-    CELO,
-    "2027-01-06T00:00:00.000Z",
-  );
-  assert.notEqual(capped.recommendation, "ALLOW");
-  assert.ok((capped.reason_codes as string[]).includes(NETWORK_NOT_DELIVERED));
+  const scoredAt = new Date(Math.max(Date.now(), Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc)) + 86_400_000).toISOString();
+  const capped = withNetworkCap({ recommendation: "ALLOW", reason_codes: [], reasons: [] }, scope, CELO, scoredAt);
+  assert.deepEqual(capped.recommendation, "WARN");
+  assert.deepEqual(capped.listing_recommendation, "ALLOW");
+  assert.deepEqual(capped.reason_codes, [NETWORK_NOT_DELIVERED]);
   const next = checkSellerNextFields({
     recommendation: capped.recommendation,
     notInCatalog: false,
@@ -80,8 +77,7 @@ test("cond 2: scopeOnDeclared + withNetworkCap drops ALLOW when Celo undelivered
     protectSupported: false,
     legacyNext: "Pay on this network.",
   });
-  assert.notEqual(capped.recommendation, "ALLOW");
-  assert.ok(next.next_action != null);
+  assert.equal(next.next_action, "Pay on this network.");
 });
 
 test("cond 4: declared pay_tos use the same payToFlagsOf lookup as listed terms", () => {
@@ -94,16 +90,16 @@ test("cond 4: declared pay_tos use the same payToFlagsOf lookup as listed terms"
 });
 
 test("cond 4b: sanctions on second declared pay_to blocks before withNetworkCap", () => {
-  const flags = payToFlagsOf([PAY_A, PAY_B]);
+  const listed = SDN_SNAPSHOT.addresses.find((a) => /^0x/.test(a.address))!.address;
+  const flags = payToFlagsOf([PAY_A, listed]);
   const blocked = applyPayToSanctionsToSellerAnswer({
     recommendation: "ALLOW",
     reason_codes: [],
     reasons: [],
     pay_to_flags: flags.filter((f) => f.list != null),
   });
-  if (blocked.pay_to_flags.some((f) => f.list != null)) {
-    assert.equal(blocked.recommendation, "BLOCK");
-  }
+  assert.equal(blocked.recommendation, "BLOCK");
+  assert.ok((blocked.reason_codes as string[]).includes("pay_to_on_public_sanctions_list"));
 });
 
 test("cond 7/11: resource with Celo column row is detected", () => {
@@ -123,7 +119,6 @@ test("scopeOnDeclared clears unread deliveredHere for cap", () => {
   const scope = scopeOnDeclared(
     { terms: null, other: { network: CELO, network_name: "Celo", delivered_at: "2027-01-01", record_url: null, note: "vet402 could not read its purchases on Celo for this answer." }, deliveredHere: null },
     [PAY_A],
-    CELO,
   );
   assert.equal(scope.deliveredHere, false);
   assert.ok(scope.other);
