@@ -100,7 +100,7 @@ test("T4b: a sign, point or digit glued to a quote is a different number", () =>
 });
 
 test("T5: JSON Pointer follows RFC 6901", () => {
-  const bodies = { s: '{"a/b":"slash","~x":"tilde","~1":"both","":"empty","o":{"":"inner"},"items":["p","q"],"__proto__":"own"}' };
+  const bodies = { s: '{"a/b":"slash","~x":"tilde","~1":"both","":"empty","o":{"":"inner"},"items":["p","q"],"__proto__":"own","~2":"bad","~":"bad"}' };
   for (const [p, v] of [
     ["/a~1b", "slash"], ["/~0x", "tilde"], ["/~01", "both"], ["/", "empty"], ["/o/", "inner"], ["/items/1", "q"], ["/__proto__", "own"],
   ]) {
