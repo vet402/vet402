@@ -9,6 +9,7 @@ import type { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate, settledResultUnseenPredicate } from "@/lib/observatory/delivery";
 import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
+import { withFilledDescriptions } from "@/lib/discovery-api/description-fill";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -247,12 +248,12 @@ export async function readFindAlternatives(
     protectRankingBlendEnabled();
   try {
     const raw = await db.execute(findAlternativesSql(like, opts, includeCapabilityTags));
-    return { fetchedAt, listings: rowsOf(raw).map(findListingFromRow) };
+    return { fetchedAt, listings: await withFilledDescriptions(db, rowsOf(raw).map(findListingFromRow)) };
   } catch (error) {
     if (!isMissingCapabilityTagsTable(error)) throw error;
     if (opts.requireCapabilityTagsTable) throw new CapabilityTagsTableMissingError();
     if (!includeCapabilityTags) throw error;
     const raw = await db.execute(findAlternativesSql(like, opts, false));
-    return { fetchedAt, listings: rowsOf(raw).map(findListingFromRow) };
+    return { fetchedAt, listings: await withFilledDescriptions(db, rowsOf(raw).map(findListingFromRow)) };
   }
 }

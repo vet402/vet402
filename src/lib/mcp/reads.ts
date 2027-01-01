@@ -22,6 +22,7 @@ import {
   type FindAlternativesReadContext,
 } from "@/lib/find/reads";
 import { PAY_WITH_POOL_SIZE } from "@/lib/find/pool";
+import { withFilledDescriptions } from "@/lib/discovery-api/description-fill";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -196,12 +197,12 @@ export async function readFindUntested(
   const includeCapabilityTags = protectRankingBlendEnabled();
   try {
     const untestedRaw = await db.execute(includeCapabilityTags ? findUntestedSql(like, ctx?.pathRegex) : findUntestedSqlWithoutTags(like, ctx?.pathRegex));
-    return rowsOf(untestedRaw).map(foundListingFromRow);
+    return await withFilledDescriptions(db, rowsOf(untestedRaw).map(foundListingFromRow));
   } catch (error) {
     if (!isMissingCapabilityTagsTable(error)) throw error;
     if (ctx?.requireCapabilityTagsTable) throw new CapabilityTagsTableMissingError();
     if (!includeCapabilityTags) throw error;
     const untestedRaw = await db.execute(findUntestedSqlWithoutTags(like, ctx?.pathRegex));
-    return rowsOf(untestedRaw).map(foundListingFromRow);
+    return await withFilledDescriptions(db, rowsOf(untestedRaw).map(foundListingFromRow));
   }
 }
