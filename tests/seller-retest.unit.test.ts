@@ -793,7 +793,9 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("variant-tally-") ||
       r.id.startsWith("packlens-") ||
       r.id.startsWith("rowlens-") ||
-      r.id.startsWith("lordevo-"),
+      r.id.startsWith("lordevo-") ||
+      r.id.startsWith("boternity-") ||
+      r.id.startsWith("clawfetch-2027-01-01-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1180,6 +1182,16 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "lordevo-2026-12-31-dns-lookup",
       "lordevo-2026-12-31-email-auth",
       "lordevo-2026-12-31-page-markdown",
+      "boternity-2027-01-01-x402-ping",
+      "clawfetch-2027-01-01-fetch",
+      "clawfetch-2027-01-01-company",
+      "clawfetch-2027-01-01-extract",
+      "clawfetch-2027-01-01-render",
+      "clawfetch-2027-01-01-parse",
+      "clawfetch-2027-01-01-research",
+      "clawfetch-2027-01-01-domains-check",
+      "clawfetch-2027-01-01-domains-suggest",
+      "clawfetch-2027-01-01-extractors",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -2022,5 +2034,74 @@ test("seller requests lordevo 2026-12-31: three Base rows, 0.0061 USDC total, on
     assert.equal(gate.expectedPayTo, payTo);
     assert.equal(gate.maxAmountUnits, BigInt(r.amountUnits!));
     assert.equal(r.sendDeclaredQuery, undefined);
+  }
+});
+
+test("x402-ping 2027-01-01: one Base row to the seller's new payTo, 0.002 USDC, decided by vet402", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
+  const { publicRetestRequestsForHost } = await import("@/lib/observatory/seller-retest-public");
+  const { getAddress } = await import("viem");
+  const payTo = "0xC38df5C342281de85120d97df5eB1FD6F0233B9a";
+  assert.equal(getAddress(payTo), payTo);
+  const expected: SellerRetestRequest = {
+    id: "boternity-2027-01-01-x402-ping",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-01",
+    sellerDomain: "boternity.com",
+    url: "https://boternity.com/agent-services/x402-ping",
+    method: "POST",
+    body: '{"echo":"integration test 42"}',
+    network: "eip155:8453",
+    payTo,
+    expiresOn: "2027-02-01",
+    amountUnits: "2000",
+  };
+  assert.deepEqual(SELLER_RETEST_REQUESTS.filter((r) => r.sellerDomain === "boternity.com"), [expected]);
+  assertRetestNext(SELLER_RETEST_REQUESTS, "boternity-2027-01-01-x402-ping", "clawfetch-2027-01-01-fetch");
+  const gate = sellerRequestGateOf(expected);
+  assert.equal(gate.requestedBy, "vet402");
+  assert.equal(gate.expectedPayTo, payTo);
+  assert.equal(gate.maxAmountUnits, 2_000n);
+  assert.deepEqual(publicRetestRequestsForHost("boternity.com"), []);
+});
+
+test("2027-01-01: ClawFetch の 9 本は売り手のメールの順・本文・値段のままで、合計 0.066 USDC", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
+  const want = [
+    ["fetch", "POST", "/fetch", '{"url":"https://example.com"}', "1000"],
+    ["company", "POST", "/company", '{"domain":"vercel.com"}', "20000"],
+    ["extract", "POST", "/extract", '{"url":"https://github.com/coinbase/x402","type":"github"}', "8000"],
+    ["render", "POST", "/render", '{"url":"https://example.com"}', "5000"],
+    ["parse", "POST", "/parse", '{"url":"https://api.clawfetch.ai/samples/clawfetch-sample.docx"}', "5000"],
+    ["research", "POST", "/research", '{"query":"latest AI developments","maxResults":5}', "20000"],
+    ["domains-check", "POST", "/domains/check", '{"domains":["example.com","test.ai"]}', "3000"],
+    ["domains-suggest", "POST", "/domains/suggest", '{"keywords":["agent","grid"],"tlds":["com","ai"],"maxCheck":20}', "3000"],
+    ["extractors", "GET", "/extractors?domain=github.com", null, "1000"],
+  ] as const;
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.sellerDomain === "api.clawfetch.ai" && r.requestedOn === "2027-01-01");
+  assert.deepEqual(
+    rows,
+    want.map(([id, method, path, body, amountUnits]) => ({
+      id: `clawfetch-2027-01-01-${id}`,
+      requestedOn: "2027-01-01",
+      sellerDomain: "api.clawfetch.ai",
+      url: `https://api.clawfetch.ai${path}`,
+      method,
+      ...(body === null ? {} : { body }),
+      network: "eip155:8453",
+      payTo: "0xc2afB91833f4dE19542A025872C6085cC29185eB",
+      expiresOn: "2027-02-01",
+      amountUnits,
+      ...(body === null ? { sendDeclaredQuery: false } : {}),
+    })),
+  );
+  assert.equal(rows.reduce((n, r) => n + Number(r.amountUnits), 0), 66_000);
+  for (const r of rows) {
+    const gate = sellerRequestGateOf(r);
+    assert.equal(gate.requestedBy, "seller");
+    assert.equal(gate.expectedPayTo, "0xc2afB91833f4dE19542A025872C6085cC29185eB");
+    assert.equal(gate.maxAmountUnits, BigInt(r.amountUnits!));
   }
 });
