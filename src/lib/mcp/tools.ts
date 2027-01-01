@@ -72,7 +72,8 @@ import {
   wilsonLower,
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
-import { othersOf } from "@/lib/answer-summary/others";
+import { othersForPublic, SHARED_LISTING_OTHERS_MESSAGE, SHARED_LISTING_OTHERS_NOTE } from "@/lib/decision/per-listing-settlement-public";
+import { sharedListingPayeeOf } from "@/lib/decision/shared-listing-payee";
 import { CHECK_CALL_WITH_NOTE, CHECK_CALL_WITH_NOTE_PAY, PAY_NEXT_ACTION, withLowerAmount } from "@/lib/api/check-answer-notes";
 import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText, namedUnmarked, type CallWith } from "@/lib/find/call-with";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
@@ -1161,7 +1162,13 @@ export async function checkSellerBundle(
       fetched_at: f.fetched_at,
     })),
     spending_halted: decision.spending_halted,
-    ...(othersOf(facts) ? { others_30d: othersOf(facts)! } : {}),
+    ...(() => {
+      const shared = sharedListingPayeeOf(decision);
+      const o = othersForPublic(facts, shared);
+      if (o) return { others_30d: o };
+      if (shared === true) return { [SHARED_LISTING_OTHERS_NOTE]: SHARED_LISTING_OTHERS_MESSAGE };
+      return {};
+    })(),
     refunds: decision.refunds
       ? {
           ...decision.refunds,

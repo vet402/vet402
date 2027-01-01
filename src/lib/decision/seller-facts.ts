@@ -80,6 +80,7 @@ import type { L1Timeline } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 import { pickL0Probes, siblingL0EndpointMatchSql, type L0SiblingProbeMaterial } from "./l0-sibling";
 import { LISTED_PAYTO_RULES_ROW, l2CatalogSiblingShadowAt } from "./rules-version";
+import { readSharedListingPayee, type SharedListingPayeeRead } from "./shared-listing-payee";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
 export { pickL0Probes, L0_SIBLING_READING_NOTE } from "./l0-sibling";
 
@@ -1064,6 +1065,8 @@ export type SellerFactsLoaded = {
   /** 2026-12-24.2: L0 を兄弟のプローブから読んだ（判定の includeSiblingPurchases のときだけ）。 */
   l0FromSibling?: boolean;
   l0SiblingEndpointId?: string | null;
+  /** 同じ payTo・価格の別 URL 掲載があるか。null は分からない。公開の件数欄の可否にだけ使う。 */
+  sharedListingPayee?: SharedListingPayeeRead;
   endpoint: {
     id: string;
     resourceId: string | null;
@@ -1550,6 +1553,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
              attempted_ts DESC, id DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
   `);
   const settlements30dP = getSettlementWindowData({ endpointId: endpointUuid });
+  const sharedListingPayeeP = readSharedListingPayee(db, endpointUuid);
 
   const [
     probeRowsRaw,
@@ -1559,6 +1563,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     verifiedTermsRows,
     verifiedPayToRows,
     settlementWindow,
+    sharedListingPayee,
   ] = await Promise.all([
     probeRowsP,
     purchaseRowsP,
@@ -1567,6 +1572,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     verifiedTermsP,
     verifiedPayToP,
     settlements30dP,
+    sharedListingPayeeP,
   ]);
   // 2026-12-16: 分類（sides）を読めなかったとき、兄弟行の購入をこの出品の宣言で分類しない。兄弟を合わせずに読み直す
   // （この出品だけで読むのと同じ結果。sides が読めないのは稀で、読み直しはそのときだけ）。
@@ -1792,6 +1798,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     ),
     paytoChange,
     inputShapeHash: inputShapeHash(declaredSchema, ep.raw_method),
+    sharedListingPayee,
     endpoint: {
       id: ep.id,
       resourceId: ep.resource_id,

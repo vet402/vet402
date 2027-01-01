@@ -14501,7 +14501,7 @@ components:
       description: >-
         Seller facts for a Resource / Endpoint / Payee. Measurement
         records only — no trustScore, no recommendation.
-      required: [l0, l1, l2, availability_7d, availability_30d, offer_stability, payees, settlement_30d_real, settlement_30d_raw, settlement_30d_test, settlement_30d_measurement, unique_payers_30d_real, wash_dominated]
+      required: [l0, l1, l2, availability_7d, availability_30d, offer_stability, payees, wash_dominated]
       properties:
         l0:
           type: object
@@ -14584,15 +14584,30 @@ components:
           type: array
           items: { type: string }
           description: payee_id values (chain:address) declared by resources under this endpoint.
-        settlement_30d_real: { type: integer, description: "30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out." }
-        settlement_30d_raw: { type: integer, description: "Indexed 30-day settlements, including wash, test, and measurement." }
+        settlement_30d_real:
+          type: integer
+          description: >-
+            30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out.
+            Omitted when the seller lists more than one URL with the same payTo and price, because a transfer does not name the URL.
+        settlement_30d_raw:
+          type: integer
+          description: >-
+            Indexed 30-day settlements, including wash, test, and measurement.
+            Omitted when the seller lists more than one URL with the same payTo and price.
         settlement_30d_test:
           type: integer
-          description: Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement.
+          description: >-
+            Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement.
+            Omitted when the seller lists more than one URL with the same payTo and price.
         settlement_30d_measurement:
           type: integer
-          description: Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator.
-        unique_payers_30d_real: { type: integer }
+          description: >-
+            Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator.
+            Omitted when the seller lists more than one URL with the same payTo and price.
+        unique_payers_30d_real:
+          type: integer
+          description: >-
+            Distinct payers in settlement_30d_real. Omitted when the seller lists more than one URL with the same payTo and price.
         wash_dominated:
           type: boolean
           description: >-
@@ -14603,7 +14618,7 @@ components:
           allOf: [{ $ref: "#/components/schemas/DemandShape" }]
           description: >-
             Shape of real demand in the last 30 UTC days. The shape of demand, not a finding of fraud.
-            It does not change the recommendation.
+            It does not change the recommendation. Omitted when the seller lists more than one URL with the same payTo and price.
     BuyerFacts:
       type: object
       description: Buyer facts for a Payer / Agent (role=payee decisions).
