@@ -7,7 +7,7 @@ import { scoreForecast } from "../../../packages/sdk/dist/scored-buyer/score.js"
 import type { AnswerResult, Forecast, PairedInput, ProofResult } from "../../../packages/sdk/dist/scored-buyer/types.js";
 import { materializePicks } from "./build-picks.js";
 import { dedupePurchaseRows } from "./dedupe-purchases.js";
-import { loadObservationAnswer } from "./observation-archive.js";
+import { loadObservationAnswer, type ReadText } from "./observation-archive.js";
 import { proofFromReceiptAnchors } from "./receipt-proof.js";
 import type { AnchorsMap, PurchaseRow, SkippedPurchase } from "./types.js";
 
@@ -32,6 +32,7 @@ function buildForecasts(input: {
   picks: ReturnType<typeof materializePicks>["picks"];
   anchors: AnchorsMap;
   dir: string;
+  readText: ReadText;
   now_ms: number;
   skipped: SkippedPurchase[];
 }): BuiltForecast[] {
@@ -81,6 +82,7 @@ function buildForecasts(input: {
     });
     const { answer, baseline } = loadObservationAnswer({
       dir: input.dir,
+      readText: input.readText,
       question,
       local_day,
       now_ms: input.now_ms,
@@ -140,14 +142,16 @@ export type ScoreReport = {
 };
 
 export function buildScoreReport(input: {
-  purchases: readonly PurchaseRow[];
+  purchases: readonly unknown[];
   anchors: AnchorsMap;
   dir: string;
+  readText: ReadText;
   now_ms: number;
 }): ScoreReport {
-  const { kept, dropped_duplicate_id } = dedupePurchaseRows(input.purchases);
+  const { kept, dropped_duplicate_id, skipped: unreadable } = dedupePurchaseRows(input.purchases);
   const { picks, skipped } = materializePicks(kept);
-  const built = buildForecasts({ picks, anchors: input.anchors, dir: input.dir, now_ms: input.now_ms, skipped });
+  skipped.push(...unreadable);
+  const built = buildForecasts({ picks, anchors: input.anchors, dir: input.dir, readText: input.readText, now_ms: input.now_ms, skipped });
 
   const shopStats = new Map<
     string,
@@ -277,7 +281,7 @@ export function buildScoreReport(input: {
     }
   }
 
-  skipped.sort((a, b) => compareText(a.seller_request_id, b.seller_request_id));
+  skipped.sort((a, b) => compareText(a.seller_request_id, b.seller_request_id) || compareText(a.reason, b.reason));
 
   return {
     v: 1,

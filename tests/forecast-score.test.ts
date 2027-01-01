@@ -12,6 +12,7 @@ import { readObservationArchiveFile } from "../src/lib/forecast/observation-arch
 import { materializePicks } from "../src/lib/forecast/build-picks.js";
 import {
   coverageComplete,
+  featureTimesMs,
   isAllowedNextUrl,
   observationsStartUrl,
   paginationNext,
@@ -25,6 +26,7 @@ import { main as archiveMain } from "../scripts/forecast/archive-observations.js
 import { main as scoreMain } from "../scripts/forecast/score.js";
 
 const H = 3_600_000;
+const readText = (path: string) => readFileSync(path, "utf8");
 const STATION = "KORD";
 const LOCAL_DAY = "2027-01-17";
 const PURCHASE_DAY = "2027-01-15";
@@ -56,7 +58,7 @@ function nwsPage(features: unknown[], next?: string) {
 
 function hourlyObsPage(start_ms: number, end_ms: number, valueC: number): string {
   const features = [];
-  for (let t = start_ms; t < end_ms; t += H) {
+  for (let t = end_ms - H; t >= start_ms; t -= H) {
     features.push(obsFeature(new Date(t).toISOString(), valueC));
   }
   features.push(obsFeature(new Date(start_ms - 2 * H).toISOString(), valueC));
@@ -146,11 +148,16 @@ test("score report deterministic bytes and counts unscored", () => {
     for (const row of trioPurchases()) {
       anchors[row.response_sha256!] = { anchored_at_ms: WIN.start_ms - 1, tx_hash: "0x1" };
     }
-    const a = stableJsonStringify(buildScoreReport({ purchases: trioPurchases(), anchors, dir, now_ms: NOW }));
-    const b = stableJsonStringify(buildScoreReport({ purchases: trioPurchases(), anchors, dir, now_ms: NOW }));
+    const a = stableJsonStringify(buildScoreReport({ readText, purchases: trioPurchases(), anchors, dir, now_ms: NOW }));
+    const b = stableJsonStringify(buildScoreReport({ readText, purchases: trioPurchases(), anchors, dir, now_ms: NOW }));
     assert.equal(a, b);
     const report = JSON.parse(a) as { shops: { scored_days: number; unscored_days: { total: number } }[] };
-    assert.ok(report.shops.every((s) => s.scored_days >= 1 || s.unscored_days.total >= 1));
+    const full = JSON.parse(a) as ReturnType<typeof buildScoreReport>;
+    assert.ok(report.shops.every((s) => s.scored_days === 1 && s.unscored_days.total === 0));
+    // 2.0 C observed, 1.0 C the day before: every error is the distance to 20 tenths, and the baseline error is 10.
+    assert.equal(full.station_days[0]!.observed_value_dc, 20);
+    for (const p of full.station_days[0]!.picks) assert.equal(p.error_dc, Math.abs(p.value_dc - 20));
+    for (const s of full.shops) assert.deepEqual([s.error_dc_count, s.baseline_error_dc_count, s.baseline_error_dc_sum], [1, 1, 10]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -169,7 +176,7 @@ test("missing anchor yields local_only in station_days", () => {
   try {
     writeObsArchive(dir, LOCAL_DAY, 2.0, NOW);
     writeObsArchive(dir, "2027-01-16", 1.0, NOW);
-    const report = buildScoreReport({ purchases: trioPurchases(), anchors: {}, dir, now_ms: NOW });
+    const report = buildScoreReport({ readText, purchases: trioPurchases(), anchors: {}, dir, now_ms: NOW });
     assert.ok(report.station_days.every((d) => d.proof === "local_only"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -291,7 +298,7 @@ test("readComplete archive rejects rewritten complete file in archive path helpe
       v: 1,
       station: "KSEA",
       day: "2026-12-31",
-      start_ms: 1,
+      start_ms: Math.min(...featureTimesMs(raw)),
       end_ms: 2,
       fetched_at_ms: 3,
       complete: true,
@@ -390,6 +397,7 @@ test("unreadable shop still builds forecast for remaining shops", () => {
     rows[1]!.full_body = "{}";
     rows[1]!.response_sha256 = sha256Utf8(rows[1]!.full_body);
     const report = buildScoreReport({
+      readText,
       purchases: rows,
       anchors: { [rows[0]!.response_sha256!]: { anchored_at_ms: WIN.start_ms - 1, tx_hash: "0x1" } },
       dir,
@@ -399,5 +407,95 @@ test("unreadable shop still builds forecast for remaining shops", () => {
     assert.ok(report.skipped.length >= 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a day with only its first report gives no highest temperature and no error", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fc-order-"));
+  const now = WIN.end_ms + 3 * H + 1;
+  const restore = mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    const start = Number(url.searchParams.get("cursor") ?? Date.parse(url.searchParams.get("start")!));
+    const second = url.searchParams.has("cursor");
+    return new Response(
+      nwsPage(
+        [obsFeature(new Date(second ? start + 12 * H : start).toISOString(), second ? 15 : 0)],
+        `https://api.weather.gov/stations/${STATION}/observations?cursor=${start}`,
+      ),
+      { status: 200 },
+    );
+  });
+  try {
+    // The first report alone reaches the start, so the day is saved. The score then finds the gap and gives no number.
+    await archiveMain(["", "", "--dir", dir, "--station", STATION, "--now", String(now)]);
+    const report = buildScoreReport({ readText, purchases: trioPurchases(), anchors: {}, dir, now_ms: Date.now() });
+    assert.ok(report.station_days.every((d) => d.observed_value_dc === null));
+    assert.ok(report.shops.every((s) => s.error_dc_count === 0 && s.unscored_days.total === 1));
+  } finally {
+    restore.mock.restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pages out of time order are never complete", () => {
+  const at = (h: number) => obsFeature(new Date(WIN.start_ms + h * H).toISOString(), 1);
+  assert.equal(coverageComplete([nwsPage([at(2), at(1), at(0)])], WIN.start_ms), true);
+  assert.equal(coverageComplete([nwsPage([at(0), at(1), at(2)])], WIN.start_ms), false);
+  assert.equal(coverageComplete([nwsPage([at(2), at(0)]), nwsPage([at(1), at(-1)])], WIN.start_ms), false);
+  assert.equal(coverageComplete([nwsPage([])], WIN.start_ms), false);
+});
+
+test("a saved day is read only for its own station and day, with every page as it was fetched", () => {
+  const dir = mkdtempSync(join(tmpdir(), "fc-saved-"));
+  const path = join(dir, "observations", STATION, `${LOCAL_DAY}.json`);
+  const status = () => buildScoreReport({ readText, purchases: trioPurchases(), anchors: {}, dir, now_ms: NOW }).station_days[0]!.answer_status;
+  try {
+    writeObsArchive(dir, LOCAL_DAY, 2, NOW);
+    const good = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown> & { pages: string[] };
+    assert.equal(status(), "scored");
+    const shortPage = nwsPage([obsFeature(new Date(WIN.end_ms - H).toISOString(), 9)]);
+    for (const bad of [
+      { pages: [good.pages[0]!.replace('"value":2', '"value":9')] },
+      { pages: [shortPage], pages_sha256: [sha256Utf8(shortPage)] },
+      { pages_sha256: [] },
+      { station: "KSEA" },
+      { day: "2027-01-16" },
+      { start_ms: WIN.start_ms + 1 },
+    ]) {
+      writeFileSync(path, JSON.stringify({ ...good, ...bad }));
+      assert.equal(status(), "incomplete", JSON.stringify(Object.keys(bad)));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a repeat without a time never replaces the paid row, and equal times do not depend on the order", () => {
+  const real = trioPurchases()[0]!;
+  const body = `${real.full_body!} `;
+  const noTime = { ...real, attempted_at_ms: null as unknown as number, full_body: body, response_sha256: sha256Utf8(body), tx_hash: "0xnotime" };
+  for (const rows of [[real, noTime], [noTime, real]]) {
+    assert.deepEqual(dedupePurchaseRows(rows).kept.map((r) => r.tx_hash), ["0xabc"]);
+  }
+  assert.deepEqual(materializePicks([noTime]).skipped.map((s) => s.reason), ["attempted_at_invalid"]);
+  const twin = { ...noTime, attempted_at_ms: real.attempted_at_ms };
+  assert.deepEqual(dedupePurchaseRows([real, twin]).kept, dedupePurchaseRows([twin, real]).kept);
+});
+
+test("a purchase from another host never counts for the shop its id names", () => {
+  const rows = trioPurchases();
+  rows[1]!.resource_url = SHOP_A;
+  rows[2]!.resource_url = SHOP_C.replace("https:", "http:");
+  const { picks, skipped } = materializePicks(rows);
+  assert.equal(picks.length, 1);
+  assert.deepEqual(skipped.map((s) => s.reason), ["shop_mismatch", "shop_mismatch"]);
+});
+
+test("broken rows and a broken anchors file give reasons and a report", () => {
+  const rows = [null, 7, { seller_request_id: 1 }, { ...trioPurchases()[0]!, full_body: 1 }, trioPurchases()[2]!];
+  for (const anchors of [null, [], { [trioPurchases()[2]!.response_sha256!]: null }]) {
+    const report = buildScoreReport({ readText, purchases: rows, anchors: anchors as never, dir: "/nonexistent", now_ms: NOW });
+    assert.deepEqual(report.skipped.map((s) => s.reason), ["id_invalid", "row_invalid", "row_invalid", "body_not_kept:unknown"]);
+    assert.deepEqual(report.station_days.map((d) => [d.proof, d.answer_status]), [["local_only", "incomplete"]]);
   }
 });

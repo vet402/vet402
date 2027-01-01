@@ -2,7 +2,7 @@ import { compareText } from "./compare.js";
 import { normalizeFindBuySource } from "../../../packages/sdk/dist/find-buy-job.js";
 import { readTempMax } from "../../../packages/sdk/dist/scored-buyer/read-forecast.js";
 import { addUtcDays } from "./utc-day.js";
-import { parseForecastSellerRequestId } from "./parse-id.js";
+import { isShopUrl, parseForecastSellerRequestId } from "./parse-id.js";
 import { FORECAST_BODY_MAX_BYTES, parseJsonBodyCapped, sha256Utf8 } from "./safe-json.js";
 import type { PurchaseRow, SkippedPurchase } from "./types.js";
 
@@ -44,11 +44,19 @@ export function materializePicks(rows: readonly PurchaseRow[]): {
       skipped.push({ seller_request_id: id, reason: "not_settled" });
       continue;
     }
-    if (row.full_body === null) {
+    if (!Number.isInteger(row.attempted_at_ms)) {
+      skipped.push({ seller_request_id: id, reason: "attempted_at_invalid" });
+      continue;
+    }
+    if (!isShopUrl(parsedId.shop_short, row.resource_url)) {
+      skipped.push({ seller_request_id: id, reason: "shop_mismatch" });
+      continue;
+    }
+    if (typeof row.full_body !== "string") {
       skipped.push({ seller_request_id: id, reason: `body_not_kept:${row.full_body_reason ?? "unknown"}` });
       continue;
     }
-    if (row.response_sha256 === null || !SHA256_RE.test(row.response_sha256)) {
+    if (typeof row.response_sha256 !== "string" || !SHA256_RE.test(row.response_sha256)) {
       skipped.push({ seller_request_id: id, reason: "response_sha256_missing" });
       continue;
     }

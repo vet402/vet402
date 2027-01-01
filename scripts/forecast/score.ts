@@ -3,11 +3,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { buildScoreReport } from "../../src/lib/forecast/score-report.js";
 import { stableJsonStringify } from "../../src/lib/forecast/stable-json.js";
-import type { AnchorsMap, PurchaseRow } from "../../src/lib/forecast/types.js";
+import type { AnchorsMap } from "../../src/lib/forecast/types.js";
 
 function parseArgs(argv: string[]): {
   dir: string;
-  purchases: PurchaseRow[];
+  purchases: unknown[];
   anchors: AnchorsMap;
   out: string;
   now_ms: number;
@@ -31,7 +31,7 @@ function parseArgs(argv: string[]): {
   if (!dir || !purchasesPath || !anchorsPath || !out) {
     throw new Error("usage: score.ts --dir <path> --purchases <json> --anchors <json> --out <json> [--now <ms>]");
   }
-  const purchases = JSON.parse(readFileSync(purchasesPath, "utf8")) as PurchaseRow[];
+  const purchases = JSON.parse(readFileSync(purchasesPath, "utf8")) as unknown;
   const anchors = JSON.parse(readFileSync(anchorsPath, "utf8")) as AnchorsMap;
   if (!Array.isArray(purchases)) throw new Error("purchases must be an array");
   return { dir, purchases, anchors, out, now_ms };
@@ -39,7 +39,7 @@ function parseArgs(argv: string[]): {
 
 export function main(argv: string[]): void {
   const { dir, purchases, anchors, out, now_ms } = parseArgs(argv);
-  const report = buildScoreReport({ purchases, anchors, dir, now_ms });
+  const report = buildScoreReport({ purchases, anchors, dir, now_ms, readText: (path) => readFileSync(path, "utf8") });
   writeFileSync(out, stableJsonStringify(report), "utf8");
 }
 

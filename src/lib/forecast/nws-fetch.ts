@@ -20,26 +20,25 @@ export type PageFetchResult =
   | { ok: true; pages: string[]; pages_sha256: string[] }
   | { ok: false; reason: string };
 
-export function oldestFeatureMs(pageJson: string): number | null {
+/** Report times of one page, in the order the source sent them. */
+export function featureTimesMs(pageJson: string): number[] {
   let v: unknown;
   try {
     v = JSON.parse(pageJson) as unknown;
   } catch {
-    return null;
+    return [];
   }
-  if (typeof v !== "object" || v === null) return null;
+  if (typeof v !== "object" || v === null) return [];
   const features = (v as { features?: unknown }).features;
-  if (!Array.isArray(features)) return null;
-  let min: number | null = null;
+  if (!Array.isArray(features)) return [];
+  const out: number[] = [];
   for (const f of features) {
     if (typeof f !== "object" || f === null) continue;
     const ts = (f as { properties?: { timestamp?: unknown } }).properties?.timestamp;
-    if (typeof ts !== "string") continue;
-    const ms = Date.parse(ts);
-    if (!Number.isFinite(ms)) continue;
-    if (min === null || ms < min) min = ms;
+    const ms = typeof ts === "string" ? Date.parse(ts) : Number.NaN;
+    if (Number.isFinite(ms)) out.push(ms);
   }
-  return min;
+  return out;
 }
 
 export function paginationNext(pageJson: string): string | null {
@@ -56,13 +55,17 @@ export function paginationNext(pageJson: string): string | null {
   return typeof next === "string" ? next : null;
 }
 
+/**
+ * True when the pages hold every report from the window end back to its start. The source sends the newest report
+ * first, so a report at or before the start means that nothing in the window is left on a later page. In any other
+ * order that does not follow, and the pages are not taken as complete.
+ */
 export function coverageComplete(pages: readonly string[], start_ms: number): boolean {
-  let oldest: number | null = null;
-  for (const p of pages) {
-    const t = oldestFeatureMs(p);
-    if (t !== null && (oldest === null || t < oldest)) oldest = t;
+  const times = pages.flatMap(featureTimesMs);
+  for (let i = 1; i < times.length; i += 1) {
+    if (times[i]! > times[i - 1]!) return false;
   }
-  return oldest !== null && oldest <= start_ms;
+  return times.length > 0 && times[times.length - 1]! <= start_ms;
 }
 
 export { MAX_PAGES, PAGE_MAX_BYTES, NWS_PREFIX };

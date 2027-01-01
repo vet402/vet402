@@ -49,9 +49,9 @@ function readCompleteArchive(path: string): boolean {
   }
 }
 
-async function fetchPage(url: string, signal: AbortSignal): Promise<{ ok: true; text: string } | { ok: false }> {
+async function fetchPage(url: string): Promise<{ ok: true; text: string } | { ok: false }> {
   const attempt = async (): Promise<{ ok: true; text: string } | { ok: false }> => {
-    const res = await fetch(url, { headers: { Accept: "application/geo+json", "User-Agent": USER_AGENT }, signal });
+    const res = await fetch(url, { headers: { Accept: "application/geo+json", "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (res.status === 429 || (res.status >= 500 && res.status <= 599)) {
       return { ok: false as const };
     }
@@ -60,7 +60,7 @@ async function fetchPage(url: string, signal: AbortSignal): Promise<{ ok: true; 
     if (cap.error !== null || cap.bytes > PAGE_MAX_BYTES) return { ok: false };
     return { ok: true, text: cap.text };
   };
-  const first = await attempt();
+  const first = await attempt().catch(() => ({ ok: false as const }));
   if (first.ok) return first;
   await new Promise((r) => setTimeout(r, 1000));
   return attempt();
@@ -74,18 +74,15 @@ async function archiveOneDay(dir: string, target: ReturnType<typeof archiveTarge
   let url: string | null = observationsStartUrl(target.station, startIso, endIso);
   const pages: string[] = [];
   const pages_sha256: string[] = [];
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
-  try {
     for (let page = 0; page < MAX_PAGES && url !== null; page += 1) {
-      const got = await fetchPage(url, controller.signal);
+      const got = await fetchPage(url);
       if (!got.ok) {
         throw new Error(`fetch_failed:${target.station}:${target.local_day}`);
       }
       pages.push(got.text);
       pages_sha256.push(sha256Utf8(got.text));
-      // The source keeps offering older pages, so stop as soon as the day is covered.
+      // Newest first, and the source always offers an older page. coverageComplete checks the order.
       if (coverageComplete(pages, target.start_ms)) break;
       const next = paginationNext(got.text);
       if (next !== null && isAllowedNextUrl(next)) url = next;
@@ -109,9 +106,6 @@ async function archiveOneDay(dir: string, target: ReturnType<typeof archiveTarge
     const tmp = join(dirname(path), `.${target.local_day}.json.${createHash("sha256").update(path).digest("hex").slice(0, 8)}.tmp`);
     writeFileSync(tmp, JSON.stringify(doc), "utf8");
     renameSync(tmp, path);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 export async function main(argv: string[]): Promise<number> {
