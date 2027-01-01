@@ -927,6 +927,27 @@ claims:
     check: null
     why_unverifiable: "削除の約束で公開 GET では確かめられない。tests/decision-log.pg.test.ts が 181 日前だけ消え 179 日前が残ることを固定する"
     verified_at: 2026-12-30
+  - id: docs_decision_log_payment_celo_agreement_per_key
+    surface: src/components/docs/ApiDocsRest.tsx
+    quote: "The agreement is per key on Celo only."
+    means: "decision_log_consents は鍵ごと・Celo 鎖だけ。POST /api/v1/decision-log/payment は同意のある鍵だけが Celo の取引番号を書ける"
+    check: null
+    why_unverifiable: "動きの約束。tests/decision-log-payment.pg.test.ts が同意なし 403・書き込み取引内の FOR SHARE 再読みを固定する"
+    verified_at: 2027-01-01
+  - id: docs_decision_log_payment_writes_tx_hash_only
+    surface: src/components/docs/ApiDocsRest.tsx
+    quote: "The route does not change verdicts, ranking or billing. It writes only"
+    means: "POST /api/v1/decision-log/payment は decision_log_entries.tx_hash だけを照合の後に書き、判定・並び・課金ロジックは触らない（設計 r2 §1）"
+    check: null
+    why_unverifiable: "動きの約束。tests/decision-log-payment.pg.test.ts と単体が 200/409/422 の形を固定する"
+    verified_at: 2027-01-01
+  - id: docs_decision_log_payment_endpoint_note
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Requires a Celo decision log agreement on the API key."
+    means: "鍵つき POST /api/v1/decision-log/payment は同意・掲載照合・24 時間窓・60/分のレートと、小文字 tx_hash だけを保存する（src/lib/decision-log/payment.ts）"
+    check: null
+    why_unverifiable: "動きの約束。tests/decision-log-payment.test.ts と tests/decision-log-payment.pg.test.ts が設計 r2 §8 を固定する"
+    verified_at: 2027-01-01
   - id: privacy_payment_records_no_scheduled_deletion
     surface: src/app/legal/privacy/page.tsx
     quote: "Key-less daily free limit rows are deleted once they are older than the previous UTC day."

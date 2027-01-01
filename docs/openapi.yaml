@@ -6277,6 +6277,87 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
 
+  /api/v1/decision-log/payment:
+    post:
+      operationId: recordDecisionLogPayment
+      tags: [Observatory]
+      summary: Report the Celo transaction hash for a consented decision log entry
+      description: |
+        Keyed. Requires a Celo decision log agreement on the API key. The body
+        is network (eip155:42220), transaction (0x plus 64 hex), url (the http
+        or https URL used for the decision) and optional method. vet402 stores only the
+        lowercase transaction hash on the matching decision log row when the on
+        chain payment matches an active catalog accept for that url and the
+        block time falls within 24 hours after the decision. 60 requests per
+        minute per key. The response leaves out keys, query strings, payer
+        addresses and amounts.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [network, transaction, url]
+              properties:
+                network: { type: string, description: Must be eip155:42220. }
+                transaction: { type: string, description: Celo transaction hash. }
+                url: { type: string, description: Absolute http or https URL from the decision. }
+                method: { type: string, description: HTTP method when the catalog lists more than one. }
+      responses:
+        "200":
+          description: Transaction hash recorded or already stored for this url.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recorded: { type: boolean }
+                  decided_at: { type: string, format: date-time }
+                  transaction: { type: string }
+        "400":
+          description: Invalid body, network, transaction, url or method.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or invalid API key.
+        "403":
+          description: No Celo decision log agreement on this key (`no_agreement`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: No matching decision row in the time window (`no_decision`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: This transaction is already stored on a different row (`transaction_already_used`), or every matching decision row in the window already has a different transaction (`decision_already_recorded`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: On chain payment did not match catalog accepts (`payment_not_matched` with field).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - type: object
+                    properties:
+                      field:
+                        type: string
+                        enum: [status, ambiguous, pay_to, asset, amount, listing]
+        "429":
+          description: Rate limited per key (`rate_limited`).
+        "503":
+          description: Chain or database temporarily unavailable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
   /api/v1/payment-proof:
     post:
       operationId: readPaymentProof
@@ -15374,6 +15455,12 @@ components:
             - invalid_caller_dialect
             - payer_required
             - decision_unavailable
+            - decision_already_recorded
+            - invalid_transaction
+            - no_agreement
+            - no_decision
+            - payment_not_matched
+            - transaction_already_used
             # caller policy queries (2026-09-07): the SDK's own caller-error words
             - invalid_amount_usd
             - invalid_policy

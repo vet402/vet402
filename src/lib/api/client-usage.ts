@@ -96,6 +96,7 @@ export const KEYED_REST_USAGE_ROUTES = [
   "rest:agent-history",
   "rest:agent-score",
   "rest:check-batch",
+  "rest:decision-log-payment",
   "rest:event-outcome",
   "rest:graph-payto",
   "rest:guarantee-quote",

@@ -3570,6 +3570,12 @@
               "invalid_caller_dialect",
               "payer_required",
               "decision_unavailable",
+              "decision_already_recorded",
+              "invalid_transaction",
+              "no_agreement",
+              "no_decision",
+              "payment_not_matched",
+              "transaction_already_used",
               "invalid_amount_usd",
               "invalid_policy",
               "invalid_evidence_policy",
@@ -12239,6 +12245,164 @@
         },
         "security": [],
         "summary": "Use /api/v1/check to decide before paying. Use this only when you send an API key: seller decision by URL, same body as GET /api/v1/check",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/decision-log/payment": {
+      "post": {
+        "description": "Keyed. Requires a Celo decision log agreement on the API key. The body\nis network (eip155:42220), transaction (0x plus 64 hex), url (the http\nor https URL used for the decision) and optional method. vet402 stores only the\nlowercase transaction hash on the matching decision log row when the on\nchain payment matches an active catalog accept for that url and the\nblock time falls within 24 hours after the decision. 60 requests per\nminute per key. The response leaves out keys, query strings, payer\naddresses and amounts.\n",
+        "operationId": "recordDecisionLogPayment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "method": {
+                    "description": "HTTP method when the catalog lists more than one.",
+                    "type": "string"
+                  },
+                  "network": {
+                    "description": "Must be eip155:42220.",
+                    "type": "string"
+                  },
+                  "transaction": {
+                    "description": "Celo transaction hash.",
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "Absolute http or https URL from the decision.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "network",
+                  "transaction",
+                  "url"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "decided_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "recorded": {
+                      "type": "boolean"
+                    },
+                    "transaction": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Transaction hash recorded or already stored for this url."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, network, transaction, url or method."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No Celo decision log agreement on this key (`no_agreement`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No matching decision row in the time window (`no_decision`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "This transaction is already stored on a different row (`transaction_already_used`), or every matching decision row in the window already has a different transaction (`decision_already_recorded`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "properties": {
+                        "field": {
+                          "enum": [
+                            "status",
+                            "ambiguous",
+                            "pay_to",
+                            "asset",
+                            "amount",
+                            "listing"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "On chain payment did not match catalog accepts (`payment_not_matched` with field)."
+          },
+          "429": {
+            "description": "Rate limited per key (`rate_limited`)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Chain or database temporarily unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Report the Celo transaction hash for a consented decision log entry",
         "tags": [
           "Observatory"
         ]
