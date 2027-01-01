@@ -637,6 +637,12 @@ test("high1-1: permitSingleMessage signs remaining only and refuses live overwri
   const exp = BigInt(Math.floor(terms.expiresAtMs / 1000));
   const live = permitInput(terms, { spentUnits: 600_000n, onchainAmount: 400_000n, onchainExpirationSec: exp, currentNonce: 1, nonce: 1, highestSignedNonce: 0 });
   assert.throws(() => permitSingleMessage(live), /permit_would_overwrite/);
+  // An amount at its last second, and one that ended a year ago, block it too: the chain's clock decides, not ours.
+  const now = BigInt(Math.floor(NOW / 1000));
+  for (const end of [now, now - 31_536_000n, 0n]) {
+    assert.throws(() => permitSingleMessage({ ...live, onchainExpirationSec: end }), /permit_would_overwrite/, String(end));
+  }
+  for (const bad of [-1n, 0, "0", null]) assert.throws(() => permitSingleMessage({ ...live, onchainAmount: bad }), /unknown_onchain_reads/);
   const msg = permitSingleMessage(permitInput(terms, { spentUnits: 600_000n, onchainAmount: 0n, onchainExpirationSec: 0n, currentNonce: 1, nonce: 1, highestSignedNonce: 0 }));
   assert.equal(msg.details.amount, 400_000n);
 });
@@ -935,6 +941,36 @@ for (const [landing, steps] of [
     });
   });
 }
+
+test("high2-7: with an unreadable nonce, closing the amount never gives the spender more", { skip: ANVIL_SKIP, timeout: 120_000 }, async () => {
+  const landed = {};
+  for (const close of [true, false]) {
+    await withAnvilPermit2(async ({ client, owner, spender, wallet, send, allowance, terms, nowMs }) => {
+      const land = async (signed) => {
+        const hash = await wallet(spender).writeContract({
+          address: PERMIT2_ADDRESS, abi: PERMIT2_ABI, functionName: "permit",
+          args: [owner.address, signed.message, signed.signature], gas: 500_000n,
+        });
+        return (await client.waitForTransactionReceipt({ hash })).status;
+      };
+      assert.equal(await land(await signUnsentPermit(owner, terms, { nonce: 0, amount: 100n, nowMs })), "success");
+      const waiting = await signUnsentPermit(owner, terms, { nonce: 1, amount: 1_000_000n, nowMs });
+      const blind = async () => nextRevokeStep({ terms, currentNonce: "unknown", highestSignedNonce: 1, onchainAmount: (await allowance())[0] });
+      if (close) {
+        const step = await blind();
+        assert.equal(decodeFunctionData({ abi: REVOKE_ABI, data: step.call.data }).functionName, "lockdown");
+        assert.match(step.why, /could not be read/);
+        assert.equal(await send(owner, step.call), "success");
+        assert.equal((await allowance())[0], 0n);
+        assert.equal((await blind()).kind, "unreadable");
+      }
+      assert.equal(await land(waiting), "success");
+      landed[close] = (await allowance())[0];
+    });
+  }
+  assert.equal(landed.true, landed.false);
+  assert.equal(landed.false, 1_000_000n);
+});
 
 // --- T7 ---
 function stripComments(code) {

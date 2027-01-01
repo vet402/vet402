@@ -8,7 +8,6 @@ import { hashTypedData } from "viem";
 import { MAX_SIG_DEADLINE_MS, PERMIT2_ADDRESS } from "./constants.js";
 import {
   PERMIT2_UNLIMITED,
-  finiteLiveAmount,
   remainingUnits,
 } from "./permit2-allowance.js";
 import { revalidateTerms } from "./terms.js";
@@ -70,10 +69,11 @@ export function permitSingleMessage(input: PermitTypedDataInput): PermitSingleTy
   if (input.highestSignedNonce === "unknown") throw new Error("unknown_signed_nonce");
   const remaining = remainingUnits(again.terms.totalUnits, input.spentUnits);
   if (remaining === null || remaining <= 0n) throw new Error("nothing_remaining");
-  if (finiteLiveAmount(input.onchainAmount, input.onchainExpirationSec, nowMs) !== null) {
-    throw new Error("permit_would_overwrite");
-  }
+  if (typeof input.onchainAmount !== "bigint" || input.onchainAmount < 0n) throw new Error("unknown_onchain_reads");
   if (input.onchainAmount >= PERMIT2_UNLIMITED) throw new Error("permit2_unlimited");
+  // Any amount still stored can be pulled until the chain's clock passes its end, and this clock can differ.
+  // A permit that lands after that pull would fill it again.
+  if (input.onchainAmount > 0n) throw new Error("permit_would_overwrite");
   if (!Number.isSafeInteger(input.currentNonce) || input.currentNonce < 0 || input.currentNonce >= 2 ** 48) {
     throw new Error("invalid_nonce");
   }

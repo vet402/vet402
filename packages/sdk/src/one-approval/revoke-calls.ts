@@ -67,7 +67,15 @@ export function nextRevokeStep(input: NextRevokeStepInput): NextRevokeStepResult
   if (typeof onchainAmount !== "bigint" || onchainAmount < 0n) {
     return { kind: "unreadable", why: "The Permit2 amount could not be read." };
   }
-  if (onchainAmount > 0n) return lockdown("The spender can still pull. This sets the amount to zero.");
+  if (onchainAmount > 0n) {
+    // Also when the signed permits are unreadable. Such a permit can land with or without this step, so waiting
+    // only leaves the amount open. The answer after it is `unreadable`, never `done`.
+    return lockdown(
+      nonces
+        ? "The spender can still pull. This sets the amount to zero."
+        : "The spender can still pull. This sets the amount to zero. The record of signed permits could not be read, so read it and ask again.",
+    );
+  }
   if (!nonces) {
     return {
       kind: "unreadable",
