@@ -1,4 +1,4 @@
-import { isValidSafeInt } from "./forecast.js";
+import { isObject, isValidSafeInt } from "./forecast.js";
 const MS_7D = 7 * 86_400_000;
 const MIN_DAYS = 14;
 const MOVE_PCT = 10;
@@ -13,6 +13,8 @@ function compareUtf16(a, b) {
     return a.length - b.length;
 }
 function validateShares(shares) {
+    if (!Array.isArray(shares) || ![...shares].every(isObject))
+        return ["shares_invalid"];
     const problems = [];
     const push = (c) => {
         if (!problems.includes(c))
@@ -43,6 +45,8 @@ function validateDays(days) {
         if (!problems.includes(c))
             problems.push(c);
     };
+    if (!Array.isArray(days) || ![...days].every(isObject))
+        return ["days_invalid"];
     for (const d of days) {
         if (!isValidSafeInt(d.day) || !isValidSafeInt(d.diff))
             push("days_invalid");
@@ -56,6 +60,9 @@ function validateDays(days) {
     return problems;
 }
 export function nextShares(input) {
+    if (!isObject(input) || !Array.isArray(input.shops) || input.shops.length !== 2) {
+        return { ok: false, problems: ["shops_do_not_match_shares"] };
+    }
     const shareProblems = validateShares(input.shares);
     const dayProblems = validateDays(input.days);
     if (shareProblems.length > 0 || dayProblems.length > 0) {

@@ -1,9 +1,6 @@
-import { celsiusToDc } from "./forecast.js";
+import { celsiusToDc, isObject, isValidSafeInt } from "./forecast.js";
 const ALLOWED_QC = new Set(["C", "S", "V", "G", "T"]);
 const DEG_C = "wmoUnit:degC";
-function isPlainObject(v) {
-    return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 function stationSuffix(stationUrl, expected) {
     if (typeof stationUrl !== "string")
         return false;
@@ -20,7 +17,7 @@ function parseTimestampMs(ts) {
     return ms;
 }
 function pageFeatures(page) {
-    if (!isPlainObject(page))
+    if (!isObject(page))
         return null;
     if (!Array.isArray(page.features))
         return null;
@@ -32,16 +29,18 @@ function pageFeatures(page) {
  * malformed field in any row fails the whole parse.
  */
 export function nwsObservations(pages, station) {
+    if (!Array.isArray(pages))
+        return { ok: false };
     const rawRows = [];
     for (const page of pages) {
         const features = pageFeatures(page);
         if (features === null)
             return { ok: false };
         for (const feature of features) {
-            if (!isPlainObject(feature))
+            if (!isObject(feature))
                 return { ok: false };
             const props = feature.properties;
-            if (!isPlainObject(props))
+            if (!isObject(props))
                 return { ok: false };
             if (typeof props.station !== "string" || !stationSuffix(props.station, station))
                 return { ok: false };
@@ -49,7 +48,7 @@ export function nwsObservations(pages, station) {
             if (t_ms === null)
                 return { ok: false };
             const temp = props.temperature;
-            if (!isPlainObject(temp))
+            if (!isObject(temp))
                 return { ok: false };
             if (temp.unitCode !== DEG_C)
                 return { ok: false };
@@ -60,7 +59,7 @@ export function nwsObservations(pages, station) {
             if (typeof temp.qualityControl !== "string" || !ALLOWED_QC.has(temp.qualityControl))
                 continue;
             const value_dc = celsiusToDc(temp.value);
-            if (value_dc === null)
+            if (!isValidSafeInt(value_dc, -900, 600))
                 return { ok: false };
             rawRows.push({ t_ms, value_dc });
         }

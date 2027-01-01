@@ -265,13 +265,11 @@ const AT = "2024-01-01T00:00:00+00:00";
 test("T4 a real page is read, and the day is scored at its maximum", () => {
   const r = nwsObservations([KSEA], "KSEA");
   assert.equal(r.ok, true);
-  const usable = KSEA.features.filter((f) => f.properties.temperature.value !== null);
-  assert.ok(usable.length > 24);
-  assert.equal(r.rows.length, new Set(usable.map((f) => f.properties.timestamp)).size);
+  assert.equal(r.rows.length, 109);
   const now = KSEA_DAY.end_ms + 3 * H;
   const a = answerOf({ question: KSEA_DAY, rows: r.rows, complete: true, now_ms: now, fetched_at_ms: now });
   assert.equal(a.status, "scored");
-  assert.equal(a.value_dc, Math.max(...usable.map((f) => Math.round(f.properties.temperature.value * 10))));
+  assert.deepEqual([a.value_dc, a.rows_count], [90, 109]);
 });
 
 test("T4 only the marks C, S, V, G and T are used, and the rest drop that row", () => {
@@ -308,6 +306,11 @@ test("T4 another station, another unit or a malformed field fails the whole read
 test("T4 two reports at one time: the same value is one row, another value keeps both", () => {
   assert.equal(nwsObservations(page(obs(AT, 1), obs(AT, 1)), "KORD").rows.length, 1);
   assert.equal(nwsObservations(page(obs(AT, 1), obs(AT, 2), obs(AT, 1)), "KORD").rows.length, 2);
+});
+
+test("T4 a temperature outside -90 to 60 degrees fails the whole read", () => {
+  for (const v of [60, -90]) assert.equal(nwsObservations(page(obs(AT, v)), "KORD").ok, true);
+  for (const v of [60.1, -90.1, 1e20]) assert.deepEqual(nwsObservations(page(obs(AT, v)), "KORD"), { ok: false });
 });
 
 // ---- T5 ----
@@ -487,6 +490,39 @@ test("T9 500 seeded cases: the sum stays 100, a move is 10, no amount appears, a
     seen.add(r.reason);
   }
   assert.deepEqual([...seen].sort(), ["moved", "no_clear_difference", "share_floor"]);
+});
+
+test("T11 input that cannot be read is refused, and nothing throws", () => {
+  const rows = hourlyRows(Q.start_ms, Q.end_ms, -50);
+  for (const value_dc of [NaN, null, undefined, 1.5]) {
+    assert.deepEqual(ask({ rows: rows.map((r, i) => (i === 12 ? { ...r, value_dc } : r)) }), { status: "incomplete" });
+    const r = scoreForecast(baseForecast(), scored(value_dc), scored(1));
+    assert.deepEqual([r.picks.map((p) => p.error_dc), r.baseline_error_dc], [[null, null], null]);
+    assert.equal(scoreForecast(baseForecast(), scored(1), scored(value_dc)).baseline_error_dc, null);
+  }
+  // eslint-disable-next-line no-sparse-arrays
+  const holes = [{ day: 1, diff: 1 }, , { day: 2, diff: 1 }];
+  for (const bad of [null, undefined, {}, 1]) {
+    assert.deepEqual(nwsObservations(bad, "KORD"), { ok: false });
+    assert.deepEqual(ask({ rows: bad }), { status: "incomplete" });
+    assert.deepEqual(ask({ question: bad }), { status: "incomplete" });
+    if (bad !== null) assert.deepEqual(proofOf(baseForecast(), bad), { ok: false });
+    for (const key of ["shops", "stations", "forecasts"]) assert.equal(pair([entry()], { [key]: bad }).ok, false);
+    assert.equal(pair([bad]).ok, false);
+    for (const key of ["shops", "shares", "days"]) assert.equal(review(fill(14, 10), { [key]: bad }).ok, false);
+  }
+  assert.equal(review([], { days: holes }).ok, false);
+  assert.deepEqual(ask({ rows: [rows[0], , rows[1]] }), { status: "incomplete" });
+});
+
+test("T12 the limits themselves are accepted", () => {
+  const b = baseForecast();
+  b.picks[0].value_dc = -900;
+  b.picks[1].value_dc = 600;
+  b.made_at_ms = b.question.start_ms - 72 * H;
+  assert.equal(parseForecast(b).ok, true);
+  b.picks[1].value_dc = 601;
+  assert.equal(parseForecast(b).ok, false);
 });
 
 test("T10 package exports omit scored-buyer", () => {

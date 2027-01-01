@@ -1,3 +1,4 @@
+import { isValidSafeInt } from "./forecast.js";
 import type { AnswerResult, Forecast, ScoreResult } from "./types.js";
 
 function absDiff(a: number, b: number): number {
@@ -12,7 +13,7 @@ export function scoreForecast(
 ): ScoreResult {
   const nullPicks = f.picks.map((p) => ({ shop: p.shop, error_dc: null as number | null }));
 
-  if (answer.status !== "scored") {
+  if (answer?.status !== "scored" || !isValidSafeInt(answer.value_dc)) {
     return { picks: nullPicks, baseline_error_dc: null };
   }
 
@@ -22,7 +23,7 @@ export function scoreForecast(
   }));
 
   // Persistence: the observed maximum of the same local window one day earlier, used as if it were a forecast.
-  const baseline_error_dc = baselineAnswer?.status === "scored" ? absDiff(baselineAnswer.value_dc, answer.value_dc) : null;
+  const baseline_error_dc = baselineAnswer?.status === "scored" && isValidSafeInt(baselineAnswer.value_dc) ? absDiff(baselineAnswer.value_dc, answer.value_dc) : null;
 
   return { picks, baseline_error_dc };
 }

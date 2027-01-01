@@ -27,11 +27,11 @@ function compareUtf16(a, b) {
     }
     return a.length - b.length;
 }
-function isPlainObject(v) {
-    return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 function unknownKeys(obj, allowed) {
     return Object.keys(obj).filter((k) => !allowed.has(k));
+}
+export function isObject(v) {
+    return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 export function isValidSafeInt(n, min, max) {
     if (typeof n !== "number")
@@ -81,7 +81,7 @@ export function parseForecast(raw) {
         if (!problems.includes(code))
             problems.push(code);
     };
-    if (!isPlainObject(raw)) {
+    if (!isObject(raw)) {
         return { ok: false, problems: ["forecast_not_object"] };
     }
     for (const k of unknownKeys(raw, FORECAST_KEYS))
@@ -90,7 +90,7 @@ export function parseForecast(raw) {
         push("v_invalid");
     if (typeof raw.role !== "string" || !ROLE_RE.test(raw.role))
         push("role_invalid");
-    if (!isPlainObject(raw.question)) {
+    if (!isObject(raw.question)) {
         push("question_invalid");
     }
     else {
@@ -105,7 +105,7 @@ export function parseForecast(raw) {
             push("start_ms_invalid");
         if (!isOnTheHour(raw.question.end_ms))
             push("end_ms_invalid");
-        const hours = isPlainObject(raw.question)
+        const hours = isObject(raw.question)
             ? windowHours(raw.question.start_ms, raw.question.end_ms)
             : null;
         if (hours === null)
@@ -119,7 +119,7 @@ export function parseForecast(raw) {
         push("answer_source_invalid");
     if (!isValidSafeInt(raw.made_at_ms))
         push("made_at_ms_invalid");
-    if (isPlainObject(raw.question) && isValidSafeInt(raw.made_at_ms)) {
+    if (isObject(raw.question) && isValidSafeInt(raw.made_at_ms)) {
         const start = raw.question.start_ms;
         if (raw.made_at_ms >= start)
             push("made_at_not_before_start");
@@ -132,7 +132,7 @@ export function parseForecast(raw) {
     else if (raw.picks.length < MIN_PICKS || raw.picks.length > MAX_PICKS) {
         push("picks_count_invalid");
     }
-    const question = isPlainObject(raw.question) &&
+    const question = isObject(raw.question) &&
         raw.question.kind === "temp_max" &&
         typeof raw.question.station === "string" &&
         isOnTheHour(raw.question.start_ms) &&
@@ -148,7 +148,7 @@ export function parseForecast(raw) {
     if (Array.isArray(raw.picks)) {
         for (let i = 0; i < raw.picks.length; i += 1) {
             const p = raw.picks[i];
-            if (!isPlainObject(p)) {
+            if (!isObject(p)) {
                 push("pick_invalid");
                 continue;
             }
@@ -220,7 +220,9 @@ export function parseForecast(raw) {
 export function proofOf(f, anchor) {
     if (anchor === null)
         return { ok: true, kind: "local_only" };
-    if (!SHA256_RE.test(anchor.sha256) || !isValidSafeInt(anchor.anchored_at_ms))
+    if (!isObject(anchor) || !isObject(f) || !isObject(f.question))
+        return { ok: false };
+    if (typeof anchor.sha256 !== "string" || !SHA256_RE.test(anchor.sha256) || !isValidSafeInt(anchor.anchored_at_ms))
         return { ok: false };
     const expected = forecastSha256(f);
     if (anchor.sha256 !== expected)

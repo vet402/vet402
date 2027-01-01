@@ -1,4 +1,4 @@
-import { forecastSha256, parseForecast } from "./forecast.js";
+import { forecastSha256, isObject, parseForecast } from "./forecast.js";
 import { scoreForecast } from "./score.js";
 import type { AnswerResult, Forecast, PairedDay, PairedInput, ProofResult } from "./types.js";
 
@@ -45,6 +45,9 @@ export function pairedDays(input: {
   stations: readonly string[];
   forecasts: readonly PairedInput[];
 }): { ok: true; shops: readonly [string, string]; days: PairedDay[] } | { ok: false; problems: string[] } {
+  if (!isObject(input) || !Array.isArray(input.shops) || input.shops.length !== 2 || !Array.isArray(input.stations) || !Array.isArray(input.forecasts)) {
+    return { ok: false, problems: ["input_invalid"] };
+  }
   const [shopA, shopB] = input.shops;
   const problems: string[] = [];
   const push = (code: string): void => {
@@ -57,6 +60,10 @@ export function pairedDays(input: {
   if (input.stations.length === 0 || new Set(input.stations).size !== input.stations.length) push("stations_invalid");
 
   for (const item of input.forecasts) {
+    if (!isObject(item as unknown) || !isObject(item.proof as unknown)) {
+      push("forecast_invalid");
+      continue;
+    }
     if (!isBeforeStart(item.proof)) continue;
     const parsed = parseForecast(item.forecast);
     if (!parsed.ok) {

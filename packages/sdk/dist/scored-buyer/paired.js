@@ -1,4 +1,4 @@
-import { forecastSha256, parseForecast } from "./forecast.js";
+import { forecastSha256, isObject, parseForecast } from "./forecast.js";
 import { scoreForecast } from "./score.js";
 const MS_PER_DAY = 86_400_000;
 function utcDay(start_ms) {
@@ -29,6 +29,9 @@ function selectOne(candidates) {
     return best;
 }
 export function pairedDays(input) {
+    if (!isObject(input) || !Array.isArray(input.shops) || input.shops.length !== 2 || !Array.isArray(input.stations) || !Array.isArray(input.forecasts)) {
+        return { ok: false, problems: ["input_invalid"] };
+    }
     const [shopA, shopB] = input.shops;
     const problems = [];
     const push = (code) => {
@@ -42,6 +45,10 @@ export function pairedDays(input) {
     if (input.stations.length === 0 || new Set(input.stations).size !== input.stations.length)
         push("stations_invalid");
     for (const item of input.forecasts) {
+        if (!isObject(item) || !isObject(item.proof)) {
+            push("forecast_invalid");
+            continue;
+        }
         if (!isBeforeStart(item.proof))
             continue;
         const parsed = parseForecast(item.forecast);

@@ -1,11 +1,19 @@
 import { jcsSha256Hex } from "../role-decision.js";
-import { isValidSafeInt } from "./forecast.js";
+import { isObject, isValidSafeInt } from "./forecast.js";
 import type { AnswerResult, ObservationRow, TempMaxQuestion } from "./types.js";
 
 const MS_PER_HOUR = 3_600_000;
 const GAP_LIMIT_MS = 2 * MS_PER_HOUR;
 const PENDING_AFTER_END_MS = 3 * MS_PER_HOUR;
 const TOO_LATE_AFTER_START_MS = 6 * 86_400_000;
+
+function readableRows(rows: unknown): boolean {
+  if (!Array.isArray(rows)) return false;
+  for (const r of rows) {
+    if (!isObject(r) || !isValidSafeInt(r.t_ms) || !isValidSafeInt(r.value_dc)) return false;
+  }
+  return true;
+}
 
 function inWindow(t_ms: number, q: TempMaxQuestion): boolean {
   return t_ms >= q.start_ms && t_ms < q.end_ms;
@@ -44,9 +52,12 @@ export function answerOf(input: {
   fetched_at_ms: number;
 }): AnswerResult {
   const { question, rows, complete, now_ms, fetched_at_ms } = input;
+  // Input that cannot be read never fixes an answer.
+  if (!isObject(question) || !isValidSafeInt(question.start_ms) || !isValidSafeInt(question.end_ms) || !readableRows(rows)) {
+    return { status: "incomplete" };
+  }
   const endGrace = question.end_ms + PENDING_AFTER_END_MS;
 
-  // A time that cannot be read never fixes an answer.
   if (!isValidSafeInt(now_ms) || !isValidSafeInt(fetched_at_ms) || fetched_at_ms > now_ms) return { status: "incomplete" };
   if (now_ms < endGrace) return { status: "pending" };
   // Rows fetched before the wait ended can miss late reports.
