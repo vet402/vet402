@@ -130,8 +130,8 @@ export function catalogSiblingShadowMatchForCatalog(
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
-/** loadCatalogSiblingDeclaredSchema の LATERAL 内の一致条件（変異・断片試験が同じ文字列を見る）。 */
-export const CATALOG_SIBLING_SIBLING_WHERE_SQL = `s2.id <> e.id
+/** loadCatalogSiblingDeclaredSchema の LATERAL 内の一致条件（問い合わせがこの文字列をそのまま使う）。 */
+export const CATALOG_SIBLING_WHERE_SQL = `s2.id <> e.id
           AND s2.resource_key = e.resource_key
           AND e.resource_key IS NOT NULL
           AND lower(coalesce(s2.method, 'GET')) = lower(coalesce(e.method, 'GET'))
@@ -141,7 +141,7 @@ export const CATALOG_SIBLING_SIBLING_WHERE_SQL = `s2.id <> e.id
           AND (CASE WHEN s2.pay_to ~* '^0x' THEN lower(s2.pay_to) ELSE s2.pay_to END)
             = (CASE WHEN e.pay_to ~* '^0x' THEN lower(e.pay_to) ELSE e.pay_to END)
           AND s2.status = 'active'
-          AND s2.source IS DISTINCT FROM 'seller_retest_request'
+          AND s2.source IS DISTINCT FROM '${SELLER_RETEST_REQUEST_SOURCE}'
           AND s2.declared_schema IS NOT NULL`;
 
 /** 同じ resource_key・method・network・pay_to の active な目録掲載（自分・測り直し行を除く）の宣言。 */
@@ -153,18 +153,7 @@ export async function loadCatalogSiblingDeclaredSchema(db: Db, endpointId: strin
       JOIN LATERAL (
         SELECT s2.declared_schema
         FROM x402_endpoints s2
-        WHERE s2.id <> e.id
-          AND s2.resource_key = e.resource_key
-          AND e.resource_key IS NOT NULL
-          AND lower(coalesce(s2.method, 'GET')) = lower(coalesce(e.method, 'GET'))
-          AND s2.network IS NOT DISTINCT FROM e.network
-          AND e.network IS NOT NULL
-          AND e.pay_to IS NOT NULL
-          AND (CASE WHEN s2.pay_to ~* '^0x' THEN lower(s2.pay_to) ELSE s2.pay_to END)
-            = (CASE WHEN e.pay_to ~* '^0x' THEN lower(e.pay_to) ELSE e.pay_to END)
-          AND s2.status = 'active'
-          AND s2.source IS DISTINCT FROM ${SELLER_RETEST_REQUEST_SOURCE}
-          AND s2.declared_schema IS NOT NULL
+        WHERE ${sql.raw(CATALOG_SIBLING_WHERE_SQL)}
         ORDER BY s2.last_seen_at DESC NULLS LAST, s2.id
         LIMIT 1
       ) s ON true

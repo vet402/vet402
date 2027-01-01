@@ -330,8 +330,6 @@ export type SellerFactsInput = {
   lastSiblingL2DeliveryOutsideWindow?: PurchaseInput | null;
   /** 2026-12-24: 兄弟行 endpoint id → declared_schema（L2 兄弟フォールバックの必須キー照合）。 */
   siblingDeclaredSchemaByEndpointId?: Readonly<Record<string, unknown | null>>;
-  /** 2027-01-01.1: 兄弟行 endpoint id → HTTP method（L2 兄弟と影の method 一致）。 */
-  siblingMethodByEndpointId?: Readonly<Record<string, string | null>>;
   /** 2026-12-24.2: 自分に L0 が 1 件でもあれば true（loadSellerFacts が判定用にだけセット）。 */
   ownHasAnyL0Probe?: boolean;
   /** 2026-12-24.2: 兄弟 L0 の材料（自分に L0 が無いときだけ）。 */
@@ -414,21 +412,6 @@ function l2ReadableSigned(p: PurchaseInput): boolean {
 /** 2026-12-24: 例クエリの兄弟行は L2 兄弟フォールバックに使わない。 */
 export function isSiblingL2FallbackCandidate(p: PurchaseInput): boolean {
   return p.siblingListing === true && p.exampleQuerySibling !== true;
-}
-
-function listingHttpMethodsMatch(a: string | null | undefined, b: string | null | undefined): boolean {
-  return (a ?? "GET").toLowerCase() === (b ?? "GET").toLowerCase();
-}
-
-function siblingMethodMatchesListing(
-  sibling: PurchaseInput,
-  listingMethod: string | null | undefined,
-  siblingMethodByEndpointId: Readonly<Record<string, string | null>> | undefined,
-): boolean {
-  if (!sibling.endpointId || !siblingMethodByEndpointId) return true;
-  const sm = siblingMethodByEndpointId[sibling.endpointId];
-  if (sm === undefined) return true;
-  return listingHttpMethodsMatch(listingMethod, sm);
 }
 
 function latestSiblingL2ReadableInWindow(purchases: readonly PurchaseInput[]): PurchaseInput | null {
@@ -522,9 +505,7 @@ export function pickL2Delivery(
     | "lastDeliveryOutsideWindow"
     | "lastSiblingL2DeliveryOutsideWindow"
     | "siblingDeclaredSchemaByEndpointId"
-    | "siblingMethodByEndpointId"
     | "catalogSiblingShadowEnabled"
-    | "method"
   >,
   own: PurchaseInput | null,
 ): L2DeliveryPick | null {
@@ -533,7 +514,6 @@ export function pickL2Delivery(
 
   const sibling = latestSiblingL2Readable(input.purchases, input.lastSiblingL2DeliveryOutsideWindow);
   if (!sibling) return null;
-  if (!siblingMethodMatchesListing(sibling, input.method, input.siblingMethodByEndpointId)) return null;
   if (l2ReadingForPurchase(sibling, input.declaredSchema) !== "match") return null;
   const sibSchema =
     (sibling.endpointId && input.siblingDeclaredSchemaByEndpointId
@@ -1349,7 +1329,6 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
              ${opts.includeSiblingPurchases === true ? sql`ARRAY(
                SELECT s.id::text FROM x402_endpoints s
                WHERE s.resource_id = x402_endpoints.resource_id AND s.network = x402_endpoints.network
-                 AND lower(coalesce(s.method, 'GET')) = lower(coalesce(x402_endpoints.method, 'GET'))
                  AND (CASE WHEN s.pay_to ~* '^0x' THEN lower(s.pay_to) ELSE s.pay_to END)
                    = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
                ORDER BY (s.id = x402_endpoints.id) DESC,
@@ -1728,21 +1707,17 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     lastDeliveryOutsideWindow = row ? purchaseInputFromL1WindowRow(row, null) : null;
   }
   const siblingDeclaredSchemaByEndpointId: Record<string, unknown | null> = {};
-  const siblingMethodByEndpointId: Record<string, string | null> = {};
   let lastSiblingL2DeliveryOutsideWindow: PurchaseInput | null = null;
   const l2SiblingEndpointIds = [...resourceIdSiblingIds, ...crossNetworkSiblingIds];
   if (opts.includeSiblingPurchases === true && l2SiblingEndpointIds.length > 0) {
-    const schemaRows = rowsOf<{ id: string; declared_schema: unknown | null; method: string | null }>(
+    const schemaRows = rowsOf<{ id: string; declared_schema: unknown | null }>(
       await db.execute(sql`
-        SELECT id::text AS id, declared_schema, method
+        SELECT id::text AS id, declared_schema
         FROM x402_endpoints
         WHERE ${endpointIdInSql(sql`x402_endpoints.id`, l2SiblingEndpointIds)}
       `),
     );
-    for (const r of schemaRows) {
-      siblingDeclaredSchemaByEndpointId[r.id] = r.declared_schema ?? null;
-      siblingMethodByEndpointId[r.id] = r.method ?? null;
-    }
+    for (const r of schemaRows) siblingDeclaredSchemaByEndpointId[r.id] = r.declared_schema ?? null;
     if (!ownHasAnyDelivered(purchases, lastDeliveryOutsideWindow)) {
       const row = await fetchLastDeliveredPurchaseRow(db, l2SiblingEndpointIds, purchaseScope);
       lastSiblingL2DeliveryOutsideWindow = row ? purchaseInputFromL1WindowRow(row, sides, ep.id) : null;
@@ -1768,7 +1743,6 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     lastDeliveryOutsideWindow,
     lastSiblingL2DeliveryOutsideWindow,
     siblingDeclaredSchemaByEndpointId,
-    siblingMethodByEndpointId,
     listingNetwork: ep.network ?? null,
   };
   const l1Timeline = l1TimelineOf(factsInput);

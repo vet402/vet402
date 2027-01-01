@@ -38,8 +38,8 @@ if (!TEST_DB) {
   process.env.DATABASE_URL = TEST_DB;
 
   test("loadCatalogSiblingDeclaredSchema SQL 断片", async () => {
-    const { CATALOG_SIBLING_SIBLING_WHERE_SQL } = await import("@/lib/observatory/catalog-sibling-l2");
-    const text = CATALOG_SIBLING_SIBLING_WHERE_SQL;
+    const { CATALOG_SIBLING_WHERE_SQL } = await import("@/lib/observatory/catalog-sibling-l2");
+    const text = CATALOG_SIBLING_WHERE_SQL;
     assert.match(text, /s2\.resource_key = e\.resource_key/);
     assert.match(text, /lower\(coalesce\(s2\.method, 'GET'\)\) = lower\(coalesce\(e\.method, 'GET'\)\)/);
     assert.match(text, /s2\.network IS NOT DISTINCT FROM e\.network/);
@@ -139,7 +139,7 @@ if (!TEST_DB) {
         resourceKey: `${RESOURCE}/post`,
         resourceUrl: `${RESOURCE}/post`,
         canonicalUrl: `${RESOURCE}/post`,
-        resourceId: rid,
+        resourceId: "e".repeat(64), // resource_id は method を含むハッシュ。POST と GET は必ず別の番号
         source: "pay_skills",
         method: "POST",
         network: NETWORK,
