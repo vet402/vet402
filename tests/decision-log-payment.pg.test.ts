@@ -54,6 +54,8 @@ function fakeDeps(
   extra?: {
     movement?: ReturnType<typeof movementAt>;
     listings?: { method: string; canonicalUrl: string; accepts: { payTo: string; asset: string; amount: string }[] }[];
+    throwChain?: boolean;
+    throwBlockTime?: boolean;
   },
 ) {
   const mov = extra?.movement ?? movementAt(blockIso);
@@ -66,8 +68,14 @@ function fakeDeps(
   ];
   return {
     loadCeloListings: async () => listings,
-    readChain: async () => mov,
-    blockTime: async () => mov._blockIso,
+    readChain: async () => {
+      if (extra?.throwChain) throw new Error("unavailable");
+      return mov;
+    },
+    blockTime: async () => {
+      if (extra?.throwBlockTime) throw new Error("block_time_unavailable");
+      return mov._blockIso;
+    },
   };
 }
 
@@ -75,6 +83,7 @@ async function postPayment(
   secret: string,
   body: Record<string, unknown>,
   depsExtra?: Parameters<typeof fakeDeps>[1],
+  useProductionDeps = false,
 ) {
   const { handleDecisionLogPayment } = await import("@/lib/decision-log/payment");
   const blockIso = typeof body._blockIso === "string" ? body._blockIso : BLOCK_OK;
@@ -87,6 +96,10 @@ async function postPayment(
     },
     body: JSON.stringify(body),
   });
+  if (useProductionDeps) {
+    const { productionDecisionLogPaymentDeps } = await import("@/lib/decision-log/payment-deps");
+    return handleDecisionLogPayment(req, productionDecisionLogPaymentDeps());
+  }
   return handleDecisionLogPayment(req, fakeDeps(blockIso, depsExtra));
 }
 
@@ -646,6 +659,156 @@ if (!TEST_DB) {
       assert.equal(res.status, 200);
     });
 
+    test("503 when chain reader throws and does not write", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const db = getDb()!;
+      await truncateAll(db);
+      const { keyId, secret } = await consentKey(db, "pay-chain-throw");
+      await insertEntry(db, keyId);
+      const res = await postPayment(
+        secret,
+        { network: "eip155:42220", transaction: TX_B, url: CELO_RESOURCE, _blockIso: BLOCK_OK },
+        { throwChain: true },
+      );
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get("retry-after"), "30");
+      const row = rowsOf<{ tx_hash: string | null }>(
+        await db.execute(sql`SELECT tx_hash FROM decision_log_entries WHERE api_key_id = ${keyId}::uuid`),
+      )[0];
+      assert.equal(row?.tx_hash, null);
+    });
+
+    test("503 when blockTime throws and does not write", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const db = getDb()!;
+      await truncateAll(db);
+      const { keyId, secret } = await consentKey(db, "pay-block-throw");
+      await insertEntry(db, keyId);
+      const res = await postPayment(
+        secret,
+        { network: "eip155:42220", transaction: TX_B, url: CELO_RESOURCE, _blockIso: BLOCK_OK },
+        { throwBlockTime: true },
+      );
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get("retry-after"), "30");
+      const row = rowsOf<{ tx_hash: string | null }>(
+        await db.execute(sql`SELECT tx_hash FROM decision_log_entries WHERE api_key_id = ${keyId}::uuid`),
+      )[0];
+      assert.equal(row?.tx_hash, null);
+    });
+
+    test("200 decided_at is ISO date-time with Z", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const db = getDb()!;
+      await truncateAll(db);
+      const { keyId, secret } = await consentKey(db, "pay-iso-time");
+      await insertEntry(db, keyId);
+      const res = await postPayment(secret, {
+        network: "eip155:42220",
+        transaction: TX_A,
+        url: CELO_RESOURCE,
+        _blockIso: BLOCK_OK,
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { decided_at: string };
+      assert.match(body.decided_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      assert.doesNotMatch(body.decided_at, /\+00/);
+    });
+
+    test("two txs concurrent on two empty rows both 200", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const db = getDb()!;
+      await truncateAll(db);
+      const { keyId, secret } = await consentKey(db, "race-two-rows");
+      await insertEntry(db, keyId, { id: randomUUID() });
+      await insertEntry(db, keyId, { id: randomUUID(), decided: "2027-01-01T11:00:00.000Z" });
+      const [r1, r2] = await Promise.all([
+        postPayment(secret, {
+          network: "eip155:42220",
+          transaction: TX_A,
+          url: CELO_RESOURCE,
+          _blockIso: BLOCK_OK,
+        }),
+        postPayment(secret, {
+          network: "eip155:42220",
+          transaction: TX_B,
+          url: CELO_RESOURCE,
+          _blockIso: BLOCK_OK,
+        }),
+      ]);
+      assert.equal(r1.status, 200);
+      assert.equal(r2.status, 200);
+      const hashes = rowsOf<{ tx_hash: string | null }>(
+        await db.execute(sql`SELECT tx_hash FROM decision_log_entries WHERE api_key_id = ${keyId}::uuid ORDER BY decided_at`),
+      );
+      assert.equal(hashes.length, 2);
+      const set = new Set(hashes.map((h) => h.tx_hash));
+      assert.equal(set.size, 2);
+      assert.ok(set.has(TX_A));
+      assert.ok(set.has(TX_B));
+    });
+
+    test("two txs concurrent on one empty row while row locked — 200 and 409", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const db = getDb()!;
+      await truncateAll(db);
+      const { keyId, secret } = await consentKey(db, "race-lock-row");
+      const rowId = await insertEntry(db, keyId);
+      const holder = postgres(TEST_DB!, { max: 1, onnotice: () => {} });
+      try {
+        await holder`BEGIN`;
+        await holder`
+          SELECT id FROM decision_log_entries
+          WHERE id = ${rowId}::uuid
+          FOR UPDATE
+        `;
+        const raced = Promise.all([
+          postPayment(secret, {
+            network: "eip155:42220",
+            transaction: TX_A,
+            url: CELO_RESOURCE,
+            _blockIso: BLOCK_OK,
+          }),
+          postPayment(secret, {
+            network: "eip155:42220",
+            transaction: TX_B,
+            url: CELO_RESOURCE,
+            _blockIso: BLOCK_OK,
+          }),
+        ]);
+        await new Promise((r) => setTimeout(r, 150));
+        await holder`COMMIT`;
+        const [r1, r2] = await raced;
+        assert.deepEqual([r1.status, r2.status].sort(), [200, 409]);
+        const hashes = rowsOf<{ tx_hash: string | null }>(
+          await db.execute(sql`SELECT tx_hash FROM decision_log_entries WHERE api_key_id = ${keyId}::uuid`),
+        );
+        assert.equal(hashes.length, 1);
+        assert.ok(hashes[0]?.tx_hash === TX_A || hashes[0]?.tx_hash === TX_B);
+      } finally {
+        try {
+          await holder`ROLLBACK`;
+        } catch {
+          /* idle */
+        }
+        await holder.end();
+      }
+    });
+
+    test("second update in same transaction does not overwrite filled row", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const db = getDb()!;
+      await truncateAll(db);
+      const { keyId } = await consentKey(db, "pay-double-update");
+      await insertEntry(db, keyId);
+      const res = await writeViaBatch(db, keyId, TX_A, BLOCK_OK);
+      assert.equal(res.status, 200);
+      const row = rowsOf<{ tx_hash: string }>(
+        await db.execute(sql`SELECT tx_hash FROM decision_log_entries WHERE api_key_id = ${keyId}::uuid`),
+      )[0];
+      assert.equal(row?.tx_hash, TX_A);
+    });
+
     test("query url normalizes and lowercase method accepted", async () => {
       const { getDb } = await import("@/lib/db/client");
       const db = getDb()!;
@@ -661,6 +824,103 @@ if (!TEST_DB) {
         _blockIso: BLOCK_OK,
       });
       assert.equal(res.status, 200);
+    });
+
+    test("loadCeloListings finds PUT-only Celo listing for normalized url", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const { loadCeloListingsForSellerUrl } = await import("@/lib/decision-log/payment-deps");
+      const C = await import("@/lib/ids/canonical");
+      const db = getDb()!;
+      await truncateAll(db);
+      const url = CELO_RESOURCE;
+      await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_url = ${url} OR resource_key LIKE 'celo-pay-%'`);
+      await db.execute(sql`
+        INSERT INTO x402_endpoints (
+          resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset,
+          status, canonical_url, resource_id, endpoint_hash, payee_id, raw_accepts
+        ) VALUES (
+          ${"celo-pay-put"}, ${url}, 'test_decision_payment', 'PUT', ${"eip155:42220"},
+          ${PAY_TO}, ${CELO_ACCEPT.amount}, ${CELO_ACCEPT.asset}, 'active', ${url},
+          ${C.resourceId("PUT", url)}, ${C.endpointHash(url)}, ${C.payeeId("eip155:42220", PAY_TO)},
+          ${JSON.stringify([CELO_ACCEPT])}::jsonb
+        )
+      `);
+      const rows = await loadCeloListingsForSellerUrl(url);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0]?.method, "PUT");
+      const { keyId, secret } = await consentKey(db, "pay-put-listing");
+      await insertEntry(db, keyId);
+      const { handleDecisionLogPayment } = await import("@/lib/decision-log/payment");
+      const { productionDecisionLogPaymentDeps } = await import("@/lib/decision-log/payment-deps");
+      const prod = productionDecisionLogPaymentDeps();
+      const fake = fakeDeps(BLOCK_OK);
+      const req = new NextRequest("http://localhost/api/v1/decision-log/payment", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${secret}`,
+          "content-type": "application/json",
+          "x-forwarded-for": "203.0.113.88",
+        },
+        body: JSON.stringify({
+          network: "eip155:42220",
+          transaction: TX_B,
+          url,
+        }),
+      });
+      const res = await handleDecisionLogPayment(req, {
+        loadCeloListings: prod.loadCeloListings,
+        readChain: fake.readChain,
+        blockTime: fake.blockTime,
+      });
+      assert.equal(res.status, 200);
+    });
+
+    test("resource_id listing lookup plan is not Seq Scan on 20k endpoints", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const C = await import("@/lib/ids/canonical");
+      const db = getDb()!;
+      const targetUrl = `https://celo-pay.example/explain-${randomUUID().slice(0, 8)}`;
+      const rid = C.resourceId("GET", targetUrl);
+      try {
+        await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_key LIKE 'celo-explain-%'`);
+        await db.execute(sql`
+          INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, status)
+          SELECT 'celo-explain-fill-' || g::text,
+                 'https://fill-' || g::text || '.invalid/',
+                 'test_decision_payment', 'GET', 'eip155:8453', 'active'
+          FROM generate_series(1, 20000) AS g
+        `);
+        await db.execute(sql`
+          INSERT INTO x402_endpoints (
+            resource_key, resource_url, source, method, network, status, canonical_url, resource_id, endpoint_hash
+          ) VALUES (
+            ${"celo-explain-target"}, ${targetUrl}, 'test_decision_payment', 'GET', 'eip155:42220', 'active',
+            ${targetUrl}, ${rid}, ${C.endpointHash(targetUrl)}
+          )
+        `);
+        const fillN = Number(
+          rowsOf<{ n: number }>(
+            await db.execute(
+              sql`SELECT count(*)::int AS n FROM x402_endpoints WHERE resource_key LIKE 'celo-explain-fill-%'`,
+            ),
+          )[0]?.n ?? 0,
+        );
+        assert.ok(fillN >= 20_000, `expected 20k filler rows, saw ${fillN}`);
+        await db.execute(sql`ANALYZE x402_endpoints`);
+        const planRows = await db.execute(sql`
+          EXPLAIN (FORMAT TEXT)
+          SELECT id FROM x402_endpoints
+          WHERE resource_id IN (SELECT jsonb_array_elements_text(${JSON.stringify([rid])}::jsonb))
+          LIMIT 50
+        `);
+        const lines = (Array.isArray(planRows) ? planRows : ((planRows as { rows?: unknown[] }).rows ?? [])) as {
+          "QUERY PLAN"?: string;
+        }[];
+        const plan = lines.map((r) => r["QUERY PLAN"] ?? String(Object.values(r)[0] ?? "")).join("\n");
+        assert.match(plan, /x402_endpoints_resource_id_idx/);
+      } finally {
+        await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_key LIKE 'celo-explain-%'`);
+      }
     });
   });
 }

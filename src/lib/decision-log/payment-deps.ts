@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { declaredFromAccept } from "@/lib/after-pay/check";
 import { DECISION_LOG_CHAIN, decisionLogSellerUrl } from "@/lib/api/decision-log";
 import { getDb } from "@/lib/db/client";
-import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
+import { resourceId as toResourceId } from "@/lib/ids/canonical";
 import { resolve } from "@/lib/resolve/lookup";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { paidAt } from "@/lib/after-pay/deps";
@@ -23,6 +23,8 @@ type Row = {
   status: string;
   raw_accepts: unknown;
 };
+
+const LISTING_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"];
 
 const SELECT = sql`
   SELECT coalesce(canonical_url, resource_url) AS canonical_url,
@@ -48,20 +50,42 @@ async function rowsByResourceIds(ids: string[]): Promise<CeloListingRow[]> {
   return rows.map(rowToCeloListing).filter((x): x is CeloListingRow => x !== null);
 }
 
+async function rowsByCanonical(normalized: string): Promise<CeloListingRow[]> {
+  const db = getDb();
+  if (!db) return [];
+  const rows = rowsOf<Row>(
+    await db.execute(sql`${SELECT}
+      WHERE status = 'active'
+        AND coalesce(canonical_url, resource_url) = ${normalized}
+      ORDER BY last_seen_at DESC NULLS LAST, id ASC
+      LIMIT 50`),
+  );
+  return rows
+    .map(rowToCeloListing)
+    .filter((x): x is CeloListingRow => x !== null)
+    .filter((l) => l.canonicalUrl === normalized);
+}
+
 export async function loadCeloListingsForSellerUrl(sellerUrl: string): Promise<CeloListingRow[]> {
   const normalized = decisionLogSellerUrl(sellerUrl);
   if (!normalized) return [];
-  const methods = ["GET", "POST"];
-  const exact = await rowsByResourceIds(methods.map((m) => toResourceId(m, normalized)));
-  if (exact.length > 0) return exact.filter((l) => l.canonicalUrl === normalized);
-  for (const m of methods) {
+  const exact = await rowsByResourceIds(LISTING_METHODS.map((m) => toResourceId(m, normalized)));
+  const matchedExact = exact.filter((l) => l.canonicalUrl === normalized);
+  if (matchedExact.length > 0) return matchedExact;
+  const found: CeloListingRow[] = [];
+  const seen = new Set<string>();
+  for (const m of LISTING_METHODS) {
     const r = await resolve(normalized, { method: m });
-    if (r.resource?.resource_id) {
-      const rows = await rowsByResourceIds([r.resource.resource_id]);
-      return rows.filter((l) => l.canonicalUrl === normalized);
+    const id = r.resource?.resource_id;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const rows = await rowsByResourceIds([id]);
+    for (const row of rows) {
+      if (row.canonicalUrl === normalized) found.push(row);
     }
   }
-  return [];
+  if (found.length > 0) return found;
+  return rowsByCanonical(normalized);
 }
 
 /** raw_accepts から amount を抜く（declaredFromAccept は amount を持たない）。 */
@@ -74,6 +98,7 @@ export function celoListingFromEndpointRow(row: Row): CeloListingRow | null {
     for (const item of row.raw_accepts) {
       const d = declaredFromAccept(item);
       if (!d || d.network.toLowerCase() !== DECISION_LOG_CHAIN) continue;
+      if (d.asset === null || d.asset.trim() === "") continue;
       const amount = amountFromAcceptRaw(item);
       if (amount === null) continue;
       accepts.push({ payTo: d.pay_to, asset: d.asset, amount });

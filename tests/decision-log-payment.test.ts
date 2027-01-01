@@ -11,6 +11,7 @@ import {
   normalizeDecisionLogTx,
   parseDecisionLogPaymentBody,
   resolveCeloListingsForMethod,
+  celoAcceptsFromRaw,
   handleDecisionLogPayment,
   matchAcceptTriple,
   paymentWriteResponseFromResults,
@@ -231,14 +232,15 @@ test("paymentWriteResponseFromResults 409 decision_already_recorded when window 
   assert.equal((await res.json()).error, "decision_already_recorded");
 });
 
-test("paymentWriteResponseFromResults 409 when open rows remain after failed update", async () => {
+test("paymentWriteResponseFromResults 503 when open rows remain after failed update", async () => {
   const res = paymentWriteResponseFromResults(
     writeBody,
     [],
     writeOutcome({ window_any: 1, window_open: 1, window_pay_match: 1 }),
   );
-  assert.equal(res.status, 409);
-  assert.equal((await res.json()).error, "decision_already_recorded");
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).error, "temporarily_unavailable");
+  assert.equal(res.headers.get("retry-after"), "30");
 });
 
 test("paymentWriteResponseFromResults 409 transaction_already_used for other holder", async () => {
@@ -284,24 +286,68 @@ test("classifyChainMovement maps recipientUndecided to ambiguous field", () => {
   if (!r.ok) assert.equal(r.field, "ambiguous");
 });
 
-test("handleDecisionLogPayment returns 503 when chain reader throws", async () => {
-  delete process.env.DATABASE_URL;
-  const deps: DecisionLogPaymentDeps = {
-    loadCeloListings: async () => [listing()],
-    readChain: async () => {
-      throw new Error("unavailable");
+test("parseDecisionLogPaymentBody 400 messages tell caller to send the same transaction again", () => {
+  const cases: Array<{ raw: string; value: unknown; error: string }> = [
+    {
+      raw: JSON.stringify({ network: "eip155:8453", transaction: TX, url: "https://shop.example/item" }),
+      value: { network: "eip155:8453", transaction: TX, url: "https://shop.example/item" },
+      error: "invalid_network",
     },
-    blockTime: async () => "2027-01-01T12:05:00.000Z",
-  };
-  const req = new NextRequest("http://localhost/api/v1/decision-log/payment", {
-    method: "POST",
-    headers: { authorization: "Bearer x" },
-    body: JSON.stringify({
-      network: DECISION_LOG_CHAIN,
-      transaction: TX,
-      url: "https://shop.example/item",
-    }),
-  });
-  const res = await handleDecisionLogPayment(req, deps);
-  assert.equal(res.status, 401);
+    {
+      raw: JSON.stringify({ network: DECISION_LOG_CHAIN, transaction: "0xab", url: "https://shop.example/item" }),
+      value: { network: DECISION_LOG_CHAIN, transaction: "0xab", url: "https://shop.example/item" },
+      error: "invalid_transaction",
+    },
+    {
+      raw: JSON.stringify({ network: DECISION_LOG_CHAIN, transaction: TX, url: "not a url" }),
+      value: { network: DECISION_LOG_CHAIN, transaction: TX, url: "not a url" },
+      error: "invalid_url",
+    },
+    { raw: "{", value: null, error: "invalid_body" },
+  ];
+  for (const c of cases) {
+    const r = parseDecisionLogPaymentBody(c.raw, c.value);
+    assert.equal(r.ok, false);
+    if (!r.ok) {
+      assert.equal(r.error, c.error);
+      assert.match(r.message, /same transaction again/i);
+    }
+  }
+});
+
+test("celoAcceptsFromRaw drops accept without asset", () => {
+  const row = celoAcceptsFromRaw(
+    [{ amount: AMOUNT, payTo: PAY_TO, network: DECISION_LOG_CHAIN }],
+    "GET",
+    "https://shop.example/item",
+  );
+  assert.equal(row, null);
+});
+
+test("firstAcceptMatchField rejects accept with null asset", () => {
+  const m = firstAcceptMatchField(
+    [{ payTo: PAY_TO, asset: null, amount: AMOUNT }],
+    { to: PAY_TO, asset: ASSET, amount: AMOUNT },
+  );
+  assert.equal(m.ok, false);
+  if (!m.ok) assert.equal(m.field, "asset");
+});
+
+test("firstAcceptMatchField accepts mixed-case asset addresses", () => {
+  const upper = ASSET.toUpperCase();
+  const m = firstAcceptMatchField(
+    [{ payTo: PAY_TO, asset: upper, amount: AMOUNT }],
+    { to: PAY_TO, asset: ASSET, amount: AMOUNT },
+  );
+  assert.equal(m.ok, true);
+});
+
+test("firstAcceptMatchField rejects amount from one accept and asset from another", () => {
+  const accepts = [
+    { payTo: PAY_TO, asset: ASSET, amount: "2000000" },
+    { payTo: PAY_TO, asset: `0x${"aa".repeat(20)}`, amount: AMOUNT },
+  ];
+  const m = firstAcceptMatchField(accepts, { to: PAY_TO, asset: ASSET, amount: AMOUNT });
+  assert.equal(m.ok, false);
+  if (!m.ok) assert.equal(m.field, "amount");
 });

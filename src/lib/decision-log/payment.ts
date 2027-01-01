@@ -2,7 +2,7 @@
 // 照合の純関数と、鍵つき HTTP の入口。答えとログに鍵・URL の query・他人の行を出さない。
 import { NextResponse } from "next/server";
 import { sql, type SQLWrapper } from "drizzle-orm";
-import { errorBody, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
+import { errorBody } from "@/lib/api/error-body";
 import { authenticateApiRequest } from "@/lib/api/guard";
 import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import {
@@ -18,7 +18,6 @@ import {
   classifyPaymentNetwork,
   isReadableTx,
   readPaymentOnChain,
-  settlementTxMessage,
   type ChainMovement,
   type PaymentProofReaders,
 } from "@/lib/payment-proof/chain";
@@ -50,10 +49,11 @@ export type CeloListingRow = {
 export type PaymentMatchField = "status" | "ambiguous" | "pay_to" | "asset" | "amount" | "listing";
 
 export const DECISION_LOG_PAYMENT_MESSAGE = {
-  invalid_body: "The body must be a JSON object with network, transaction and url.",
-  invalid_network: "network must be eip155:42220 (Celo mainnet).",
-  invalid_transaction: settlementTxMessage(DECISION_LOG_CHAIN),
-  invalid_url: "url must be an absolute http or https URL.",
+  invalid_body:
+    "Fix the JSON body so it has network, transaction and url, then send the same transaction again.",
+  invalid_network: "Set network to eip155:42220 and send the same transaction again.",
+  invalid_transaction: "Use a 0x plus 64 hex transaction hash and send the same transaction again.",
+  invalid_url: "Send an absolute http or https url and the same transaction again.",
   invalid_method:
     "Add method or fix it to match a Celo listing for this url, then send the same transaction again. Do not pay again.",
   no_agreement: "This key has no Celo decision log agreement. Contact support.",
@@ -123,9 +123,8 @@ export function matchAcceptTriple(
   payment: { to: string; asset: string; amount: string },
 ): boolean {
   if (normalizeAddress(accept.payTo) !== normalizeAddress(payment.to)) return false;
-  if (accept.asset !== null && payment.asset !== "") {
-    if (normalizeAsset(accept.asset) !== normalizeAsset(payment.asset)) return false;
-  }
+  if (accept.asset === null || payment.asset === "") return false;
+  if (normalizeAsset(accept.asset) !== normalizeAsset(payment.asset)) return false;
   return amountsMatch(accept.amount, payment.amount);
 }
 
@@ -147,7 +146,7 @@ export function firstAcceptMatchField(
   for (const a of accepts) {
     if (normalizeAddress(a.payTo) !== normalizeAddress(pay.to)) continue;
     payToHit = true;
-    if (a.asset !== null && normalizeAsset(a.asset) !== normalizeAsset(pay.asset)) continue;
+    if (a.asset === null || normalizeAsset(a.asset) !== normalizeAsset(pay.asset)) continue;
     payToAssetHit = true;
     if (amountsMatch(a.amount, pay.amount)) return { ok: true };
   }
@@ -358,7 +357,7 @@ export async function handleDecisionLogPayment(
     }
   } catch (error) {
     if (isMissingSchemaError(error)) {
-      return jsonError(503, "temporarily_unavailable", RECORDS_UNREADABLE_MESSAGE, {
+      return jsonError(503, "temporarily_unavailable", DECISION_LOG_PAYMENT_MESSAGE.temporarily_unavailable, {
         headers: { "Retry-After": String(DECISION_LOG_PAYMENT_RETRY_UNAVAILABLE_S) },
       });
     }
@@ -401,11 +400,11 @@ export async function handleDecisionLogPayment(
     if (!limited.allowed) {
       if (limited.unavailable) {
         return jsonError(503, "temporarily_unavailable", DECISION_LOG_PAYMENT_MESSAGE.temporarily_unavailable, {
-          headers: { "Retry-After": String(limited.retryAfter ?? DECISION_LOG_PAYMENT_RETRY_UNAVAILABLE_S) },
+          headers: { "Retry-After": String(DECISION_LOG_PAYMENT_RETRY_UNAVAILABLE_S) },
         });
       }
       return jsonError(429, "rate_limited", DECISION_LOG_PAYMENT_MESSAGE.rate_limited, {
-        headers: { "Retry-After": String(limited.retryAfter ?? 60) },
+        headers: { "Retry-After": "60" },
       });
     }
   } catch (error) {
@@ -420,7 +419,8 @@ export async function handleDecisionLogPayment(
   try {
     existing = rowsOf<ExistingRow>(
       await db.execute(sql`
-        SELECT id::text AS id, api_key_id::text AS api_key_id, seller_url, decided_at::text AS decided_at
+        SELECT id::text AS id, api_key_id::text AS api_key_id, seller_url,
+          to_char(decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS decided_at
         FROM decision_log_entries
         WHERE lower(tx_hash) = ${body.txLower}
         LIMIT 2
@@ -428,7 +428,7 @@ export async function handleDecisionLogPayment(
     );
   } catch (error) {
     if (isMissingSchemaError(error)) {
-      return jsonError(503, "temporarily_unavailable", RECORDS_UNREADABLE_MESSAGE, {
+      return jsonError(503, "temporarily_unavailable", DECISION_LOG_PAYMENT_MESSAGE.temporarily_unavailable, {
         headers: { "Retry-After": String(DECISION_LOG_PAYMENT_RETRY_UNAVAILABLE_S) },
       });
     }
@@ -517,7 +517,14 @@ export async function handleDecisionLogPayment(
     explorer: null,
     as_of: (deps.now ?? (() => new Date()))().toISOString(),
   };
-  const blockLooked = await deps.blockTime(proof);
+  let blockLooked: string | null;
+  try {
+    blockLooked = await deps.blockTime(proof);
+  } catch {
+    return jsonError(503, "temporarily_unavailable", DECISION_LOG_PAYMENT_MESSAGE.temporarily_unavailable, {
+      headers: { "Retry-After": String(DECISION_LOG_PAYMENT_RETRY_UNAVAILABLE_S) },
+    });
+  }
   if (blockLooked === null) {
     return jsonError(503, "temporarily_unavailable", DECISION_LOG_PAYMENT_MESSAGE.temporarily_unavailable, {
       headers: { "Retry-After": String(DECISION_LOG_PAYMENT_RETRY_UNAVAILABLE_S) },
@@ -590,7 +597,7 @@ export function buildPaymentWriteStatements(
     SET tx_hash = ${body.txLower}
     FROM candidate c
     WHERE d.id = c.id AND d.tx_hash IS NULL
-    RETURNING d.decided_at::text AS decided_at`;
+    RETURNING to_char(d.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS decided_at`;
   const outcome = sql`
     SELECT
       (SELECT CASE WHEN EXISTS (
@@ -598,7 +605,7 @@ export function buildPaymentWriteStatements(
         WHERE c.api_key_id = ${apiKeyId}::uuid AND chain = ${DECISION_LOG_CHAIN}
         FOR SHARE
       ) THEN 1 ELSE 0 END)::int AS consent_count,
-      (SELECT e.decided_at::text FROM decision_log_entries e
+      (SELECT to_char(e.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') FROM decision_log_entries e
         WHERE lower(e.tx_hash) = ${body.txLower}
         LIMIT 1) AS existing_decided_at,
       (SELECT CASE
@@ -675,7 +682,9 @@ export function paymentWriteResponseFromResults(
     });
   }
   if (open > 0) {
-    return jsonError(409, "decision_already_recorded", DECISION_LOG_PAYMENT_MESSAGE.decision_already_recorded);
+    return jsonError(503, "temporarily_unavailable", DECISION_LOG_PAYMENT_MESSAGE.temporarily_unavailable, {
+      headers: { "Retry-After": String(DECISION_LOG_PAYMENT_RETRY_UNAVAILABLE_S) },
+    });
   }
   return jsonError(404, "no_decision", DECISION_LOG_PAYMENT_MESSAGE.no_decision);
 }
@@ -719,26 +728,30 @@ export async function recordPaymentTx(
   const stmts = buildPaymentWriteStatements(apiKeyId, body, paymentPayTo, blockIso);
   let updateRaw: unknown;
   let outcomeRaw: unknown;
+  const ordered = [stmts[0]!, stmts[1]!, stmts[2]!, stmts[2]!, stmts[3]!];
   if (typeof (db as { batch?: unknown }).batch === "function") {
     const neon = db as NeonHttpDatabase<typeof schema>;
     const results = await neon.batch([
-      neon.execute(stmts[0]!),
-      neon.execute(stmts[1]!),
-      neon.execute(stmts[2]!),
-      neon.execute(stmts[3]!),
+      neon.execute(ordered[0]!),
+      neon.execute(ordered[1]!),
+      neon.execute(ordered[2]!),
+      neon.execute(ordered[3]!),
+      neon.execute(ordered[4]!),
     ]);
-    updateRaw = results[2];
-    outcomeRaw = results[3];
+    updateRaw = [...rowsOf<{ decided_at: string }>(results[2]), ...rowsOf<{ decided_at: string }>(results[3])];
+    outcomeRaw = results[4];
   } else {
     const pg = db as PostgresJsDatabase<typeof schema>;
     await pg.transaction(async (tx) => {
-      await tx.execute(stmts[0]!);
-      await tx.execute(stmts[1]!);
-      updateRaw = await tx.execute(stmts[2]!);
-      outcomeRaw = await tx.execute(stmts[3]!);
+      await tx.execute(ordered[0]!);
+      await tx.execute(ordered[1]!);
+      const first = rowsOf<{ decided_at: string }>(await tx.execute(ordered[2]!));
+      const second = rowsOf<{ decided_at: string }>(await tx.execute(ordered[3]!));
+      updateRaw = [...first, ...second];
+      outcomeRaw = await tx.execute(ordered[4]!);
     });
   }
-  const updateRows = rowsOf<{ decided_at: string }>(updateRaw);
+  const updateRows = Array.isArray(updateRaw) ? updateRaw : rowsOf<{ decided_at: string }>(updateRaw);
   const outcomeRows = rowsOf<PaymentWriteOutcomeRow>(outcomeRaw);
   const outcome = outcomeRows[0];
   if (!outcome) {
@@ -755,6 +768,7 @@ export function celoAcceptsFromRaw(rawAccepts: unknown, rowMethod: string, canon
     for (const item of rawAccepts) {
       const d = declaredFromAccept(item);
       if (!d || d.network.toLowerCase() !== DECISION_LOG_CHAIN) continue;
+      if (d.asset === null || d.asset.trim() === "") continue;
       const amount = amountFromAcceptRaw(item);
       if (amount === null) continue;
       accepts.push({ payTo: d.pay_to, asset: d.asset, amount });
