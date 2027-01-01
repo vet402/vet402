@@ -1,16 +1,13 @@
-import { test } from "node:test";
+import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign as edSign } from "node:crypto";
 import { jcsSerialize } from "@/lib/signing/jcs";
+import { PROTECT_TERMS_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { PROTECT_SELLER_TERMS_TYPE } from "@/lib/protect-terms/parse";
 import { BASE_USDC_ADDRESS } from "@/lib/chain/config";
-import {
-  loadProtectTermsSnapshot,
-  protectTermsMonitorOkAtAgeMs,
-  protectTermsMonitorStale,
-  runProtectTermsFetch,
-} from "@/lib/protect-terms/store";
+import { runProtectTermsFetch } from "@/lib/protect-terms/fetch";
+import { loadProtectTermsSnapshot, protectTermsMonitorOkAtAgeMs, protectTermsMonitorStale } from "@/lib/protect-terms/store";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -19,6 +16,15 @@ if (!TEST_DB) {
 } else {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
+
+  let unlock = async () => {};
+  before(async () => {
+    unlock = await holdPgFileLock(TEST_DB, PROTECT_TERMS_PG_LOCK);
+    // Another file may have left a newer row, and a newer row is never replaced by an older one.
+    const { db, sql } = await setup();
+    await db.execute(sql`DELETE FROM protect_terms_snapshot`);
+  });
+  after(() => unlock());
 
   async function applySql(file: string) {
     const { spawnSync } = await import("node:child_process");

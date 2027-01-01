@@ -65,6 +65,17 @@ import {
 } from "@/lib/protect/seller-registration";
 import { loadSellerProtectRegistration } from "@/lib/protect/seller-registration";
 import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
+import { protectTermsDisplayEnabled } from "@/lib/protect-terms/config";
+import {
+  BEFORE_VERDICT,
+  protectPreviewsForRows,
+  filterFindListingsByProtectTerms,
+  findListingVerdict,
+  ProtectTermsFindUnavailableError,
+  protectTermsFindNoMatchBody,
+  protectTermsFindUnavailableBody,
+  type ProtectTermsFindPreview,
+} from "@/lib/protect-terms/find-filter";
 import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
 import type { Db } from "@/lib/find/reads";
 import { getDb } from "@/lib/db/client";
@@ -206,6 +217,7 @@ async function prepareFindListings(
   discovery: ReturnType<typeof parseFindDiscoveryOptions> & { ok: true },
   db: Db | null,
   registry: RegistryLoadResult | null,
+  termsOn: boolean,
 ): Promise<{
   listings: FindListing[];
   protectMeta?: Awaited<ReturnType<typeof buildFindProtectRankMeta>>;
@@ -218,10 +230,14 @@ async function prepareFindListings(
   if (options.capabilityTags.length > 0) {
     pool = pool.filter((s) => listingMatchesCapabilityTags(s, options.capabilityTags));
   }
-  if (options.protectSupportedFilter) {
+  if (options.protectSupportedFilter && !termsOn) {
     pool = pool.filter((s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)));
   }
-  const protectMeta = await buildFindProtectRankMeta(db, pool, registry);
+  const beforeTerms = pool.slice();
+  const protectMeta =
+    protectRankingBlendEnabled() && registry
+      ? await buildFindProtectRankMeta(db, beforeTerms, registry)
+      : undefined;
   return { listings: pool, protectMeta };
 }
 
@@ -298,7 +314,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     ? { rule: findRuleFor(limit) }
     : { rule: explain === "1" ? findRuleFor(limit) : findRuleSummary(cap), rule_url: FIND_METHOD_URL };
 
-  const allowedQuery = options.completeUrl ? freeFindQueryKeys(url.searchParams) : [...allowedFindQueryKeys(url.searchParams)];
+  // 戻る条件は無料の find だけが読む。有料の find の答えは、旗が入でも変えない。
+  const termsOn = options.completeUrl === true && protectTermsDisplayEnabled();
+  const allowedQuery = options.completeUrl ? freeFindQueryKeys(url.searchParams) : [...allowedFindQueryKeys(url.searchParams, termsOn)];
   // completeUrl は無料の find だけが渡す。有料の find の 400 は変えない。
   const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders, options.completeUrl ? findQueryRoute(url.searchParams) : undefined);
   if (badQuery) {
@@ -310,7 +328,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     return json(request, 400, { error: "invalid_query", expected: "explain", message: FIND_EXPLAIN_ERROR, documentation: FIND_DOCS }, baseHeaders);
   }
 
-  const discoveryParse = parseFindDiscoveryOptions(url.searchParams);
+  const discoveryParse = parseFindDiscoveryOptions(url.searchParams, termsOn);
   if (!discoveryParse.ok) {
     if (discoveryParse.error === "invalid_capability_tag") {
       return json(
@@ -453,12 +471,16 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     const { likes, pathRegex } = readPlanOfJob(job);
     if (likes.length === 0) return emptyAnswer(new Date().toISOString());
 
-    const baseReadCtx: FindAlternativesReadContext | undefined = discovery.options.extended
+    const widePool =
+      discovery.options.extended ||
+      (termsOn && discovery.options.protectSupportedFilter);
+    const baseReadCtx: FindAlternativesReadContext | undefined = widePool
       ? {
           requireCapabilityTagsTable:
             discovery.options.filterActive && discovery.options.capabilityTags.length > 0,
-          includeCapabilityTags: true,
+          includeCapabilityTags: discovery.options.extended,
           discoveryFilterActive: discovery.options.filterActive,
+          termsFilterActive: termsOn && discovery.options.protectSupportedFilter,
         }
       : undefined;
     // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
@@ -473,7 +495,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       ? await (deps.protectRegistrationForRequest ?? loadSellerProtectRegistration)()
       : null;
     const registry = registryLoad?.registry ?? null;
-    if (discovery.options.protectSupportedFilter && registry?.ok === false) {
+    if (discovery.options.protectSupportedFilter && !termsOn && registry?.ok === false) {
       return json(
         request,
         503,
@@ -481,24 +503,34 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         baseHeaders,
       );
     }
-    const { listings: pool, protectMeta: filterMeta } = await prepareFindListings(
+    const { listings: poolBeforeTerms, protectMeta: filterMeta } = await prepareFindListings(
       found.listings,
       discovery,
       db,
       registry,
+      termsOn,
     );
     const protectMeta =
       discovery.options.extended && registry
-        ? filterMeta ?? (await buildFindProtectRankMeta(db, pool, registry))
+        ? filterMeta ?? (await buildFindProtectRankMeta(db, poolBeforeTerms, registry))
         : filterMeta;
     const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
     const protectRanking = !discovery.options.extended
       ? null
       : protectMeta
         ? protectFindRankingFromMeta(protectMeta)
-        : await protectFindRankingForListings(pool);
+        : await protectFindRankingForListings(poolBeforeTerms);
     const checker: FindRowsChecker | null = deps.checkRows ?? (db ? checkFindRows : null);
-    const readCap = checker ? checkedReadCap(cap) : cap;
+    // 戻る条件の絞り込みは、上位だけでなく読んだ全部にかける。上位だけで見て「1つも無い」と答えないため。
+    const termsFilterActive = termsOn && discovery.options.protectSupportedFilter;
+    const askedNetwork = payWith?.network ?? null;
+    let pool = poolBeforeTerms;
+    if (termsFilterActive) {
+      const kept = await filterFindListingsByProtectTerms(poolBeforeTerms, Date.now(), () => BEFORE_VERDICT, askedNetwork);
+      if (!kept.ok && kept.kind === "unavailable") throw new ProtectTermsFindUnavailableError();
+      pool = kept.ok ? kept.listings : [];
+    }
+    const readCap = termsFilterActive ? pool.length : checker ? checkedReadCap(cap) : cap;
     let ranked = payWith ? null : rankFindAlternatives(pool, excludeUrl, readCap, job, protectRanking);
     let rankWithout: RankWithout = (blocked) =>
       rankFindAlternatives(withoutBlocked(pool, blocked), excludeUrl, readCap, job, protectRanking).alternatives;
@@ -555,10 +587,47 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     // 頼んだ入力（財布の住所など）で並べるのは、無料の答えの語の検索だけ。
     const askedFor = options.shortRule && basis === "q" ? input : null;
     const pay = payPickOf(payWith, payRecords, askedFor);
+    let protectPreviews = new Map<string, ProtectTermsFindPreview>();
+    let protectFilterEmpty = false;
+    if (termsFilterActive && ranked) {
+      const ordered = ranked.alternatives;
+      const rowsForCheck = ordered.map((s) => ({
+        observatoryId: s.observatoryId,
+        url: s.url,
+        method: s.method,
+        network: s.network,
+      }));
+      const checks = checker && rowsForCheck.length > 0 ? await checker(rowsForCheck, askedNetwork) : null;
+      const filtered = await filterFindListingsByProtectTerms(
+        ordered,
+        Date.now(),
+        (s) => findListingVerdict(checks?.get(s.observatoryId) ?? null),
+        askedNetwork,
+      );
+      if (!filtered.ok) {
+        if (filtered.kind === "unavailable") throw new ProtectTermsFindUnavailableError();
+        protectFilterEmpty = filtered.kind === "empty";
+        ranked = { ...ranked, alternatives: [] };
+      } else {
+        protectPreviews = filtered.previews;
+        ranked = { ...ranked, alternatives: filtered.listings };
+      }
+      const afterTerms = ranked.alternatives;
+      rankWithout =
+        payWith !== null
+          ? async (blocked) =>
+              blocked.size === 0 ? afterTerms : fitInputFirst(askedFor, withoutBlocked(afterTerms, blocked), pay)
+          : (blocked) => fitInputFirst(askedFor, withoutBlocked(afterTerms, blocked), pay);
+    }
     const picked = checker ? await readChecks(() => pickChecked(async (blocked) => fitInputFirst(askedFor, await rankWithout(blocked), pay), cap, checker, pay), deps.checkDeadlineMs) : null;
     const rankedList = picked ? picked.rows : fitInputFirst(askedFor, ranked!.alternatives, pay);
+    const protectTermsNoMatch = protectFilterEmpty ? protectTermsFindNoMatchBody().no_match : null;
+    if (termsOn && !termsFilterActive && picked) {
+      protectPreviews = await protectPreviewsForRows(rankedList, Date.now(), (s) => findListingVerdict(picked.checks.get(s.observatoryId) ?? null), askedNetwork);
+    }
+    const protectById = protectPreviews;
     const excludedBlock = picked ? { excluded_block: picked.excludedBlock, checked_not_shown: picked.notShown } : {};
-    if (phraseJob && rankedList.length === 0 && !picked?.excludedBlock) return emptyAnswer(asOf);
+    if (phraseJob && rankedList.length === 0 && !picked?.excludedBlock && !protectFilterEmpty) return emptyAnswer(asOf);
     const detailReader: ListingDetailReader | null =
       deps.listingDetails ?? (db ? (ids) => readListingDetails(db, ids, FIND_WINDOW_DAYS) : null);
     const details = await listingDetailsOrEmpty(detailReader, rankedList.map((s) => s.observatoryId));
@@ -609,7 +678,8 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             call_with: details === null ? callWithUnreadable(s) : options.shortRule ? namedUnmarked(callWithFor(s, detail?.declared)) : withoutChoiceTotals(callWithFor(s, detail?.declared)),
           };
           const payFields = payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {};
-          if (!discovery.options.extended) return { ...base, ...payFields };
+          const protectFields = protectById.get(s.observatoryId);
+          if (!discovery.options.extended) return { ...base, ...payFields, ...(protectFields ? { protect_terms: protectFields } : {}) };
           return {
             ...base,
             ...payFields,
@@ -617,11 +687,24 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
             protect_supported: meta?.protect_supported ?? false,
             ...capabilityTagsPublicFields(s),
+            ...(protectFields ? { protect_terms: protectFields } : {}),
           };
         }),
         ...(rankedList.length > 0
           ? { how_to_use: payWith ? FIND_HOW_TO_USE_PAY : FIND_HOW_TO_USE }
-          : { no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: queryTerms, filtered: options.shortRule ? filteredOut({ payWith: payWith !== null, fit: fitCount, otherFilters: discovery.options.filterActive }) : payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
+          : {
+              no_match:
+                protectTermsNoMatch ??
+                noMatchOf({
+                  again: options.shortRule === true,
+                  q: basis === "q" ? input : null,
+                  terms: queryTerms,
+                  filtered: options.shortRule
+                    ? filteredOut({ payWith: payWith !== null, fit: fitCount, otherFilters: discovery.options.filterActive })
+                    : payWith !== null || discovery.options.filterActive,
+                  blocked: picked?.excludedBlock,
+                }),
+            }),
         ...untested,
         ...excludedBlock,
         ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more, picked.next) : {}),
@@ -649,6 +732,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       );
     }
     if (error instanceof FindCheckUnreadableError) return json(request, 503, { ...FIND_CHECK_UNREADABLE, documentation: FIND_DOCS }, baseHeaders);
+    if (error instanceof ProtectTermsFindUnavailableError) {
+      return json(request, 503, { ...protectTermsFindUnavailableBody(), documentation: FIND_DOCS }, baseHeaders);
+    }
     logServerErrorSafe("find", error);
     return json(request, 503, { error: "temporarily_unavailable" }, baseHeaders);
   }
