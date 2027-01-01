@@ -19,6 +19,15 @@ import * as schema from "@/lib/db/schema";
 import { x402Endpoints, x402L1Purchases } from "@/lib/db/schema";
 import { isImportableResourceUrl, normalizeResourceKey } from "./catalog-source";
 import { chainLabel, toCaip2 } from "./chains";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
+
+export const LOG_TAG_EVM_LANE_INGEST_DB_SKIP = "observatory.evm-lane-ingest.db_skip";
+
+type EvmLaneDbRowSkipKind = "listing_upsert" | "purchase_insert" | "endpoint_missing";
+
+function logEvmLaneDbRowSkip(kind: EvmLaneDbRowSkipKind): void {
+  logServerErrorSafe(LOG_TAG_EVM_LANE_INGEST_DB_SKIP, new Error(kind));
+}
 
 /** vet402-delivery の data/evm/roots/robinhood.json と同じ kind。 */
 export const EVM_LANE_ROOTS_KIND = "vet402-evm-roots";
@@ -208,13 +217,36 @@ export function listingWinnerByResourceKey(rows: EvmLaneIngestRow[]): Map<string
   return new Map([...scratch.entries()].map(([key, winner]) => [key, winner.record]));
 }
 
-async function withEvmLaneWriteTransaction(db: EvmLaneDb, run: (tx: EvmLaneDb) => Promise<void>): Promise<void> {
+type EvmLaneIsolate = (body: (rowTx: EvmLaneDb) => Promise<void>) => Promise<boolean>;
+
+async function withEvmLaneWriteTransaction(
+  db: EvmLaneDb,
+  run: (tx: EvmLaneDb, isolate: EvmLaneIsolate) => Promise<void>,
+): Promise<void> {
   if (typeof (db as { batch?: unknown }).batch === "function") {
-    await run(db);
+    const isolate: EvmLaneIsolate = async (body) => {
+      try {
+        await body(db);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    await run(db, isolate);
     return;
   }
   await (db as PostgresJsDatabase<typeof schema>).transaction(async (tx) => {
-    await run(tx as unknown as EvmLaneDb);
+    const isolate: EvmLaneIsolate = async (body) => {
+      try {
+        await tx.transaction(async (rowTx) => {
+          await body(rowTx as unknown as EvmLaneDb);
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    await run(tx as unknown as EvmLaneDb, isolate);
   });
 }
 
@@ -325,7 +357,8 @@ export async function ingestEvmLaneRobinhood(
     },
   ];
 
-  await withEvmLaneWriteTransaction(db, async (tx) => {
+  await withEvmLaneWriteTransaction(db, async (tx, isolate) => {
+    const listingFailed = new Set<string>();
     for (const [resourceKey, rec] of winners) {
       const network = toCaip2(rec.chain) ?? ROBINHOOD_CAIP2;
       const resourceUrl = rec.resource;
@@ -334,16 +367,23 @@ export async function ingestEvmLaneRobinhood(
       const rid = resourceId(method, resourceUrl);
       const ehash = endpointHash(resourceUrl);
       const pid = payeeId(network, rec.payTo);
-      await upsertListingWinner(tx, rec, acceptFor(rec, network), {
-        resourceKey,
-        resourceUrl,
-        method,
-        network,
-        ids,
-        rid,
-        ehash,
-        pid,
+      const ok = await isolate(async (rowTx) => {
+        await upsertListingWinner(rowTx, rec, acceptFor(rec, network), {
+          resourceKey,
+          resourceUrl,
+          method,
+          network,
+          ids,
+          rid,
+          ehash,
+          pid,
+        });
       });
+      if (!ok) {
+        invalidSkipped++;
+        listingFailed.add(resourceKey);
+        logEvmLaneDbRowSkip("listing_upsert");
+      }
     }
 
     for (const { record: rec, verdict, status } of rows) {
@@ -351,7 +391,10 @@ export async function ingestEvmLaneRobinhood(
       const resourceKey = normalizeResourceKey(rec.resource);
       const endpointId = await evmLaneEndpointIdForKey(tx, resourceKey);
       if (!endpointId) {
-        invalidSkipped++;
+        if (!listingFailed.has(resourceKey)) {
+          invalidSkipped++;
+          logEvmLaneDbRowSkip("endpoint_missing");
+        }
         continue;
       }
 
@@ -387,8 +430,8 @@ export async function ingestEvmLaneRobinhood(
         continue;
       }
 
-      try {
-        await tx.insert(x402L1Purchases).values({
+      const ok = await isolate(async (rowTx) => {
+        await rowTx.insert(x402L1Purchases).values({
           endpointId,
           attemptedAt: new Date(rec.at),
           status,
@@ -418,10 +461,11 @@ export async function ingestEvmLaneRobinhood(
           settlementVerifiedAt: status === "settled" ? new Date(rec.at) : null,
           settlementVerifyReason: status === "settled" ? "evm_lane_public_record" : (verdict?.rule ?? null),
         });
-        inserted++;
-      } catch {
+      });
+      if (!ok) {
         invalidSkipped++;
-      }
+        logEvmLaneDbRowSkip("purchase_insert");
+      } else inserted++;
     }
   });
 

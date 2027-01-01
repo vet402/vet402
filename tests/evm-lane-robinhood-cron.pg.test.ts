@@ -23,6 +23,25 @@ const TX_BB = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 const TX_CC = "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 const TX_DD = "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 const TX_EE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const TX_11 = `0x${"11".repeat(32)}`;
+const TX_22 = `0x${"22".repeat(32)}`;
+const TX_33 = `0x${"33".repeat(32)}`;
+const TX_44 = `0x${"44".repeat(32)}`;
+const PAYTO_LANE_11 = `0x${"00".repeat(19)}11`;
+const PAYTO_LANE_AA = `0x${"00".repeat(19)}aa`;
+
+type LaneIngestDb = NonNullable<Awaited<ReturnType<typeof import("@/lib/db/client").getDb>>>;
+
+/** Neon HTTP ドライバは `batch` があると文ごとに確定する分岐に入る。 */
+function asNeonHttpBranch(db: LaneIngestDb): LaneIngestDb {
+  return Object.assign(db, {
+    batch: async (queries: unknown) => {
+      const inner = (db as LaneIngestDb & { batch?: (q: unknown) => Promise<unknown> }).batch;
+      if (typeof inner === "function") return inner(queries);
+      return queries;
+    },
+  });
+}
 
 function twoLeafFixture(order: "sep-dec" | "dec-sep"): EvmLaneRootsFile {
   const url = "https://lane-ingest-two.example/v1";
@@ -435,6 +454,332 @@ if (!TEST_DB) {
     const res = await ingestEvmLaneRobinhood(db, mixed);
     assert.equal(res.inserted, 1);
     assert.equal(res.invalidSkipped, 1);
+  });
+
+  test("db rejection of one purchase keeps the other row", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const { EVM_LANE_ENDPOINT_SOURCE, ingestEvmLaneRobinhood, ROBINHOOD_CAIP2 } = await import(
+      "@/lib/observatory/evm-lane-ingest"
+    );
+    const db = getDb()!;
+    const url = "https://lane-ingest-db-reject-purchase.example/v1";
+    const base: Omit<EvmLanePurchaseRecord, "at" | "settlementTx" | "resource"> = {
+      kind: "vet402-evm-purchase",
+      version: 1,
+      lane: "robinhood",
+      chain: "eip155:4663",
+      method: "GET",
+      payer: ADDR01,
+      payTo: ADDR01,
+      asset: "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+      amountAtomic: "1",
+    };
+    const roots: EvmLaneRootsFile = {
+      kind: "vet402-evm-roots",
+      lane: "robinhood",
+      chain: "eip155:4663",
+      days: [
+        {
+          day: "2026-12-29",
+          leaves: [
+            {
+              record: { ...base, resource: url, at: "2026-09-01T00:00:00.000Z", settlementTx: TX_11 },
+              verdict: { status: "delivered" },
+            },
+            {
+              record: { ...base, resource: url, at: "2026-12-29T00:00:00.000Z", payTo: ADDR02, settlementTx: TX_22 },
+              verdict: { status: "delivered" },
+            },
+          ],
+        },
+      ],
+    };
+    const trig = "evm_lane_reject_purchase_tx22";
+    await t.test("reset", async () => {
+      await db.execute(sql`DROP TRIGGER IF EXISTS ${sql.raw(trig)} ON x402_l1_purchases`);
+      await db.execute(sql`DROP FUNCTION IF EXISTS ${sql.raw(trig)}()`);
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE network = ${ROBINHOOD_CAIP2}`);
+      await db.execute(sql`DELETE FROM x402_endpoints WHERE source = ${EVM_LANE_ENDPOINT_SOURCE}`);
+    });
+    try {
+      await db.execute(sql.raw(`
+        CREATE OR REPLACE FUNCTION ${trig}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF lower(NEW.tx_hash) = lower('${TX_22}') THEN
+            RAISE EXCEPTION 'reject purchase tx22';
+          END IF;
+          RETURN NEW;
+        END $$`));
+      await db.execute(sql.raw(`CREATE TRIGGER ${trig} BEFORE INSERT ON x402_l1_purchases FOR EACH ROW EXECUTE FUNCTION ${trig}()`));
+      const res = await ingestEvmLaneRobinhood(db, roots);
+      assert.ok(res.invalidSkipped >= 1);
+      const counts = await db.execute(sql`
+        SELECT
+          count(*) FILTER (WHERE lower(tx_hash) = lower(${TX_11}))::int AS n11,
+          count(*) FILTER (WHERE lower(tx_hash) = lower(${TX_22}))::int AS n22
+        FROM x402_l1_purchases WHERE network = ${ROBINHOOD_CAIP2}
+      `);
+      const row = (Array.isArray(counts) ? counts[0] : (counts as unknown as { rows: { n11: number; n22: number }[] }).rows[0]) as {
+        n11: number;
+        n22: number;
+      };
+      assert.equal(row.n11, 1);
+      assert.equal(row.n22, 0);
+      const pay = await db.execute(sql`
+        SELECT pay_to FROM x402_endpoints WHERE source = ${EVM_LANE_ENDPOINT_SOURCE} LIMIT 1
+      `);
+      const payRow = (Array.isArray(pay) ? pay[0] : (pay as unknown as { rows: { pay_to: string }[] }).rows[0]) as {
+        pay_to: string;
+      };
+      assert.equal(payRow.pay_to.toLowerCase(), ADDR02.toLowerCase());
+    } finally {
+      await db.execute(sql`DROP TRIGGER IF EXISTS ${sql.raw(trig)} ON x402_l1_purchases`);
+      await db.execute(sql`DROP FUNCTION IF EXISTS ${sql.raw(trig)}()`);
+    }
+  });
+
+  test("db rejection of one listing keeps the other resource purchase", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const { EVM_LANE_ENDPOINT_SOURCE, ingestEvmLaneRobinhood, ROBINHOOD_CAIP2 } = await import(
+      "@/lib/observatory/evm-lane-ingest"
+    );
+    const db = getDb()!;
+    const urlA = "https://lane-ingest-db-reject-listing-a.example/v1";
+    const urlB = "https://lane-ingest-db-reject-listing-b.example/v1";
+    const at = "2026-12-29T00:00:00.000Z";
+    const base: Omit<EvmLanePurchaseRecord, "payTo" | "settlementTx" | "resource"> = {
+      kind: "vet402-evm-purchase",
+      version: 1,
+      lane: "robinhood",
+      chain: "eip155:4663",
+      method: "GET",
+      payer: ADDR01,
+      asset: "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+      amountAtomic: "1",
+      at,
+    };
+    const roots: EvmLaneRootsFile = {
+      kind: "vet402-evm-roots",
+      lane: "robinhood",
+      chain: "eip155:4663",
+      days: [
+        {
+          day: "2026-12-29",
+          leaves: [
+            {
+              record: { ...base, resource: urlA, payTo: PAYTO_LANE_11, settlementTx: TX_33 },
+              verdict: { status: "delivered" },
+            },
+            {
+              record: { ...base, resource: urlB, payTo: PAYTO_LANE_AA, settlementTx: TX_44 },
+              verdict: { status: "delivered" },
+            },
+          ],
+        },
+      ],
+    };
+    const trig = "evm_lane_reject_endpoint_pay_aa";
+    await t.test("reset", async () => {
+      await db.execute(sql`DROP TRIGGER IF EXISTS ${sql.raw(trig)} ON x402_endpoints`);
+      await db.execute(sql`DROP FUNCTION IF EXISTS ${sql.raw(trig)}()`);
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE network = ${ROBINHOOD_CAIP2}`);
+      await db.execute(sql`DELETE FROM x402_endpoints WHERE source = ${EVM_LANE_ENDPOINT_SOURCE}`);
+    });
+    try {
+      await db.execute(sql.raw(`
+        CREATE OR REPLACE FUNCTION ${trig}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF lower(NEW.pay_to) = lower('${PAYTO_LANE_AA}') THEN
+            RAISE EXCEPTION 'reject listing pay aa';
+          END IF;
+          RETURN NEW;
+        END $$`));
+      await db.execute(sql.raw(
+        `CREATE TRIGGER ${trig} BEFORE INSERT OR UPDATE ON x402_endpoints FOR EACH ROW EXECUTE FUNCTION ${trig}()`,
+      ));
+      const res = await ingestEvmLaneRobinhood(db, roots);
+      assert.ok(res.invalidSkipped >= 1);
+      const counts = await db.execute(sql`
+        SELECT
+          count(*) FILTER (WHERE lower(tx_hash) = lower(${TX_33}))::int AS n33,
+          count(*) FILTER (WHERE lower(tx_hash) = lower(${TX_44}))::int AS n44
+        FROM x402_l1_purchases WHERE network = ${ROBINHOOD_CAIP2}
+      `);
+      const row = (Array.isArray(counts) ? counts[0] : (counts as unknown as { rows: { n33: number; n44: number }[] }).rows[0]) as {
+        n33: number;
+        n44: number;
+      };
+      assert.equal(row.n33, 1);
+      assert.equal(row.n44, 0);
+    } finally {
+      await db.execute(sql`DROP TRIGGER IF EXISTS ${sql.raw(trig)} ON x402_endpoints`);
+      await db.execute(sql`DROP FUNCTION IF EXISTS ${sql.raw(trig)}()`);
+    }
+  });
+
+  test("neon batch branch isolates purchase rejection and refill on next run", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const { EVM_LANE_ENDPOINT_SOURCE, ingestEvmLaneRobinhood, ROBINHOOD_CAIP2 } = await import(
+      "@/lib/observatory/evm-lane-ingest"
+    );
+    const db = asNeonHttpBranch(getDb()!);
+    const url = "https://lane-ingest-neon-batch-purchase.example/v1";
+    const base: Omit<EvmLanePurchaseRecord, "at" | "settlementTx" | "resource"> = {
+      kind: "vet402-evm-purchase",
+      version: 1,
+      lane: "robinhood",
+      chain: "eip155:4663",
+      method: "GET",
+      payer: ADDR01,
+      payTo: ADDR01,
+      asset: "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+      amountAtomic: "1",
+    };
+    const roots: EvmLaneRootsFile = {
+      kind: "vet402-evm-roots",
+      lane: "robinhood",
+      chain: "eip155:4663",
+      days: [
+        {
+          day: "2026-12-29",
+          leaves: [
+            {
+              record: { ...base, resource: url, at: "2026-09-01T00:00:00.000Z", settlementTx: TX_11 },
+              verdict: { status: "delivered" },
+            },
+            {
+              record: { ...base, resource: url, at: "2026-12-29T00:00:00.000Z", payTo: ADDR02, settlementTx: TX_22 },
+              verdict: { status: "delivered" },
+            },
+          ],
+        },
+      ],
+    };
+    const trig = "evm_lane_neon_batch_reject_tx22";
+    await t.test("reset", async () => {
+      await db.execute(sql`DROP TRIGGER IF EXISTS ${sql.raw(trig)} ON x402_l1_purchases`);
+      await db.execute(sql`DROP FUNCTION IF EXISTS ${sql.raw(trig)}()`);
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE network = ${ROBINHOOD_CAIP2}`);
+      await db.execute(sql`DELETE FROM x402_endpoints WHERE source = ${EVM_LANE_ENDPOINT_SOURCE}`);
+    });
+    try {
+      await db.execute(sql.raw(`
+        CREATE OR REPLACE FUNCTION ${trig}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF lower(NEW.tx_hash) = lower('${TX_22}') THEN
+            RAISE EXCEPTION 'reject purchase tx22 neon';
+          END IF;
+          RETURN NEW;
+        END $$`));
+      await db.execute(sql.raw(`CREATE TRIGGER ${trig} BEFORE INSERT ON x402_l1_purchases FOR EACH ROW EXECUTE FUNCTION ${trig}()`));
+      const first = await ingestEvmLaneRobinhood(db, roots);
+      assert.ok(first.invalidSkipped >= 1);
+      const mid = await db.execute(sql`
+        SELECT
+          count(*) FILTER (WHERE lower(tx_hash) = lower(${TX_11}))::int AS n11,
+          count(*) FILTER (WHERE lower(tx_hash) = lower(${TX_22}))::int AS n22
+        FROM x402_l1_purchases WHERE network = ${ROBINHOOD_CAIP2}
+      `);
+      const midRow = (Array.isArray(mid) ? mid[0] : (mid as unknown as { rows: { n11: number; n22: number }[] }).rows[0]) as {
+        n11: number;
+        n22: number;
+      };
+      assert.equal(midRow.n11, 1);
+      assert.equal(midRow.n22, 0);
+      await db.execute(sql`DROP TRIGGER IF EXISTS ${sql.raw(trig)} ON x402_l1_purchases`);
+      const refill = await ingestEvmLaneRobinhood(db, roots);
+      assert.equal(refill.inserted, 1);
+      const end = await db.execute(sql`
+        SELECT count(*) FILTER (WHERE lower(tx_hash) = lower(${TX_22}))::int AS n22
+        FROM x402_l1_purchases WHERE network = ${ROBINHOOD_CAIP2}
+      `);
+      const endRow = (Array.isArray(end) ? end[0] : (end as unknown as { rows: { n22: number }[] }).rows[0]) as { n22: number };
+      assert.equal(endRow.n22, 1);
+    } finally {
+      await db.execute(sql`DROP TRIGGER IF EXISTS ${sql.raw(trig)} ON x402_l1_purchases`);
+      await db.execute(sql`DROP FUNCTION IF EXISTS ${sql.raw(trig)}()`);
+    }
+  });
+
+  test("lagging 500 still includes newestInvalidDay when both apply", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const { EVM_LANE_ENDPOINT_SOURCE, ingestEvmLaneRobinhood, loadEvmLaneRootsJson, ROBINHOOD_CAIP2 } = await import(
+      "@/lib/observatory/evm-lane-ingest"
+    );
+    const db = getDb()!;
+    const roots = loadEvmLaneRootsJson(FIXTURE);
+    const sample = roots.days[0]!.leaves[0]!.record!;
+    const trig = "evm_lane_lag_block_txdd";
+    await t.test("seed through 2026-11-08", async () => {
+      await db.execute(sql`DROP TRIGGER IF EXISTS ${sql.raw(trig)} ON x402_l1_purchases`);
+      await db.execute(sql`DROP FUNCTION IF EXISTS ${sql.raw(trig)}()`);
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE network = ${ROBINHOOD_CAIP2}`);
+      await db.execute(sql`DELETE FROM x402_endpoints WHERE source = ${EVM_LANE_ENDPOINT_SOURCE}`);
+      await ingestEvmLaneRobinhood(db, roots);
+    });
+    const lagInvalid: EvmLaneRootsFile = {
+      ...roots,
+      days: [
+        ...roots.days,
+        {
+          day: "2026-12-31",
+          leaves: [
+            {
+              record: {
+                ...sample,
+                amountAtomic: "1",
+                at: "2026-12-31T12:00:00.000Z",
+                resource: "https://lane-ingest-lag-valid.example/v1",
+                settlementTx: TX_DD,
+              },
+              verdict: { status: "delivered" },
+            },
+          ],
+        },
+        {
+          day: "2027-01-15",
+          leaves: [
+            {
+              record: { ...sample, amountAtomic: "0", at: "2027-01-15T00:00:00.000Z", settlementTx: TX_EE },
+              verdict: { status: "delivered" },
+            },
+          ],
+        },
+      ],
+    };
+    const saved = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = "lane-ingest-pg";
+    try {
+      await db.execute(sql.raw(`
+        CREATE OR REPLACE FUNCTION ${trig}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF lower(NEW.tx_hash) = lower('${TX_DD}') THEN
+            RAISE EXCEPTION 'block dec31 purchase for lag test';
+          END IF;
+          RETURN NEW;
+        END $$`));
+      await db.execute(sql.raw(`CREATE TRIGGER ${trig} BEFORE INSERT ON x402_l1_purchases FOR EACH ROW EXECUTE FUNCTION ${trig}()`));
+      const res = await handleIngestEvmLaneCron(
+        new NextRequest("https://vet402.com/api/cron/ingest-evm-lane", {
+          headers: { authorization: "Bearer lane-ingest-pg" },
+        }),
+        {
+          acquireLease: async () => ({ acquired: true, release: async () => {} }),
+          fetchRoots: async () => ({ ok: true, roots: lagInvalid }),
+        },
+      );
+      assert.equal(res.status, 500);
+      const body = await res.json();
+      assert.equal(body.error, "robinhood_ingest_lagging");
+      assert.equal(body.newestInvalidDay, "2027-01-15");
+      assert.equal(body.publicLatestDay, "2026-12-31");
+      assert.equal(body.dbLatestDay, "2026-11-08");
+    } finally {
+      await db.execute(sql`DROP TRIGGER IF EXISTS ${sql.raw(trig)} ON x402_l1_purchases`);
+      await db.execute(sql`DROP FUNCTION IF EXISTS ${sql.raw(trig)}()`);
+      if (saved === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = saved;
+    }
   });
 
   test("newest invalid record day on 200 with newestInvalidDay in body", async () => {

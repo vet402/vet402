@@ -63,6 +63,14 @@ export async function handleIngestEvmLaneCron(
           `public roots through ${result.publicLatestDay} but purchases only through ${result.dbLatestDay ?? "none"}`,
         ),
       );
+      if (result.newestInvalidDay !== null) {
+        logServerErrorSafe(
+          LOG_TAG_EVM_LANE_INGEST_INVALID_NEWEST,
+          new Error(
+            `newest invalid record day ${result.newestInvalidDay} is ahead of valid latest ${result.publicLatestDay ?? "none"}`,
+          ),
+        );
+      }
       return NextResponse.json(
         {
           ok: false,
@@ -71,6 +79,7 @@ export async function handleIngestEvmLaneCron(
           dbLatestDay: result.dbLatestDay,
           ...result.ingest,
           leavesWithoutRecord: result.leavesWithoutRecord,
+          ...(result.newestInvalidDay !== null ? { newestInvalidDay: result.newestInvalidDay } : {}),
         },
         { status: 500 },
       );
