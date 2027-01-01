@@ -12246,7 +12246,7 @@
     },
     "/api/v1/delivery/annotate": {
       "post": {
-        "description": "Key-less batch read. Body is JSON `{ \"items\": [ … ] }` where each element is one\nBazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body\nlimit 2 MiB. Each returned item is the input object plus `delivery` (object or null).\nURL and method are taken from `resource` and `extensions.bazaar.info.input.method`.\nAn item without a method is looked up as GET, then as POST. When `delivery` is null,\n`delivery_reason` says why.\nNetwork disambiguation uses `accepts[0].network` when several feed rows share URL and method.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`,\n`window_days`, and `as_of`. Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
+        "description": "Key-less batch read. Body is JSON `{ \"items\": [ … ] }` where each element is one\nBazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body\nlimit 2 MiB. Each returned item is the input object plus `delivery` (object or null).\nURL and method are taken from `resource` and `extensions.bazaar.info.input.method`.\nAn item without `resource` is read by its `url` field.\nAn item without a method is looked up as GET, then as POST. When `delivery` is null,\n`delivery_reason` says why.\nNetwork disambiguation uses `accepts[0].network` when several feed rows share URL and method.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`,\n`window_days`, and `as_of`. Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
         "operationId": "postBazaarDeliveryAnnotate",
         "requestBody": {
           "content": {

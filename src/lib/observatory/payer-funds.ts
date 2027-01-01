@@ -58,7 +58,7 @@ export type PayerUsdcBalanceReader = (input: { chain: PayerChain; owner: string 
 
 export type FundsVerdict =
   | { ok: true }
-  | { ok: false; reason: "insufficient"; balanceUnits: string; committedUnits: string }
+  | { ok: false; reason: "insufficient"; balanceUnits: string; committedUnits: string; reservedUnits?: string }
   | { ok: false; reason: "unreadable"; error: string };
 
 type ChainState = { read: Promise<{ balance: bigint } | { error: string }>; committed: bigint };
@@ -79,6 +79,7 @@ export { redactForLog } from "./redact";
  */
 export function createPayerFunds(reader: PayerUsdcBalanceReader) {
   const chains = new Map<PayerChain, ChainState>();
+  const reserves = new Map<PayerChain, bigint>();
   const stateFor = (chain: PayerChain, owner: string): ChainState => {
     let s = chains.get(chain);
     if (!s) {
@@ -94,12 +95,26 @@ export function createPayerFunds(reader: PayerUsdcBalanceReader) {
     return s;
   };
   return {
-    async check(chain: PayerChain, owner: string, amount: bigint): Promise<FundsVerdict> {
+    /**
+     * 取り置き（2027-01-01）: 承認済みでまだ買っていない依頼の合計。普通の巡回の購入は、残高からこの額を引いた残りでしか払えない。
+     * 依頼そのものの購入は `forRequest: true` で取り置きを使える。置かないチェーンは従来どおり。
+     */
+    setReserve(chain: PayerChain, units: bigint): void {
+      reserves.set(chain, units > 0n ? units : 0n);
+    },
+    async check(chain: PayerChain, owner: string, amount: bigint, opts: { forRequest?: boolean } = {}): Promise<FundsVerdict> {
       const s = stateFor(chain, owner);
       const r = await s.read;
       if ("error" in r) return { ok: false, reason: "unreadable", error: r.error };
-      if (r.balance - s.committed < amount) {
-        return { ok: false, reason: "insufficient", balanceUnits: String(r.balance), committedUnits: String(s.committed) };
+      const reserved = opts.forRequest ? 0n : (reserves.get(chain) ?? 0n);
+      if (r.balance - s.committed - reserved < amount) {
+        return {
+          ok: false,
+          reason: "insufficient",
+          balanceUnits: String(r.balance),
+          committedUnits: String(s.committed),
+          ...(reserved > 0n ? { reservedUnits: String(reserved) } : {}),
+        };
       }
       return { ok: true };
     },

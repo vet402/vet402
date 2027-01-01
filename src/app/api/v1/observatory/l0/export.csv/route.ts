@@ -19,7 +19,8 @@ const RL_LIMIT = 6;
 const RL_WINDOW_MS = 60_000;
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+// 2027-01-01 に本番で初めの読みが 30 秒を超えて 504。続けて読むと 10〜19 秒（約 42 MB）。書き出しの順番の札（60 秒）より短くする。
+export const maxDuration = 55;
 
 export async function GET(request: NextRequest) {
   const ip = getClientIp(request) ?? "unknown";

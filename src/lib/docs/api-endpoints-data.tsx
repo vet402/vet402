@@ -939,7 +939,7 @@ allow:
   {
     method: "POST",
     path: "/api/v1/delivery/annotate",
-    note: "Add `delivery` to up to 100 Bazaar discovery items per request. Key-less, 30/min. Body limit 2 MiB. Same counts as by-resource for each item `resource` URL.",
+    note: "Add `delivery` to up to 100 Bazaar discovery items per request. Key-less, 30/min. Body limit 2 MiB. Same counts as by-resource for each item `resource` URL, or `url` when the item has no `resource`.",
     request: `{ "items": [{ "resource": "https://api.example.com/v1/data", "extensions": { "bazaar": { "info": { "input": { "method": "GET" } } } } }] }`,
     response: `{
   "items": [{
