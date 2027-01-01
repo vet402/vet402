@@ -112,9 +112,12 @@ export function catalogSiblingShadowMatchForCatalog(
   const catHash = catalogDeclarationHash(catalogDeclaredSchema);
   if (catHash === null) return null;
   const shadow = l2Detail?.catalogSibling;
-  if (shadow && shadow.declarationHash === catHash && shadow.status === "match") return true;
-  if (shadow && shadow.declarationHash === catHash && shadow.status === "mismatch") return false;
-  if (shadow && shadow.declarationHash === catHash && shadow.status != null && shadow.status !== "match") return null;
+  if (shadow && shadow.status != null) {
+    if (shadow.declarationHash === catHash && shadow.status === "match") return true;
+    if (shadow.declarationHash === catHash && shadow.status === "mismatch") return false;
+    // 照合できなかった記録（hash 無しを含む）は支えにしない。本文の先頭へ進むのは、宣言が後で変わった時だけ
+    if (shadow.declarationHash === catHash || shadow.declarationHash == null) return null;
+  }
   const head = bodyHeadCompleteJson(opts?.bodyHead);
   if (!head) return null;
   try {

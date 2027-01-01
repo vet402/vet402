@@ -120,7 +120,7 @@ export const PAY_TO_SANCTIONS_BLOCK_RULES_ROW = { version: "2026-12-31.1", effec
  * 2027-01-01.1: 兄弟の購入に影で残した目録照合、または切れていない bodyHead の読み直しで、目録の必須キーを
  * 満たしたと l2_conform に読む（402 の見本 match だけでは not_checked のままだった形）。
  */
-export const L2_CATALOG_SIBLING_SHADOW_RULES_ROW = { version: "2027-01-01.1", effectiveAtUtc: "2027-01-01T12:00:00.000Z" } as const;
+export const L2_CATALOG_SIBLING_SHADOW_RULES_ROW = { version: "2027-01-01.1", effectiveAtUtc: "2027-01-01T03:00:00.000Z" } as const;
 
 /** l2ExampleMismatch の材料を decidePayer に渡す前の版の門。発効より前の時刻で計算する答えには渡さない。 */
 export function l2ExampleMismatchAt(material: boolean | undefined, now: Date): boolean {

@@ -1218,6 +1218,11 @@ function siblingEvidenceEndpointIdsOf(
   };
 }
 
+/** 兄弟を外した読み直し（1件）では必ず false になり、読み直しは1回で止まる。 */
+export function shouldReloadSellerFactsWithoutSiblings(sides: unknown, purchaseEndpointCount: number): boolean {
+  return sides === null && purchaseEndpointCount > 1;
+}
+
 export function sellerFactsFallbackOpts(opts: LoadSellerFactsOptions | undefined): LoadSellerFactsOptions {
   return { ...(opts ?? {}), includeSiblingPurchases: false };
 }
@@ -1565,7 +1570,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   ]);
   // 2026-12-16: 分類（sides）を読めなかったとき、兄弟行の購入をこの出品の宣言で分類しない。兄弟を合わせずに読み直す
   // （この出品だけで読むのと同じ結果。sides が読めないのは稀で、読み直しはそのときだけ）。
-  if (sides === null && purchaseEndpointIds.length > 1) {
+  if (shouldReloadSellerFactsWithoutSiblings(sides, purchaseEndpointIds.length)) {
     return loadSellerFacts(endpointUuid, sellerFactsFallbackOpts(opts));
   }
   const { demandRows: demandShapeRows, ...settlements30d } = settlementWindow;

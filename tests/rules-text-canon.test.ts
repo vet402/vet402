@@ -137,3 +137,11 @@ test("監査 4 回目: npm に出す MCP の dist も、src の生成物と同�
   };
   assert.equal(lit(distText), lit(srcText), "cd packages/mcp-server && npm run build");
 });
+
+test("影の文は発効の前の生成に出ず、後の生成に出る。listings に古い言い回しが残らない", () => {
+  const phrase = "when the row vet402 paid through names no required output keys";
+  const t = Date.parse(L2_CATALOG_SIBLING_SHADOW_RULES_ROW.effectiveAtUtc);
+  for (const f of renderAll(ROOT, new Date(t - 3_600_000))) assert.equal(f.expected.replace(/\s+/g, " ").includes(phrase), false, f.path);
+  for (const f of renderAll(ROOT, new Date(t + 1_800_000))) assert.equal(f.expected.replace(/\s+/g, " ").includes(phrase), true, f.path);
+  assert.equal(read("data/listings/openapi.json").includes("when a purchase checked the body against an output example in the live 402"), false);
+});

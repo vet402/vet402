@@ -4,12 +4,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   assembleSellerFacts,
   l1NotCountedOf,
   l1TimelineOf,
   l0UnverifiedCauseOf,
   sellerFactsFallbackOpts,
+  shouldReloadSellerFactsWithoutSiblings,
   type PurchaseInput,
   type SellerFactsInput,
 } from "@/lib/decision/seller-facts";
@@ -282,4 +284,23 @@ test("上限以上の完全 JSON は bodyHead から ALLOW にしない", () => 
 test("body_over_cap の影は match にしない", () => {
   const shadow = catalogSiblingL2Shadow(PACKLENS_CATALOG, PACKLENS_BODY, "application/json", "body_over_cap");
   assert.notEqual(shadow?.status, "match");
+});
+
+test("照合に失敗した記録は、完全な bodyHead があっても支えにしない", () => {
+  for (const catalogSibling of [
+    { declarationHash: null, status: "not_checked", reason: "catalog_read_failed" as const, missing: [] },
+    { declarationHash: catalogDeclarationHash(PACKLENS_CATALOG), status: "not_checked", reason: null, missing: [] },
+  ]) {
+    const { d } = decide(siblingPurchase({ bodyHead: PACKLENS_BODY, l2Detail: { ...siblingPurchase().l2Detail!, catalogSibling } }));
+    assert.equal(d.recommendation, "WARN");
+    assert.equal(d.reason_codes.includes("l2_conform"), false);
+  }
+});
+
+test("sides が落ち続けても、読み直しは兄弟を外した1回で止まる", () => {
+  const src = readFileSync("src/lib/decision/seller-facts.ts", "utf8");
+  assert.match(src, /if \(shouldReloadSellerFactsWithoutSiblings\(sides, purchaseEndpointIds\.length\)\) \{\s*return loadSellerFacts\(endpointUuid, sellerFactsFallbackOpts\(opts\)\);/);
+  assert.equal(shouldReloadSellerFactsWithoutSiblings(null, 2), true);
+  assert.equal(shouldReloadSellerFactsWithoutSiblings(null, 1), false);
+  assert.equal(shouldReloadSellerFactsWithoutSiblings({}, 2), false);
 });
