@@ -22,7 +22,10 @@ export function walletPageProblems(page: string, imported: string[]): string[] {
   if (!all.some((s) => SIGNS.test(s))) return [];
   const out: string[] = [];
   if (!SWITCHES.test(src)) out.push("asks for a signature without moving the wallet to the chain first");
-  if (!all.some((s) => /EIP712Domain/.test(s))) out.push("builds typed data without types.EIP712Domain");
+  const usesTypedData = all.some((s) => /\beth_signTypedData|\bethSignTypedDataV4\b/.test(s));
+  if (usesTypedData && !all.some((s) => /EIP712Domain/.test(s))) {
+    out.push("builds typed data without types.EIP712Domain");
+  }
   if (!/\bethWatch\s*\(/.test(src)) out.push("does not follow account changes made in the wallet");
   if (ONE_WALLET.test(src)) out.push("reads one wallet only, so a person with two wallets cannot pick");
   return out;
@@ -52,7 +55,15 @@ test("every page that asks a wallet for a signature switches the chain, names th
     assert.deepEqual(walletPageProblems(src, importsOf(src)), [], file);
   }
   // 走査が空振りしていないこと。画面を足したらここにも足す。
-  assert.deepEqual(pages.sort(), ["src/app/approve/[id]/ApproveWallet.tsx", "src/components/sellers/SellerPlanBrowserPay.tsx"]);
+  assert.deepEqual(
+    pages.sort(),
+    [
+      "src/app/approve/[id]/ApproveWallet.tsx",
+      "src/app/inv/[id]/pay/InvoicePayWallet.tsx",
+      "src/app/request/RequestPayment.tsx",
+      "src/components/sellers/SellerPlanBrowserPay.tsx",
+    ],
+  );
 });
 
 test("the guard catches a page without the switch, without the domain fields, and one that only mentions them in a comment", () => {

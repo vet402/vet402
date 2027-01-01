@@ -1938,10 +1938,10 @@ export const paymentAuthorizations = pgTable(
       .on(t.bindingValue)
       .where(sql`${t.product} = 'pro_usdc' AND ${t.bindingKind} = 'account' AND ${t.state} IN ('received', 'settling', 'pending')`),
     check("payment_authorizations_rail_check", sql`${t.rail} IN ('x402_exact', 'mpp_push', 'mpp_pull')`),
-    check("payment_authorizations_product_check", sql`${t.product} IN ('paid_check', 'pro_usdc', 'paid_find')`),
+    check("payment_authorizations_product_check", sql`${t.product} IN ('paid_check', 'pro_usdc', 'paid_find', 'invoice')`),
     check("payment_authorizations_facilitator_check", sql`${t.facilitator} IN ('cdp', 'circle', 'none')`),
     check("payment_authorizations_value_check", sql`${t.valueAtomic} > 0`),
-    check("payment_authorizations_binding_kind_check", sql`${t.bindingKind} IN ('target', 'account')`),
+    check("payment_authorizations_binding_kind_check", sql`${t.bindingKind} IN ('target', 'account', 'invoice')`),
     check("payment_authorizations_origin_check", sql`${t.origin} IN ('request', 'first_sight')`),
     check("payment_authorizations_state_check", sql`${t.state} IN ('received', 'settling', 'pending', 'released', 'settled', 'failed')`),
     check("payment_authorizations_settle_calls_check", sql`${t.settleCalls} BETWEEN 0 AND 4`),
@@ -1967,6 +1967,67 @@ export const paymentAuthorizations = pgTable(
     check("payment_authorizations_fulfilled_check", sql`${t.fulfilledAt} IS NULL OR ${t.state} IN ('settled', 'pending')`),
   ],
 );
+
+/**
+ * invoices（2027-01-01 S7-1）— 店の請求。SQL: scripts/sql/2027-01-01-invoices.sql
+ */
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: uuid("id").primaryKey(),
+    sellerId: uuid("seller_id").notNull(),
+    network: text("network").notNull(),
+    asset: text("asset").notNull(),
+    payTo: text("pay_to").notNull(),
+    amountAtomic: numeric("amount_atomic", { precision: 78, scale: 0 }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    status: text("status").notNull(),
+    boundPaymentKey: text("bound_payment_key"),
+    paidTx: text("paid_tx"),
+    paidPayer: text("paid_payer"),
+    offerKid: text("offer_kid"),
+    merchantText: text("merchant_text").notNull().default(""),
+    refundTx: text("refund_tx"),
+    cancelReason: text("cancel_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("invoices_bound_payment_key_uq").on(t.boundPaymentKey).where(sql`${t.boundPaymentKey} IS NOT NULL`),
+    index("invoices_seller_status_expires_idx").on(t.sellerId, t.status, t.expiresAt),
+    check("invoices_asset_lower", sql`${t.asset} = lower(${t.asset})`),
+    check("invoices_pay_to_lower", sql`${t.payTo} = lower(${t.payTo})`),
+    check("invoices_amount_check", sql`${t.amountAtomic} > 0`),
+    check(
+      "invoices_status_check",
+      sql`${t.status} IN ('draft', 'open', 'settling', 'paid', 'expired', 'cancelled')`,
+    ),
+    check(
+      "invoices_paid_fields_check",
+      sql`(${t.status} = 'paid') = (${t.paidTx} IS NOT NULL AND ${t.paidPayer} IS NOT NULL AND ${t.boundPaymentKey} IS NOT NULL)`,
+    ),
+    check("invoices_open_no_bound_key", sql`${t.status} <> 'open' OR ${t.boundPaymentKey} IS NULL`),
+    check("invoices_settling_has_bound_key", sql`${t.status} <> 'settling' OR ${t.boundPaymentKey} IS NOT NULL`),
+    check(
+      "invoices_cancelled_at_check",
+      sql`(${t.status} = 'cancelled') = (${t.cancelledAt} IS NOT NULL AND ${t.cancelReason} IS NOT NULL)`,
+    ),
+    check("invoices_merchant_text_len", sql`char_length(${t.merchantText}) <= 2000`),
+    check(
+      "invoices_cancel_reason_check",
+      sql`${t.cancelReason} IS NULL OR ${t.cancelReason} IN ('seller', 'wallet_blocked')`,
+    ),
+  ],
+);
+
+/** invoice_sweep_marks（2027-01-01 S7-1 r5）— 認可ごとの見回り印。SQL: scripts/sql/2027-01-01-invoices.sql */
+export const invoiceSweepMarks = pgTable("invoice_sweep_marks", {
+  paymentKey: text("payment_key").primaryKey(),
+  lastSweepAt: timestamp("last_sweep_at", { withTimezone: true }).notNull(),
+  terminalPaymentSeenAt: timestamp("terminal_payment_seen_at", { withTimezone: true }),
+});
 
 /** payment_resolve_runs（2026-12-11 D1 B2）— 解決の定時（B4）の 1 回ごとの記録。SQL: scripts/sql/2026-12-11-payment-core.sql */
 export const paymentResolveRuns = pgTable("payment_resolve_runs", {
