@@ -37,8 +37,9 @@ import {
 } from "@/lib/db/schema";
 
 const dialect = new PgDialect();
-const NOW = new Date("2026-12-19T00:00:00.000Z");
+const NOW = new Date();
 const SINCE = new Date(NOW.getTime() - 30 * 86_400_000);
+const daysBefore = (d: number) => new Date(NOW.getTime() - d * 86_400_000);
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 function installTestKey() {
@@ -86,9 +87,9 @@ function weatherListing(id: string, origin: string, path: string, status = "acti
     description: "weather",
     network: "eip155:8453",
     status,
-    lastSeenAt: status === "active" ? NOW : new Date("2026-12-10T00:00:00.000Z"),
-    delistedAt: status === "active" ? null : new Date("2026-12-10T00:00:00.000Z"),
-    firstSeenAt: new Date("2026-11-01T00:00:00.000Z"),
+    lastSeenAt: status === "active" ? NOW : daysBefore(5),
+    delistedAt: status === "active" ? null : daysBefore(5),
+    firstSeenAt: daysBefore(35),
   };
 }
 
@@ -301,9 +302,9 @@ const WINDOW_ROWS = [
     id: "R-status-delisted-in-window",
     listing: {
       status: "delisted",
-      lastSeenAt: new Date("2026-12-10T00:00:00.000Z"),
-      delistedAt: new Date("2026-12-10T00:00:00.000Z"),
-      firstSeenAt: new Date("2026-11-01T00:00:00.000Z"),
+      lastSeenAt: daysBefore(5),
+      delistedAt: daysBefore(5),
+      firstSeenAt: daysBefore(35),
     },
     want: true,
   },
@@ -311,9 +312,9 @@ const WINDOW_ROWS = [
     id: "R-status-delisted-before-window",
     listing: {
       status: "delisted",
-      lastSeenAt: new Date("2026-10-01T00:00:00.000Z"),
-      delistedAt: new Date("2026-10-01T00:00:00.000Z"),
-      firstSeenAt: new Date("2026-09-01T00:00:00.000Z"),
+      lastSeenAt: daysBefore(45),
+      delistedAt: daysBefore(45),
+      firstSeenAt: daysBefore(60),
     },
     want: false,
   },
