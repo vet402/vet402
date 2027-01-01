@@ -141,7 +141,7 @@ const SURFACES: Surface[] = [
     },
     internalImpl: {
       "src/lib/decision/decide.ts": {
-        fields: ["catalog_pay_to", "terms_by_network", "per_listing_settlement_readable", "shared_listing_payee"],
+        fields: ["catalog_pay_to", "terms_by_network", "shared_listing_payee"],
         why: "decide() の戻りだけ。REST/MCP/SDK の公開応答は presentDecision が除外する。protect 登録照合と共有掲載の公開赤化の内部材料。",
       },
     },

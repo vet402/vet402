@@ -28,7 +28,7 @@ export function redactSellerFactsForPublic(facts: SellerFacts): SellerFacts {
   return out;
 }
 
-export function othersForPublic(facts: SellerFacts, shared: SharedListingPayeeRead): Others30d | null {
+export function othersForPublic(facts: unknown, shared: SharedListingPayeeRead): Others30d | null {
   if (!perListingSettlementReadable(shared)) return null;
   return othersOf(facts);
 }

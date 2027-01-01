@@ -119,12 +119,10 @@ test("presentDecision: 非共有の facts は 1 バイトも変わらない", ()
     disclaimer: "d",
     alternatives: [],
     inputShapeHash: null,
-    per_listing_settlement_readable: true,
-    shared_listing_payee: false,
   };
   const out = presentDecision(d, { includeScore: false });
   assert.deepEqual(out.facts, facts);
-  assert.equal("per_listing_settlement_readable" in out, false);
+  assert.equal("shared_listing_payee" in out, false);
 });
 
 test("presentDecision: 共有では決済欄を落とす", () => {
@@ -158,12 +156,14 @@ test("presentDecision: 共有では決済欄を落とす", () => {
     disclaimer: "d",
     alternatives: [],
     inputShapeHash: null,
-    per_listing_settlement_readable: false,
     shared_listing_payee: true,
   };
   const out = presentDecision(d, { includeScore: false });
   assert.equal("settlement_30d_real" in (out.facts as SellerFacts), false);
   assert.equal((out.facts as SellerFacts).wash_dominated, false);
+  assert.equal("shared_listing_payee" in out, false);
+  const unknown = presentDecision({ ...d, shared_listing_payee: null }, { includeScore: false });
+  assert.equal("settlement_30d_real" in (unknown.facts as SellerFacts), false);
 });
 
 test("判定は共有でも変わらない（facts の数は内部のまま）", () => {
@@ -184,4 +184,26 @@ test("共有の文は summary だけが言い、組み立て用の欄は REST �
   assert.deepEqual(withoutSharedListingNote(out), { a: 1, others_30d: { payments: 1 } });
   const { checkSellerOutput } = await import("@/lib/mcp/schemas");
   assert.equal("shared_listing_others_note" in checkSellerOutput.shape, false);
+});
+
+test("読みに失敗した時は分からない扱いで、件数だけを外し、ほかの欄は残す", async () => {
+  const { readSharedListingPayee } = await import("@/lib/decision/shared-listing-payee");
+  const { publicSellerFacts } = await import("@/lib/decision/per-listing-settlement-public");
+  const shared = await readSharedListingPayee({ execute: async () => { throw new Error("connection reset"); } }, "00000000-0000-4000-8000-000000000099");
+  assert.equal(shared, null);
+  const facts = baseFacts();
+  const pub = publicSellerFacts(facts, shared);
+  assert.equal("settlement_30d_real" in pub, false);
+  assert.equal("demand_shape" in pub, false);
+  assert.equal(pub.wash_dominated, facts.wash_dominated);
+  assert.deepEqual(pub.l1, facts.l1);
+});
+
+test("要約: 共有なら同じ欄に文、共有でなければ従来の文、分からない時は欄なし", async () => {
+  const { othersText } = await import("@/lib/answer-summary/others");
+  const { SHARED_LISTING_OTHERS_MESSAGE } = await import("@/lib/decision/per-listing-settlement-public");
+  const src = (await import("node:fs")).readFileSync("src/lib/answer-summary/before-pay.ts", "utf8");
+  assert.match(src, /input\.shared_listing_others_note\s*\? \{ others_30d: input\.shared_listing_others_note \}\s*: input\.others_30d\s*\? \{ others_30d: othersText\(input\.others_30d\) \}\s*: \{\}/);
+  assert.equal(typeof othersText, "function");
+  assert.match(SHARED_LISTING_OTHERS_MESSAGE, /same payTo and price\.$/);
 });

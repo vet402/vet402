@@ -1,3 +1,20 @@
 ## 2027-01-01 共有 payTo・価格の掲載では掲載単位の外部決済件数を公開しない
 
-同じ payee_id で同じ網・額・資産の別 resource 掲載があるとき、索引の endpoint_id 付き件数は「この URL への支払い」と言えない。`sharedListingPayeeForEndpoint` で EXISTS 検出し、判定は内部 facts のまま、`presentDecision` と facts ルート・check・find・MCP で決済欄と `others_30d` を落とす（wash_dominated はそのまま）。説明文は `SHARED_LISTING_OTHERS_MESSAGE`。OpenAPI / SDK の SellerFacts で決済フィールドは省略可。
+送金は URL を名乗らない。同じ payee_id の active な掲載に、同じ網（base と eip155:8453 は同じ）・同じ額・同じ資産（EVM は小文字）で違う resource_id がある時、索引の endpoint_id 付き件数は「この URL への支払い」と言えない。
+
+- `sharedListingPayeeForEndpoint` は payee_id の等号で兄弟を最大 501 行読み、その範囲だけ一致を見る。一致あり＝共有。読み切って一致なし・価格や受取先が無い＝共有でない。上限まで読んで一致なし・読みの失敗＝分からない。
+- 共有と分からない時は、件数を公開の答えに出さない。共有の時だけ、件数のあった所に `SHARED_LISTING_OTHERS_MESSAGE` を出す。
+- 判定・理由・並び・wash_dominated に渡す値は変えない。公開へ出す直前に外す。`decide` は共有か分からない時だけ DecisionResult に印を付け、`presentDecision` が落とす。
+
+| 出す所 | 欄 | 扱い |
+|---|---|---|
+| `GET /observatory/endpoints/:id/facts`（`publicSellerFacts`） | `settlement_30d_*`・`unique_payers_30d_real`・`demand_shape` | 省く |
+| `GET /resources/:id/decision`・日次の判定の写し（`presentDecision`） | 同じ | 省く |
+| `/check` と MCP `check_x402_seller` | `others_30d`・`summary.record.others_30d` | 数は省く。要約の欄に文 |
+| `/find` と MCP `find_x402_sellers` | `others_30d` | 省く。理由は答えに1回だけ付く `OTHERS_NOTE` が言う |
+| payee ロールの判定 | なし | 買い手の facts で、掲載の件数を持たない |
+| 売り手単位・全体の合計 | 合計 | 変えない。受取先への送金の合計は正しい |
+
+欄の無い表し方は省略。`others_30d` は MCP の出力で元から optional。SellerFacts の5欄は OpenAPI と SDK の型で必須だったので、この変更で任意にした（SDK の型は実行時に残らない）。
+
+verified: unit, integration

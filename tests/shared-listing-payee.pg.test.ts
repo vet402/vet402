@@ -2,7 +2,6 @@
 // TEST_DATABASE_URL=postgres://localhost/cur_sread timeout 300 npx tsx --test --test-force-exit --test-concurrency=1 tests/shared-listing-payee.pg.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
 import { sql } from "drizzle-orm";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
@@ -97,7 +96,64 @@ if (!TEST_DB) {
     const db = getDb()!;
     await db.execute(sql`TRUNCATE x402_endpoints`);
     const a = await insertEndpoint(db, 40, { payee_id: null });
-    assert.equal(await sharedListingPayeeForEndpoint(db, a), null);
+    assert.equal(await sharedListingPayeeForEndpoint(db, a), false);
+  });
+
+  test("価格が無い掲載・網だけ違う掲載は共有でない", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sharedListingPayeeForEndpoint } = await import("@/lib/decision/shared-listing-payee");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints`);
+    const noPrice = await insertEndpoint(db, 50, { price_amount: null });
+    assert.equal(await sharedListingPayeeForEndpoint(db, noPrice), false);
+    assert.equal(await sharedListingPayeeForEndpoint(db, "00000000-0000-4000-8000-000000000099"), null, "行が無い");
+    const a = await insertEndpoint(db, 60, { network: "eip155:8453" });
+    await insertEndpoint(db, 61, { network: "eip155:1" });
+    assert.equal(await sharedListingPayeeForEndpoint(db, a), false);
+  });
+
+  test("自分が掲載を終えていても、同じ額の active な別 URL があれば共有。無ければ共有でない", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sharedListingPayeeForEndpoint } = await import("@/lib/decision/shared-listing-payee");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints`);
+    const a = await insertEndpoint(db, 70, { status: "delisted" });
+    assert.equal(await sharedListingPayeeForEndpoint(db, a), false);
+    await insertEndpoint(db, 71);
+    assert.equal(await sharedListingPayeeForEndpoint(db, a), true);
+  });
+
+  test("公開の口: 共有なら REST の check・MCP の check・decision に件数が無く、要約が理由を言う。共有でなければ件数が出る", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { decide, invalidateDecisionCache, presentDecision } = await import("@/lib/decision/decide");
+    const { SHARED_LISTING_OTHERS_MESSAGE } = await import("@/lib/decision/per-listing-settlement-public");
+    const { checkSellerBundle } = await import("@/lib/mcp/tools");
+    const { resourceId } = await import("@/lib/ids/canonical");
+    const { productionMcpDeps } = await import("@/lib/mcp/deps");
+    const { beforePaySummary } = await import("@/lib/answer-summary/before-pay");
+    const { withoutOthers, withoutSharedListingNote } = await import("@/lib/api/check-answer-notes");
+    const db = getDb()!;
+    for (const shared of [true, false]) {
+      await db.execute(sql`TRUNCATE x402_endpoints CASCADE`);
+      const rid = (i: number) => resourceId("GET", `https://ex.example/${i}`);
+      const a = await insertEndpoint(db, 80, { resource_id: rid(80) });
+      if (shared) await insertEndpoint(db, 81, { resource_id: rid(81) });
+      invalidateDecisionCache();
+      const d = await decide({ role: "payer", observatoryId: a, operatorBlacklist: false, skipScore: true });
+      assert.ok(d);
+      const pub = presentDecision(d, { includeScore: false });
+      assert.equal("settlement_30d_real" in pub.facts!, !shared);
+      assert.equal("shared_listing_payee" in pub, false);
+      const { seller } = await checkSellerBundle(productionMcpDeps(), { url: "https://ex.example/80", method: "GET" });
+      assert.equal(seller.not_in_catalog, false);
+      assert.equal("others_30d" in seller, !shared);
+      const said = beforePaySummary(seller).record?.others_30d;
+      if (shared) assert.equal(said, SHARED_LISTING_OTHERS_MESSAGE);
+      else assert.match(String(said), /^No payment from others seen/);
+      for (const body of [withoutOthers(seller), withoutSharedListingNote(seller)]) {
+        assert.equal("shared_listing_others_note" in body, false);
+      }
+    }
   });
 
   test("同じ受取先の掲載が多くても、上限で止まり payee_id の索引で引く", async () => {

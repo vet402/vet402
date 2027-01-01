@@ -78,7 +78,7 @@ import type { L1Timeline } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 import { pickL0Probes, siblingL0EndpointMatchSql, type L0SiblingProbeMaterial } from "./l0-sibling";
 import { LISTED_PAYTO_RULES_ROW } from "./rules-version";
-import { sharedListingPayeeForEndpoint, type SharedListingPayeeRead } from "./shared-listing-payee";
+import { readSharedListingPayee, type SharedListingPayeeRead } from "./shared-listing-payee";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
 export { pickL0Probes, L0_SIBLING_READING_NOTE } from "./l0-sibling";
 
@@ -1524,11 +1524,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
              attempted_ts DESC, id DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
   `);
   const settlements30dP = getSettlementWindowData({ endpointId: endpointUuid });
-  const sharedListingPayeeP = sharedListingPayeeForEndpoint(db, endpointUuid).catch((e: unknown) => {
-    // 共有か分からないだけ。件数を出さず、答えは返す
-    logServerErrorSafe("decision.shared_listing_payee", e);
-    return null;
-  });
+  const sharedListingPayeeP = readSharedListingPayee(db, endpointUuid);
 
   const [
     probeRowsRaw,
