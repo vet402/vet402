@@ -155,7 +155,7 @@ if (!TEST_DB) {
 
     const retestId = await mkRetest();
     await insertPurchase(retestId, FULL_BODY);
-    let loaded = await loadSellerFacts(catalogEp.id, { includeSiblingPurchases: true, decisionAt: decideAt });
+    const loaded = await loadSellerFacts(catalogEp.id, { includeSiblingPurchases: true, decisionAt: decideAt });
     assert.ok(loaded);
     const dAllow = await decideEp();
     assert.ok(dAllow);
