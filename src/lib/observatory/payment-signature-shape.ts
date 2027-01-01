@@ -2,6 +2,7 @@
  * x402 v2 PAYMENT-SIGNATURE shape: seller challenge extensions and paid-answer patterns
  * that mean vet402 sent the wrong payment envelope (not a seller refusal).
  */
+import { randomBytes } from "node:crypto";
 import net from "node:net";
 import {
   challengeResourceFieldPresent,
@@ -272,6 +273,23 @@ export function paymentIdentifierExtensions(
     throw new Error("payment_identifier_id_shape");
   }
   return { "payment-identifier": { info: { id } } };
+}
+
+/**
+ * One-time material for a purchase whose header is completed only after signing (Solana, XRPL, Stellar, Hedera).
+ * Drawn and checked before signing, so building the identifier cannot fail after the money is live.
+ */
+export function newPaymentIdentifierMaterial(challenge: { bodyText: string; headers: Headers }): string {
+  const material = randomBytes(32).toString("hex");
+  try {
+    assertPaymentIdentifierBuildable(material, challenge);
+    return material;
+  } catch {
+    // A seller that caps the length below 64 characters.
+    const short = material.slice(0, 32);
+    assertPaymentIdentifierBuildable(short, challenge);
+    return short;
+  }
 }
 
 /** Probe whether any realistic one-time material can satisfy the seller pattern (before gateway sign). */
