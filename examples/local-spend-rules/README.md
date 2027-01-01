@@ -6,7 +6,7 @@ A payment that was created counts toward the caps, even if the seller never sett
 
 Save the following as `rules.json` with mode `0600`. The loader rejects the file when the group or others can write it, or when they can write the directory that contains it.
 
-Write each `perHost` key as the host alone in URL form, for example `seller.example` or `xn--bcher-kva.example`, and each `perResourceId` key as the full URL in the form `new URL(url).href` prints. The loader rejects the file when a key is spelled in a way no payment can match.
+Write each `perHost` key as the host the URL parser gives, without a port or a trailing dot, for example `seller.example`, `xn--bcher-kva.example`, `127.0.0.1` or `[::1]`. Write each `perResourceId` key as the full URL with that host, including the path and query, and leave out user names, passwords, the fragment and a default port. For `https://u:p@Seller.Example.:443/api#top` the key is `https://seller.example/api`. The loader rejects the file when a key is spelled any other way.
 
 ```bash
 cd examples/local-spend-rules

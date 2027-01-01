@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync, chmodSync } from "node:fs";
+import { readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { x402Client } from "@x402/fetch";
 import { getAddress } from "viem";
 import { spendLedgerRequestKey, ledgerTestnetForNetwork } from "@vet402/sdk";
-import { canonicalPayTo } from "../src/usdc-payment.ts";
+import { canonicalPayTo, canonicalResourceUrl } from "../src/usdc-payment.ts";
 import { parseSpendRulesFileJson } from "../src/load-spend-rules-file.ts";
 import { withSpendRules, probeSpendRules, createSpendRulesServices } from "../src/hook.ts";
 import {
@@ -570,3 +570,18 @@ for (const [name, field, key, url, reason] of capCases) {
     }
   });
 }
+
+test("the README example shows the key that a payment matches", () => {
+  const readme = readFileSync(join(__dirname, "../README.md"), "utf8");
+  const shown = /For `([^`]+)` the key is `([^`]+)`/.exec(readme);
+  assert.ok(shown);
+  const [, url, key] = shown;
+  assert.equal(canonicalResourceUrl(url!), key);
+  assert.equal(fileWith("perResourceId", url!), null);
+  assert.notEqual(fileWith("perResourceId", key!), null);
+  const hosts = /for example ((?:`[^`]+`(?:, | or )?)+)\. Write each `perResourceId`/.exec(readme);
+  assert.ok(hosts);
+  const listed = [...hosts[1]!.matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
+  assert.equal(listed.length, 4);
+  for (const host of listed) assert.notEqual(fileWith("perHost", host), null, host);
+});
