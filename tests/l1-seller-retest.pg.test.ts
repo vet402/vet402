@@ -980,6 +980,31 @@ if (!TEST_DB) {
     assert.ok(pack, "bundle read the row");
   });
 
+  test("seller receipt header: the whole signed value is on the purchase row and in no public output", async () => {
+    await seedOnlyPending([catalog[2]!.id]);
+    const receipt = Buffer.from(JSON.stringify({ v: "receipt-test", pad: "r".repeat(1500), signature: "sig-test" })).toString("base64");
+    const withReceipt = async (u: string, init?: RequestInit) => {
+      const res = await fetchImpl(u, init);
+      const h = new Headers(init?.headers);
+      if (!h.has("PAYMENT-SIGNATURE") && !h.has("X-PAYMENT")) return res;
+      const headers = new Headers(res.headers);
+      headers.set("Payment-Receipt", receipt);
+      return new Response(res.body, { status: res.status, headers });
+    };
+    const s = await runSeller({ fetchImpl: withReceipt });
+    assert.equal(s.attempted, 1, JSON.stringify(s));
+    const rows = (await rowsForRequest(catalog[2]!.id)).filter((r) => r.authNonce !== null);
+    assert.equal(rows.length, 1);
+    const meta = rows[0]!.rawResponseMeta as { responseHeaders?: Record<string, string> };
+    assert.equal(meta.responseHeaders?.["payment-receipt"], receipt);
+    const { readLedgerExportRows } = await import("@/lib/observatory/ledger-export");
+    const { readPurchaseForEvidencePack } = await import("@/lib/observatory/evidence-pack");
+    const exp = await readLedgerExportRows(db, { kind: "rolling_days", days: 366 }, { includeErc8004Agent: true, includeAsyncResult: true, includeDelivery: true });
+    const pack = await readPurchaseForEvidencePack(db, rows[0]!.id);
+    assert.ok(exp.rows.length >= 1 && pack, "both public readers read the row");
+    assert.equal(JSON.stringify([exp, pack]).includes(receipt.slice(0, 40)), false);
+  });
+
   test("as-sent: a re-measure vet402 chose itself (requestedBy vet402) records nothing extra", async () => {
     await clearPurchases();
     const own = [{ ...catalog[0]!, id: "test-seller-retest-own", requestedBy: "vet402" as const }];
