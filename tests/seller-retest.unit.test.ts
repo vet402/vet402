@@ -170,6 +170,9 @@ test("blockscout celo request is on the seller retest list and Base requests sta
     "x402-weather-2026-12-30-celo-markets",
     "bazaar-rank-2026-12-30-celo-weather",
     "agent402-2026-12-30-celo-climate",
+    "sipiteno-2027-01-01-fx-rate",
+    "sipiteno-2027-01-01-x402-jokes",
+    "sipiteno-2027-01-01-x402-define",
   ].sort());
   for (const row of SELLER_RETEST_REQUESTS.filter((r) => m3CeloIds.includes(r.id))) {
     // Celo の M3 の1回は 1 セント（10000）まで。全体の上限 MAX_PER_PURCHASE_UNITS（$1）とは別の、この表だけの線。
