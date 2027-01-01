@@ -212,6 +212,31 @@ test("(e4) 発効前の exampleQuerySibling + shadow match でも WARN", () => {
   assert.equal(d.recommendation, "WARN");
 });
 
+test("(e5b) exampleQuerySibling は影の declarationHash が今の出品と違うと WARN", () => {
+  const example = { result: "ok" };
+  const exHash = sha(example);
+  const sib: PurchaseInput = {
+    ...l2Row(2, "match", { declHash: exHash }),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: SIB,
+    l2Detail: {
+      missing: [],
+      declarationHash: exHash,
+      responseHash: "r-ex",
+      reason: null,
+      liveOutputExample: { exampleHash: exHash },
+      catalogSibling: { declarationHash: "0".repeat(64), status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d } = decideInput([sib], {
+    siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(d.recommendation, "WARN");
+});
+
 test("(e5) 例クエリ兄弟の最新 mismatch は古い match へ降りない", () => {
   const catHash = sha(DECL);
   const mk = (h: number, l2Schema: string, status: string): PurchaseInput => ({

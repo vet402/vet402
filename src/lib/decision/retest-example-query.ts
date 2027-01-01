@@ -5,7 +5,6 @@
 // ============================================================
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { declaredRequestUrlFromDoc } from "@/lib/observatory/declared-input-rules";
-import { catalogDeclarationHash, catalogDeclaresOutput, catalogRequiredMarks } from "@/lib/observatory/l2-check";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export const DECISION_RETEST_EXAMPLE_QUERY_FLAG = "DECISION_RETEST_EXAMPLE_QUERY";
@@ -115,32 +114,6 @@ export function retestExampleQueryMatches(listing: RetestExampleListing, retest:
   const want = canonicalUrl(expected.url);
   const got = canonicalUrl(retest.canonicalUrl);
   return Boolean(want && got && want.url === got.url);
-}
-
-export type RetestExampleCatalogCandidate = RetestExampleListing & { declaredSchema: unknown };
-
-/**
- * 測り直しの行に対し、retestExampleQueryMatches が成り立つ目録を 1 件に決めて宣言を返す。
- * 候補が 2 件以上で宣言ハッシュが食い違うときは null（記録しない）。
- */
-export function pickRetestExampleCatalogDeclaredSchema(
-  catalogRows: readonly RetestExampleCatalogCandidate[],
-  retest: RetestExampleCandidate,
-): unknown | null {
-  const matched: RetestExampleCatalogCandidate[] = [];
-  for (const listing of catalogRows) {
-    if (retestExampleQueryMatches(listing, retest)) matched.push(listing);
-  }
-  if (matched.length === 0) return null;
-  const hashes = new Set(
-    matched.map((m) => catalogDeclarationHash(m.declaredSchema)).filter((h): h is string => typeof h === "string"),
-  );
-  if (hashes.size > 1) return null;
-  const schema = matched[0]!.declaredSchema;
-  if (!catalogDeclaresOutput(schema)) return null;
-  const marks = catalogRequiredMarks(schema);
-  if (marks === null || marks.length === 0) return null;
-  return schema;
 }
 
 /** DB の retest_example_candidates を配列に読む。壊れている・型が違うときは空（判定は続行）。 */

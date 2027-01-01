@@ -19,30 +19,6 @@ test("flag DECISION_RETEST_EXAMPLE_QUERY is off unless the value is true", async
   assert.equal(retestExampleQueryEnabled({ DECISION_RETEST_EXAMPLE_QUERY: "true" }), true);
 });
 
-test("pickRetestExampleCatalogDeclaredSchema は宣言が食い違う候補を捨てる", async () => {
-  const { pickRetestExampleCatalogDeclaredSchema, SELLER_RETEST_REQUEST_SOURCE } = await import(
-    "@/lib/decision/retest-example-query"
-  );
-  const base = {
-    canonicalUrl: "https://ex.example/q",
-    method: "GET",
-    network: "eip155:8453",
-    payTo: "0xabc",
-    declaredInput: { queryParams: { tickers: "NVDA" } },
-  };
-  const retest = {
-    source: SELLER_RETEST_REQUEST_SOURCE,
-    canonicalUrl: "https://ex.example/q?tickers=NVDA",
-    method: "GET",
-    network: "eip155:8453",
-    payTo: "0xabc",
-  };
-  const a = { ...base, declaredSchema: { properties: { output: { properties: { example: { required: ["a"], properties: { a: {} } } } } } } };
-  const b = { ...base, declaredSchema: { properties: { output: { properties: { example: { required: ["b"], properties: { b: {} } } } } } } };
-  assert.equal(pickRetestExampleCatalogDeclaredSchema([a, b], retest), null);
-  assert.ok(pickRetestExampleCatalogDeclaredSchema([a], retest));
-});
-
 test("example query match requires stored queryParams with the same names and values", async () => {
   const { retestExampleQueryMatches } = await import("@/lib/decision/retest-example-query");
   const listing = {
