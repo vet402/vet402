@@ -1037,6 +1037,16 @@ export const checkSellerOutput = z
       .describe(
         "Since 2026-12-07. Each payTo on this answer that is listed as a digital currency address on the public OFAC SDN list, with the list, its source URL and when vet402 read it. When not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list. Empty when nothing matched or the URL is not in the catalog.",
       ),
+    pay_to_hosts: z
+      .object({
+        hosts: z.number().int(),
+        as_of: z.string(),
+      })
+      .strict()
+      .optional()
+      .describe(
+        "When present, says how many hosts have an active listing that pays the recipient in this answer. It does not change the recommendation.",
+      ),
     spending_halted: z.boolean().nullable(),
     freshness: z.object({ l0: z.string().nullable(), l1: z.string().nullable(), l2: z.string().nullable() }).strict().nullable(),
     l1_purchases: z.array(l1PurchaseSchema),

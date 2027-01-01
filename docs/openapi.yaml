@@ -13277,6 +13277,15 @@ components:
           description: >-
             Since 2026-12-07, shown only. Same as DecisionResult.pay_to_flags.
             Empty when nothing matched or the URL is not in the catalog.
+        pay_to_hosts:
+          type: object
+          description: >-
+            When present, says how many hosts have an active listing that pays the recipient in this answer.
+            It does not change the recommendation.
+          required: [hosts, as_of]
+          properties:
+            hosts: { type: integer, minimum: 2 }
+            as_of: { type: string, format: date-time }
         protect_registration:
           type: string
           enum: [registered, not_registered, unavailable]

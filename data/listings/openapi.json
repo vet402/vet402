@@ -1984,6 +1984,24 @@
             },
             "type": "array"
           },
+          "pay_to_hosts": {
+            "description": "When present, says how many hosts have an active listing that pays the recipient in this answer. It does not change the recommendation.",
+            "properties": {
+              "as_of": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "hosts": {
+                "minimum": 2,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hosts",
+              "as_of"
+            ],
+            "type": "object"
+          },
           "protect_registration": {
             "description": "Protect registry verdict for this listing host and pay_to. Present when trust-layer structured next_action is enabled. Distinct from boolean protect_supported on find listings.",
             "enum": [

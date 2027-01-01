@@ -54,6 +54,7 @@ const CHECK_BATCH_ANSWER_KEYS = [
   "other_network_delivery",
   "verified_pay_to_by_network",
   "pay_to_flags",
+  "pay_to_hosts",
   "evidence_age",
   "rules_version",
   "as_of",
