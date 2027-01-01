@@ -33,6 +33,12 @@ function random(seed) {
   };
 }
 
+// CPU time, so other work on the machine does not count.
+const cpuMs = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+
 test("T1: a changed digit, letter, sign, point or digit width never matches", () => {
   const bodies = { w: '{"n":21.4,"m":-1,"s":"dry"}' };
   const a = filled("t {{w#/n}} u {{w#/m}} v {{w#/s}}", bodies);
@@ -104,6 +110,10 @@ test("T4c: signs of other alphabets and marks drawn over a quote are caught, and
   const glued = [
     "{{a#/n}}e\u207b{{b#/m}}", "{{a#/n}}e\u207a{{b#/m}}", "\u207b{{a#/n}}", "\u00b1{{a#/n}}", "\u221a{{a#/n}}",
     "\u2796{{a#/n}}", "-\u0338{{a#/n}}", "\u30fc{{a#/n}}", "x \u30fc{{a#/n}}",
+    ...["\u221b", "\u221c", "\u2052", "\u2238", "\u2296", "\u02d7", "\u02d6", "\u00d7", "\u00f7", "\u2797", "\u00ac", "\u02c9", "温度ー", "\u{1f4a7}"]
+      .map((c) => `${c}{{a#/n}}`),
+    ...["\u2044", "\u2215", "\u00d7", "\u00f7", "\uff0f", "\u00b7", "\u207b", "*", ":", "'", "/-", "+"]
+      .map((c) => `{{a#/n}}${c}{{b#/m}}`),
     "{{a#/n}}\u0338", "{{a#/n}}\u20e0", "{{a#/s}}\u0338", `-${"\u0338".repeat(90)}{{a#/n}}`,
   ];
   for (const t of glued) {
@@ -111,8 +121,9 @@ test("T4c: signs of other alphabets and marks drawn over a quote are caught, and
     assert.ok(p.some((x) => x.startsWith("quote_glued_to_number")), `${JSON.stringify(t)} ${p}`);
   }
   const fine = [
-    "コーヒー{{a#/n}}杯", "気温が{{a#/n}}度", "気温か\u3099{{a#/n}}度", "| {{a#/n}} |{{b#/m}}|", "n={{a#/n}}", "{{b#/m}}〜{{a#/n}}",
-    "${{a#/n}}", "({{a#/n}})", "- {{a#/n}}", "{{a#/e}}", "{{a#/n}}%", "{{a#/n}}°C", "{{a#/n}}.",
+    "コーヒー{{a#/n}}杯", "人々{{a#/n}}人", "ｺｰﾋｰ{{a#/n}}", "気温が{{a#/n}}度", "気温か\u3099{{a#/n}}度", "| {{a#/n}} |{{b#/m}}|", "n={{a#/n}}", "{{b#/m}}〜{{a#/n}}",
+    "${{a#/n}}", "({{a#/n}})", "- {{a#/n}}", "{{a#/e}}", "{{a#/n}}%", "{{a#/n}}°C", "{{a#/n}}.", "幅／{{a#/n}}", "**{{a#/n}}**", "{{a#/n}}-day", "「{{a#/n}}」", "a:{{a#/n}}, b:{{b#/m}}",
+    "{{a#/n}}, {{b#/m}}", "{{a#/n}}→{{b#/m}}", "¥{{a#/n}}", "{{a#/n}}円", "\u{1f4a7} {{a#/n}}", "**{{a#/n}}** / {{b#/m}}", "x\n{{a#/n}}\ny",
   ];
   for (const t of fine) assert.equal(fill(t, bodies).ok, true, `${t} ${JSON.stringify(fill(t, bodies).problems)}`);
   const one = { a: bodies.a };
@@ -121,16 +132,31 @@ test("T4c: signs of other alphabets and marks drawn over a quote are caught, and
 
 test("T8b: long lists of other numbers are refused or read quickly", () => {
   const bodies = { a: '{"n":0}' };
-  const t0 = performance.now();
+  const t0 = cpuMs();
   const list = Array.from({ length: 9000 }, (_, i) => String(i + 1));
   assert.equal(fill(`${[...list].reverse().join(" ")} {{a#/n}}`, bodies, list).ok, true);
   assert.deepEqual(problemsOf(fill("{{a#/n}}", bodies, Array.from({ length: 10_001 }, () => "1"))), ["allow_numbers_invalid"]);
   assert.deepEqual(problemsOf(fill(`${"1 ".repeat(10_001)}{{a#/n}}`, bodies, ["1"])), ["too_many_unquoted_numbers"]);
+  const nine = Object.fromEntries([..."abcdefghi"].map((k) => [k, '{"n":0}']));
+  assert.deepEqual(problemsOf(fill("{{a#/n}}", nine)), ["too_many_sources"]);
+  assert.deepEqual(problemsOf(fill("{{a#/n}}", bodies, ["1".repeat(201)])), ["allow_numbers_invalid"]);
   for (const n of [3, 5_000_000]) {
     const answer = { ...filled("{{a#/n}}", bodies), unquoted_numbers: new Array(n) };
     assert.equal(checkQuotes({ answer, bodies }).verdict, "unreadable");
   }
-  assert.ok(performance.now() - t0 < 1000, `${performance.now() - t0} ms`);
+  assert.ok(cpuMs() - t0 < 1000, `${cpuMs() - t0} ms`);
+});
+
+test("T4d: what follows a number is checked on its own", () => {
+  for (const c of ["\u00d7", "\u2044", "\u207b", "\u221b"]) {
+    assert.ok(problemsOf(fill(`{{a#/n}}${c}`, { a: '{"n":5}' })).some((p) => p.startsWith("quote_glued_to_number")), c);
+  }
+  // These values do not start as a number, and together with the 5 before them they are another number.
+  for (const v of [",000", "e3", ":30", "/3", "e-3", "e+3"]) {
+    const bodies = { a: '{"n":5}', s: JSON.stringify({ v }) };
+    assert.ok(problemsOf(fill("{{a#/n}}{{s#/v}}", bodies)).some((p) => p.startsWith("quote_glued_to_number")), v);
+    assert.equal(fill("{{a#/n}} {{s#/v}}", bodies).ok, true, v);
+  }
 });
 
 test("T5: JSON Pointer follows RFC 6901", () => {
@@ -223,14 +249,21 @@ test("T7: every filled answer matches, and every single change to a quote or a b
 });
 
 test("T8: size limits hold, nothing throws, and a large body is read once", () => {
-  const t0 = performance.now();
   assert.deepEqual(problemsOf(fill("{{s#/0}}", { s: "[".repeat(10_000) + "]".repeat(10_000) })), ["source_depth_exceeded:s"]);
   assert.deepEqual(problemsOf(fill("{{s#/a}}", { s: " ".repeat(1024 * 1024 + 1) })), ["source_body_too_large:s"]);
   assert.deepEqual(problemsOf(fill("{{s#/a}}".repeat(1001), { s: '{"a":"x"}' })), ["too_many_quotes"]);
   const big = `{"pad":"${"x".repeat(900_000)}","a":"x"}`;
-  const a = filled("{{s#/a}} ".repeat(1000), { s: big });
-  assert.equal(checkQuotes({ answer: a, bodies: { s: big } }).verdict, "match");
-  assert.ok(performance.now() - t0 < 1000, `${performance.now() - t0} ms`);
+  const cost = (holes) => {
+    const t0 = cpuMs();
+    const a = filled("{{s#/a}} ".repeat(holes), { s: big });
+    assert.equal(checkQuotes({ answer: a, bodies: { s: big } }).verdict, "match");
+    return cpuMs() - t0;
+  };
+  cost(1);
+  const one = cost(1);
+  const many = cost(1000);
+  // Reading the body once per quote would cost about 1000 times as much.
+  assert.ok(many < one * 20 + 200, `${one} ms for one quote, ${many} ms for 1000`);
   for (const input of [undefined, null, 1, {}, { template: "x" }, { template: "{{s#/a}}", sources: { s: null } }, { template: "{{s#/a}}", sources: [] }]) {
     assert.equal(fillQuotes(input).ok, false);
     assert.equal(checkQuotes(input).verdict, "unreadable");

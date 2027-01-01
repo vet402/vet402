@@ -19,6 +19,7 @@ const MAX_POINTER = 1024;
 const MAX_TEXT = 256 * 1024;
 const MAX_STRING_VALUE = 200;
 const MAX_UNQUOTED = 10_000;
+const MAX_UNQUOTED_CHARS = 200;
 
 export type QuoteKind = "number" | "string" | "boolean";
 
@@ -102,15 +103,19 @@ function numbersOutside(text: string, quotes: readonly { start: number; end: num
 
 const STARTS_AS_NUMBER_RE = /^[-−－﹣+＋.．]?\p{N}/u;
 const ENDS_AS_NUMBER_RE = /\p{N}$/u;
-// Every dash, and the signs that change the value of the number after them. Not here on purpose: the wave dash
-// of a range, and characters that only separate, such as `=` and the bar of a table.
-const SIGN = String.raw`(?!\u301c|\u3030|\u30a0)\p{Pd}|[+＋−±∓⁺⁻₊₋➕➖√]`;
-/** A sign, a decimal point or a digit glued to the front makes a different number. */
-const GLUED_BEFORE_RE = new RegExp(
-  String.raw`(?:${SIGN}|[.．]|(?<![\p{L}ー])ー|\p{N}[,，:/'’_^eE]?|(?:\bminus|\bnegative|マイナス)\s*)$`,
+// What may touch a quoted number. Unicode has many signs that change a number, so the characters that are fine are
+// listed and every other one is refused. A space always works.
+const PLAIN = String.raw`\s\p{L}\p{Sc}"'“”‘’\x60*_|=<>~〜≈≤≥→:：;；,，、。!！?？/／&#@•・…`;
+const MAY_BE_BEFORE_RE = new RegExp(String.raw`[${PLAIN}\p{Ps}\p{Pi}]$`, "u");
+const MAY_BE_AFTER_RE = new RegExp(String.raw`^[${PLAIN}\p{Pe}\p{Pf}.．%％‰°℃℉\-–—]`, "u");
+// Fine on their own, and part of a number between digits: 1,2 1:2 1/2 1'2 1_2 1e2 1*2.
+const JOINS = String.raw`[.．,，:：/／'’_^*eE]`;
+const JOINED_BEFORE_RE = new RegExp(
+  // ー is a letter in コーヒー and a minus sign on its own.
+  String.raw`(?:\p{N}${JOINS}?|(?<![ぁ-んァ-ヶｦ-ﾟーｰ])[ーｰ]|[\u02b0-\u02ff]|(?:\bminus|\bnegative|マイナス)\s*)$`,
   "iu",
 );
-const GLUED_AFTER_RE = new RegExp(String.raw`^(?:\p{N}|[.．,，:/'’_^](?:${SIGN})?\p{N}|[eE](?:${SIGN})?\p{N})`, "u");
+const JOINED_AFTER_RE = new RegExp(String.raw`^(?:\p{N}|${JOINS}[^\s\p{L}]?\p{N})`, "u");
 const MARK_RE = /\p{M}/u;
 
 function gluedToNumber(text: string, q: { start: number; end: number; value: string }): boolean {
@@ -120,9 +125,10 @@ function gluedToNumber(text: string, q: { start: number; end: number; value: str
   if (STARTS_AS_NUMBER_RE.test(q.value)) {
     let end = q.start;
     while (end > 0 && MARK_RE.test(text[end - 1]!)) end--;
-    if (GLUED_BEFORE_RE.test(text.slice(Math.max(0, end - 64), end))) return true;
+    const before = text.slice(Math.max(0, end - 64), end);
+    if (before !== "" && (!MAY_BE_BEFORE_RE.test(before) || JOINED_BEFORE_RE.test(before))) return true;
   }
-  return ENDS_AS_NUMBER_RE.test(q.value) && GLUED_AFTER_RE.test(after);
+  return ENDS_AS_NUMBER_RE.test(q.value) && after !== "" && (!MAY_BE_AFTER_RE.test(after) || JOINED_AFTER_RE.test(after));
 }
 
 type Scalar = { kind: QuoteKind; value: string };
@@ -180,7 +186,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
 
 function isNumberList(v: unknown): v is string[] {
   // The length comes first, so a very long list costs nothing.
-  return Array.isArray(v) && v.length <= MAX_UNQUOTED && Array.from(v).every((n) => typeof n === "string");
+  return Array.isArray(v) && v.length <= MAX_UNQUOTED && Array.from(v).every((n) => typeof n === "string" && n.length <= MAX_UNQUOTED_CHARS);
 }
 
 function hasExactly(v: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -197,8 +203,10 @@ export function fillQuotes(input: FillQuotesInput): FillQuotesResult {
     const { template, sources } = input;
     if (template.length > MAX_TEXT) return fail("template_too_large");
     if (!isObject(sources)) return fail("sources_invalid");
-    const names = Object.keys(sources);
-    if (names.length > MAX_SOURCES) return fail("too_many_sources");
+    const names: string[] = [];
+    for (const name in sources) {
+      if (names.push(name) > MAX_SOURCES) return fail("too_many_sources");
+    }
     const allowed = input.allow_numbers ?? [];
     if (!isNumberList(allowed)) return fail("allow_numbers_invalid");
     const allow = new Set<string>(allowed);
