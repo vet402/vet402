@@ -2,28 +2,30 @@
 
 This example registers local spend caps on `x402Client.onBeforePaymentCreation`. x402 calls the hook after it picks a payment requirement and before the wallet scheme signs. A blocked payment returns `{ abort: true, reason }`, so nothing is signed and nothing is sent. It makes no network calls of its own.
 
-A payment that was created counts toward the caps, even if the seller never settles it.
+A payment that was created counts toward the caps, even if the seller never settles it. Daily caps use a rolling 24-hour window from the payment time, not calendar midnight.
 
-Example rules file (`0600` permissions):
+Save the following as `rules.json` with mode `0600`. The loader rejects the file when the group or others can write it.
 
-```json
+```bash
+cd examples/local-spend-rules
+npm install --ignore-scripts
+npm test
+mkdir -p ledger
+umask 077
+cat > rules.json <<'EOF'
 {
   "version": 1,
   "rules": {
     "maxPerDayUsd": 5,
     "maxPerTxUsd": 0.25,
     "maxCountPerHour": 30,
-    "perHost": { "api.example.com": { "maxPerDayUsd": 1 } },
+    "perHost": { "seller.example": { "maxPerDayUsd": 1 } },
     "denyPayTo": []
   }
 }
-```
-
-```bash
-cd examples/local-spend-rules
-npm install --ignore-scripts
-npm test
-SPEND_RULES_FILE=./rules.json SPEND_LEDGER_DIR=./ledger npm run dry-run -- ./sample-402.json
+EOF
+chmod 600 rules.json
+SPEND_RULES_FILE=./rules.json SPEND_LEDGER_DIR=./ledger npm run dry-run -- ./test/fixtures/sample-402.json
 ```
 
 ```ts

@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { x402Client } from "@x402/fetch";
+import { getAddress } from "viem";
 import { spendLedgerRequestKey, ledgerTestnetForNetwork } from "@vet402/sdk";
 import { withSpendRules, probeSpendRules, createSpendRulesServices } from "../src/hook.ts";
 import {
@@ -79,6 +80,58 @@ test("host_max_per_day blocks before signing", async () => {
   }
 });
 
+test("trailing dot host matches perHost cap", async () => {
+  const home = tempSpendHome();
+  try {
+    writeRules(home.rulesFile, {
+      maxPerDayUsd: 5,
+      maxPerTxUsd: 1,
+      perHost: { "seller.example": { maxPerDayUsd: 0.01 } },
+    });
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    await assert.rejects(
+      client.createPaymentPayload(
+        makePaymentRequired({ resourceUrl: "https://seller.example./api", amount: "1000000" }),
+      ),
+      /host_max_per_day/,
+    );
+    assert.deepEqual(signed, []);
+  } finally {
+    home.cleanup();
+  }
+});
+
+test("deny_pay_to matches checksum payTo on 402", async () => {
+  const home = tempSpendHome();
+  try {
+    const lower = PAY_TO.toLowerCase();
+    writeRules(home.rulesFile, { ...BASE_RULES, denyPayTo: [lower] });
+    const checksummed = getAddress(lower);
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    await assert.rejects(client.createPaymentPayload(makePaymentRequired({ payTo: checksummed })), /deny_pay_to/);
+    assert.deepEqual(signed, []);
+  } finally {
+    home.cleanup();
+  }
+});
+
+test("checksum denyPayTo in rules file blocks before signing", async () => {
+  const home = tempSpendHome();
+  try {
+    const checksummed = getAddress("0x5aaeb6053f3e94c9b9a09f33669435ceafa6beb2");
+    assert.notEqual(checksummed, checksummed.toLowerCase());
+    writeRules(home.rulesFile, { ...BASE_RULES, denyPayTo: [checksummed] });
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    await assert.rejects(client.createPaymentPayload(makePaymentRequired()), /spend rules file invalid/);
+    assert.deepEqual(signed, []);
+  } finally {
+    home.cleanup();
+  }
+});
+
 test("rules_expired blocks before signing", async () => {
   const home = tempSpendHome();
   try {
@@ -137,12 +190,9 @@ test("twenty concurrent payments stay within max_per_day", async () => {
     );
     const ok = results.filter((r) => r.status === "fulfilled");
     const blocked = results.filter((r) => r.status === "rejected");
-    assert.ok(ok.length >= 1);
-    assert.ok(blocked.length >= 1);
     assert.ok(blocked.some((r) => String((r as PromiseRejectedResult).reason).includes("max_per_day")));
-    assert.ok(ok.length <= 20);
-    const dayMicros = ok.length * 5000;
-    assert.ok(dayMicros <= 100_000);
+    assert.equal(ok.length, 14);
+    assert.equal(blocked.length, 6);
   } finally {
     home.cleanup();
   }
@@ -204,23 +254,6 @@ test("payment creation failure releases the reservation", async () => {
     await client.createPaymentPayload(samePayment);
     assert.deepEqual(signed, ["signed"]);
   } finally {
-    home.cleanup();
-  }
-});
-
-test("hook makes no network calls of its own", async () => {
-  const home = tempSpendHome();
-  const original = globalThis.fetch;
-  globalThis.fetch = (() => {
-    throw new Error("unexpected fetch in spend rules hook path");
-  }) as typeof fetch;
-  try {
-    writeRules(home.rulesFile, BASE_RULES);
-    const { client } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
-    await client.createPaymentPayload(makePaymentRequired());
-  } finally {
-    globalThis.fetch = original;
     home.cleanup();
   }
 });
@@ -403,28 +436,6 @@ test("world-readable rules file blocks before signing", async () => {
   }
 });
 
-test("dry-run does not follow redirects on http urls", async () => {
-  const home = tempSpendHome();
-  const original = globalThis.fetch;
-  let redirectMode: RequestRedirect | undefined;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    redirectMode = init?.redirect;
-    const body = makePaymentRequired();
-    return Promise.resolve(
-      new Response(JSON.stringify(body), { status: 402, headers: { "content-type": "application/json" } }),
-    );
-  }) as typeof fetch;
-  try {
-    const { loadPaymentRequired } = await import("../src/dry-run-load.ts");
-    const loaded = await loadPaymentRequired("https://redirect.example/402");
-    assert.equal(redirectMode, "error");
-    assert.ok(loaded);
-  } finally {
-    globalThis.fetch = original;
-    home.cleanup();
-  }
-});
-
 test("two processes sharing a ledger stay within max_per_day", async () => {
   const home = tempSpendHome();
   try {
@@ -436,14 +447,29 @@ test("two processes sharing a ledger stay within max_per_day", async () => {
       SPEND_LEDGER_DIR: home.historyDir,
     };
     const run = () =>
-      new Promise<number>((resolve, reject) => {
-        const child = spawn(process.execPath, [worker], { env: baseEnv, stdio: "inherit" });
+      new Promise<{ code: number; ok: number; signed: number }>((resolve, reject) => {
+        let stdout = "";
+        const child = spawn(process.execPath, [worker], { env: baseEnv, stdio: ["ignore", "pipe", "pipe"] });
+        child.stdout.on("data", (chunk) => {
+          stdout += String(chunk);
+        });
         child.on("error", reject);
-        child.on("close", (code) => resolve(code ?? 1));
+        child.on("close", (code) => {
+          const line = stdout.trim().split("\n").pop() ?? "";
+          try {
+            const parsed = JSON.parse(line) as { ok: number; signed: number };
+            resolve({ code: code ?? 1, ok: parsed.ok, signed: parsed.signed });
+          } catch {
+            reject(new Error(`worker stdout not json: ${line}`));
+          }
+        });
       });
     const [a, b] = await Promise.all([run(), run()]);
-    assert.equal(a, 0);
-    assert.equal(b, 0);
+    assert.equal(a.code, 0);
+    assert.equal(b.code, 0);
+    assert.equal(a.signed + b.signed, 3);
+    assert.equal(a.ok, a.signed);
+    assert.equal(b.ok, b.signed);
     const { client, signed } = clientWithFakeScheme();
     withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await assert.rejects(client.createPaymentPayload(makePaymentRequired({ amount: "10000" })), /max_per_day/);

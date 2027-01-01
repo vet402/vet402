@@ -18,6 +18,15 @@ const KNOWN_USDC_6: Readonly<Record<string, string>> = {
 
 const AMOUNT_RE = /^[0-9]+$/;
 
+export function canonicalHostname(hostname: string): string {
+  return hostname.replace(/\.+$/, "").toLowerCase();
+}
+
+export function canonicalPayTo(network: string, payTo: string): string {
+  if (network.startsWith("eip155:") && /^0x[0-9a-fA-F]{40}$/.test(payTo)) return payTo.toLowerCase();
+  return payTo;
+}
+
 export function isKnownUsdcPayment(network: string, asset: string): boolean {
   const known = KNOWN_USDC_6[network];
   if (known === undefined) return false;
@@ -53,7 +62,7 @@ export function parseUsdcPaymentFromRequirements(
   if (!url) return { ok: false, reason: "402 response has no resource url" };
   let host: string;
   try {
-    host = new URL(url).hostname;
+    host = canonicalHostname(new URL(url).hostname);
   } catch {
     return { ok: false, reason: "402 resource url is not parseable" };
   }
@@ -81,7 +90,7 @@ export function parseUsdcPaymentFromRequirements(
     ok: true,
     network,
     asset,
-    payTo,
+    payTo: canonicalPayTo(network, payTo),
     amountMicros: amount,
     amountUsd,
     host,

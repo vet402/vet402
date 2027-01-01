@@ -1,5 +1,6 @@
 // Read a 402 JSON file or URL and print whether local spend rules would allow signing.
 import { x402Client, x402HTTPClient } from "@x402/fetch";
+import type { PaymentRequirements } from "@x402/fetch";
 import { createSpendRulesServices, probeSpendRules } from "./hook.ts";
 import { loadPaymentRequired } from "./dry-run-load.ts";
 
@@ -27,13 +28,34 @@ if (body && typeof body === "object" && "x402Version" in body && (body as { x402
   const http = new x402HTTPClient(new x402Client());
   paymentRequired = http.getPaymentRequiredResponse((n) => loaded.headers.get(n), body);
 }
-const selectedRequirements = paymentRequired.accepts[0];
-if (selectedRequirements === undefined) {
-  console.error("402 response has no payment accepts");
-  process.exit(1);
+
+const selectionClient = new x402Client();
+
+let toProbe: PaymentRequirements[];
+try {
+  const select = (
+    selectionClient as unknown as {
+      selectPaymentRequirements: (version: number, accepts: PaymentRequirements[]) => PaymentRequirements;
+    }
+  ).selectPaymentRequirements;
+  toProbe = [select(paymentRequired.x402Version, paymentRequired.accepts as PaymentRequirements[])];
+} catch {
+  toProbe = paymentRequired.accepts as PaymentRequirements[];
 }
 
 const services = createSpendRulesServices({ rulesFile, historyDir, payer });
-const verdict = await probeSpendRules(services, { paymentRequired, selectedRequirements });
-console.log(JSON.stringify(verdict));
-process.exit(verdict.allow ? 0 : 1);
+
+if (toProbe.length === 1) {
+  const verdict = await probeSpendRules(services, { paymentRequired, selectedRequirements: toProbe[0] });
+  console.log(JSON.stringify(verdict));
+  process.exit(verdict.allow ? 0 : 1);
+}
+
+let anyAllow = false;
+for (let i = 0; i < toProbe.length; i += 1) {
+  const selectedRequirements = toProbe[i];
+  const verdict = await probeSpendRules(services, { paymentRequired, selectedRequirements });
+  if (verdict.allow) anyAllow = true;
+  console.log(JSON.stringify({ acceptIndex: i, network: selectedRequirements.network, scheme: selectedRequirements.scheme, verdict }));
+}
+process.exit(anyAllow ? 0 : 1);

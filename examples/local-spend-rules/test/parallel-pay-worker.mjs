@@ -53,4 +53,4 @@ const pr = makePaymentRequired();
 const outcomes = await Promise.allSettled([client.createPaymentPayload(pr), client.createPaymentPayload(pr)]);
 const ok = outcomes.filter((o) => o.status === "fulfilled").length;
 console.log(JSON.stringify({ pid: process.pid, ok, signed: signed.length }));
-process.exit(ok >= 1 ? 0 : 1);
+process.exit(0);

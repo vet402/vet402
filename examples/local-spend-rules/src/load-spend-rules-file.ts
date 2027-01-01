@@ -2,6 +2,7 @@
  * Mirrors @vet402/sdk@0.16.0 loadSpendRulesFile (not re-exported from the package index).
  */
 import type { SpendRules } from "@vet402/sdk";
+import { canonicalHostname } from "./usdc-payment.ts";
 
 export const SPEND_RULES_FILE_VERSION = 1 as const;
 
@@ -35,9 +36,15 @@ function capNumber(value: unknown): number | null {
   return value;
 }
 
+function evmPayToKeyMustBeLowercase(key: string): boolean {
+  if (/^0x[0-9a-fA-F]{40}$/.test(key) && key !== key.toLowerCase()) return false;
+  return true;
+}
+
 function parseCapsMap(
   raw: unknown,
   rejectCaseOnlyDuplicates: boolean,
+  rejectNonCanonicalHostKeys: boolean,
 ): Record<string, { maxPerDayUsd?: number; maxCountPerHour?: number }> | null {
   if (!isPlainObject(raw)) return null;
   const out: Record<string, { maxPerDayUsd?: number; maxCountPerHour?: number }> = {};
@@ -48,6 +55,8 @@ function parseCapsMap(
   }
   for (const [key, row] of Object.entries(raw)) {
     if (typeof key !== "string" || !isPlainObject(row)) return null;
+    if (rejectNonCanonicalHostKeys && canonicalHostname(key) !== key) return null;
+    if (!evmPayToKeyMustBeLowercase(key)) return null;
     for (const inner of Object.keys(row)) {
       if (!CAP_KEYS.has(inner)) return null;
     }
@@ -91,22 +100,25 @@ export function parseSpendRulesFileJson(parsed: unknown): SpendRules | null {
   }
   if (rules.denyPayTo !== undefined) {
     if (!Array.isArray(rules.denyPayTo) || rules.denyPayTo.some((v) => typeof v !== "string")) return null;
+    for (const addr of rules.denyPayTo) {
+      if (!evmPayToKeyMustBeLowercase(addr)) return null;
+    }
   }
   let perPayee: SpendRules["perPayee"];
   if (rules.perPayee !== undefined) {
-    const parsedPayee = parseCapsMap(rules.perPayee, true);
+    const parsedPayee = parseCapsMap(rules.perPayee, true, false);
     if (parsedPayee === null) return null;
     perPayee = parsedPayee;
   }
   let perHost: SpendRules["perHost"];
   if (rules.perHost !== undefined) {
-    const parsedHost = parseCapsMap(rules.perHost, true);
+    const parsedHost = parseCapsMap(rules.perHost, true, true);
     if (parsedHost === null) return null;
     perHost = parsedHost;
   }
   let perResourceId: SpendRules["perResourceId"];
   if (rules.perResourceId !== undefined) {
-    const parsedRes = parseCapsMap(rules.perResourceId, false);
+    const parsedRes = parseCapsMap(rules.perResourceId, false, false);
     if (parsedRes === null) return null;
     perResourceId = parsedRes;
   }
