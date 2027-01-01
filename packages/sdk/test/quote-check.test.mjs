@@ -112,7 +112,8 @@ test("T4c: signs of other alphabets and marks drawn over a quote are caught, and
     "\u2796{{a#/n}}", "-\u0338{{a#/n}}", "\u30fc{{a#/n}}", "x \u30fc{{a#/n}}",
     ...["\u221b", "\u221c", "\u2052", "\u2238", "\u2296", "\u02d7", "\u02d6", "\u00d7", "\u00f7", "\u2797", "\u00ac", "\u02c9", "温度ー", "\u{1f4a7}"]
       .map((c) => `${c}{{a#/n}}`),
-    ...["\u2044", "\u2215", "\u00d7", "\u00f7", "\uff0f", "\u00b7", "\u207b", "*", ":", "'", "/-", "+"]
+    ...["\u2044", "\u2215", "\u00d7", "\u00f7", "\uff0f", "\u00b7", "\u207b", "x", "X", "\uff58", "\u0445", "\u2093", "\u{1d465}", "\uff45", "\u0435", "\u212f", "\u{1d452}", "O", "l", "\u03bf", "点", "割",
+      "*", ":", "'", "/-", "+"]
       .map((c) => `{{a#/n}}${c}{{b#/m}}`),
     "{{a#/n}}\u0338", "{{a#/n}}\u20e0", "{{a#/s}}\u0338", `-${"\u0338".repeat(90)}{{a#/n}}`,
   ];
@@ -123,6 +124,7 @@ test("T4c: signs of other alphabets and marks drawn over a quote are caught, and
   const fine = [
     "コーヒー{{a#/n}}杯", "人々{{a#/n}}人", "ｺｰﾋｰ{{a#/n}}", "気温が{{a#/n}}度", "気温か\u3099{{a#/n}}度", "| {{a#/n}} |{{b#/m}}|", "n={{a#/n}}", "{{b#/m}}〜{{a#/n}}",
     "${{a#/n}}", "({{a#/n}})", "- {{a#/n}}", "{{a#/e}}", "{{a#/n}}%", "{{a#/n}}°C", "{{a#/n}}.", "幅／{{a#/n}}", "**{{a#/n}}**", "{{a#/n}}-day", "「{{a#/n}}」", "a:{{a#/n}}, b:{{b#/m}}",
+    "{{a#/n}}月{{b#/m}}日", "{{a#/n}}時{{b#/m}}分", "{{a#/n}}人{{b#/m}}人", "x{{a#/n}}", "{{a#/n}}x", "{{a#/n}} x {{b#/m}}", "{{a#/n}}～{{b#/m}}",
     "{{a#/n}}, {{b#/m}}", "{{a#/n}}→{{b#/m}}", "¥{{a#/n}}", "{{a#/n}}円", "\u{1f4a7} {{a#/n}}", "**{{a#/n}}** / {{b#/m}}", "x\n{{a#/n}}\ny",
   ];
   for (const t of fine) assert.equal(fill(t, bodies).ok, true, `${t} ${JSON.stringify(fill(t, bodies).problems)}`);
@@ -152,10 +154,15 @@ test("T4d: what follows a number is checked on its own", () => {
     assert.ok(problemsOf(fill(`{{a#/n}}${c}`, { a: '{"n":5}' })).some((p) => p.startsWith("quote_glued_to_number")), c);
   }
   // These values do not start as a number, and together with the 5 before them they are another number.
-  for (const v of [",000", "e3", ":30", "/3", "e-3", "e+3"]) {
+  for (const v of [",000", "x3", "e3", ":30", "/3", "e-3", "e+3"]) {
     const bodies = { a: '{"n":5}', s: JSON.stringify({ v }) };
     assert.ok(problemsOf(fill("{{a#/n}}{{s#/v}}", bodies)).some((p) => p.startsWith("quote_glued_to_number")), v);
     assert.equal(fill("{{a#/n}} {{s#/v}}", bodies).ok, true, v);
+  }
+  for (const v of ["7x", "7e", "7,", "7/"]) {
+    const bodies = { a: '{"n":5}', s: JSON.stringify({ v }) };
+    assert.ok(problemsOf(fill("{{s#/v}}{{a#/n}}", bodies)).some((p) => p.startsWith("quote_glued_to_number")), v);
+    assert.equal(fill("{{s#/v}} {{a#/n}}", bodies).ok, true, v);
   }
 });
 
