@@ -20,6 +20,8 @@ import { dropPaymentAck, installPaymentAckOnStdioTransport, paymentNonceFromPayI
 import { mcpHoldUntilAcknowledged } from "./sdk-can-hold.js";
 import { runFindAndPayTool, DEFAULT_FIND_AND_PAY_MODE } from "./find-and-pay-tool.js";
 import { runWalletStatusTool, WALLET_STATUS_TOOL } from "./wallet-status-tool.js";
+import { registerBuyTool } from "./buy-entry.js";
+import { takeUndeliveredBuyAnswer } from "./buy-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
 import { decideFromScore, decideFromFailure, refusalReasonCodes } from "./decision.js";
@@ -509,6 +511,9 @@ async function main() {
     }, async ({ resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved }, extra) => {
         let reservedUsd = null;
         try {
+            const bought = resource === undefined ? null : takeUndeliveredBuyAnswer({ url: resource, method, body, headers }, process.env);
+            if (bought !== null)
+                return { content: [{ type: "text", text: JSON.stringify(bought, null, 2) }] };
             // 2026-09-07: VOUCH_API_KEY is optional — /decision answers key-less
             // (KEYLESS_DECISION_PER_MINUTE per IP). Unset or blank → no Authorization header; the server's
             // own 401/429 words come back through the usual failure shape.
@@ -715,6 +720,9 @@ async function main() {
         max_content_chars: CONTENT_CHARS,
     }, async ({ q, url, mode, quote_id, max_usd, max_content_chars }, extra) => {
         try {
+            const bought = url === undefined ? null : takeUndeliveredBuyAnswer({ url }, process.env);
+            if (bought !== null)
+                return { content: [{ type: "text", text: JSON.stringify(bought, null, 2) }] };
             const spendSetup = await getSpendLedgerSetup(process.env);
             const started = await paymentCallStart(spendSetup);
             const modeEffective = mode ?? DEFAULT_FIND_AND_PAY_MODE;
@@ -837,6 +845,9 @@ async function main() {
         maxAttempts: z.number().int().min(1).max(5).optional().describe("URLs tried in this call, the original included. Default 3"),
     }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }, extra) => {
         try {
+            const bought = takeUndeliveredBuyAnswer({ url, method, body, headers }, process.env);
+            if (bought !== null)
+                return { content: [{ type: "text", text: JSON.stringify(bought, null, 2) }] };
             const spendSetup = await getSpendLedgerSetup(process.env);
             const started = await paymentCallStart(spendSetup);
             const early = spendLedgerEarlyRefusal(spendSetup);
@@ -912,6 +923,14 @@ async function main() {
                 isError: true,
             };
         }
+    });
+    registerBuyTool(server, {
+        fetch,
+        safePay: async (spendSetup) => ({
+            paymentJournal: paymentJournalFromEnv(process.env),
+            additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+            ...((await mcpHoldUntilAcknowledged()) ? { holdUntilAcknowledged: true } : {}),
+        }),
     });
     const transport = new StdioServerTransport();
     installPaymentAckOnStdioTransport(transport);

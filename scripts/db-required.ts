@@ -13,6 +13,7 @@ import { mandateVerifyEnabled } from "../src/lib/mandate/config";
 import { priceReferenceEnabled } from "../src/lib/price-reference/config";
 import { protectDeclarationV2Enabled } from "../src/lib/protect/config";
 import { protectTermsDisplayEnabled, protectTermsFetchEnabled } from "../src/lib/protect-terms/config";
+import { invoicePagesEnabled } from "../src/lib/invoices/config";
 
 export type Need =
   | { kind: "table"; name: string }
@@ -60,6 +61,7 @@ export const FLAG_READERS: Readonly<Record<string, () => boolean>> = {
   MANDATE_VERIFY_ENABLED: mandateVerifyEnabled,
   PROTECT_DECLARATION_V2_ENABLED: protectDeclarationV2Enabled,
   PROTECT_TERMS_FETCH_ENABLED: protectTermsFetchEnabled,
+  INVOICE_PAGES_ENABLED: invoicePagesEnabled,
   PROTECT_TERMS_ENABLED: protectTermsDisplayEnabled,
   APPROVAL_CELO_ENABLED: approvalCeloEnabled,
 };

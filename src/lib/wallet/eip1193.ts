@@ -169,6 +169,24 @@ export async function ethSignTypedDataV4(eth: EthProvider, account: string, type
   }
   return signature;
 }
+
+function utf8ToHex(message: string): `0x${string}` {
+  const bytes = new TextEncoder().encode(message);
+  return `0x${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}` as `0x${string}`;
+}
+
+/** EIP-191 personal_sign over a UTF-8 message. */
+export async function ethPersonalSign(eth: EthProvider, account: string, message: string): Promise<string> {
+  const signature = await eth.request({
+    method: "personal_sign",
+    params: [utf8ToHex(message), account],
+  });
+  if (typeof signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(signature)) {
+    throw new Error("signature_invalid");
+  }
+  return signature;
+}
+
 /** Base mainnet, as wallet_addEthereumChain expects it (EIP-3085). */
 export const BASE_ADD_CHAIN_PARAMS = {
   chainId: "0x2105",
@@ -187,7 +205,16 @@ export const CELO_ADD_CHAIN_PARAMS = {
   blockExplorerUrls: ["https://celoscan.io"],
 } as const;
 
-const ADD_CHAIN_PARAMS = [BASE_ADD_CHAIN_PARAMS, CELO_ADD_CHAIN_PARAMS];
+/** Base Sepolia testnet (invoice pages and test payments). */
+export const BASE_SEPOLIA_ADD_CHAIN_PARAMS = {
+  chainId: "0x14a34",
+  chainName: "Base Sepolia",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: ["https://sepolia.base.org"],
+  blockExplorerUrls: ["https://sepolia.basescan.org"],
+} as const;
+
+const ADD_CHAIN_PARAMS = [BASE_ADD_CHAIN_PARAMS, BASE_SEPOLIA_ADD_CHAIN_PARAMS, CELO_ADD_CHAIN_PARAMS];
 
 export type ChainSwitchResult =
   | { ok: true; chainId: number }

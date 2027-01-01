@@ -639,7 +639,7 @@ function publicSurfaces(): string[] {
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/shared-text.ts")));
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/count-sentence.ts")));
   // 2026-12-28: 表とコードの載る記事（/blog の 3 本と .md）。文は lib の配列に在る。
-  for (const f of ["posts", "before-paying", "read-402", "paid-no-response", "which-work", "settle-watch", "histor"]) out.push(relative(ROOT, join(ROOT, `src/lib/answers/${f}.ts`)));
+  for (const f of ["posts", "before-paying", "read-402", "paid-no-response", "which-work", "settle-watch", "histor", "x402-doctor"]) out.push(relative(ROOT, join(ROOT, `src/lib/answers/${f}.ts`)));
   // 2026-12-28: 困りごとの頁・索引の 2 欄・比較の表・届いた率の分母の 1 文・返金の答え。
   for (const f of ["x402-errors/still-402", "x402-errors/index-columns", "x402/ways-to-check-table", "x402/refunds-answers", "observatory/delivery-share-note"]) out.push(relative(ROOT, join(ROOT, `src/lib/${f}.ts`)));
   // 2026-12-28: AI の入口（/index.md・/docs/api.md・/docs/sdk.md・無い道・/api の 404 と 400 の案内）。文は lib に在る。
@@ -735,6 +735,7 @@ test("no unregistered assertive claim ships on a public surface", () => {
  */
 const DETECTION_FLOOR: Record<string, number> = {
   "src/lib/answers/histor.ts": 5,
+  "src/lib/answers/x402-doctor.ts": 3,
   // 2026-09-29: 16 → 13。「Every score / Every verdict … becomes a watched event」（散文 1・JSON-LD 2 検出）を
   // 実装どおり「鍵付きの agent / wallet スコアだけが監視対象」に直して断定語が消えた。
   // 2026-11-30: 13 to 12. The lead "Most trust products ... The only number that matters" compared vet402 with other products and was removed on purpose (SEO zero-click, public copy rules).

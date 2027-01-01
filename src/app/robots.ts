@@ -130,7 +130,7 @@ export const SEO_TOOL_CRAWLERS = [
   "MirendilBot",
 ] as const;
 /** 1 回ごとに DB か RPC を読む文字の口。一括の巡回には閉じる。`*` は開けたまま（noindex は読めて初めて効く）。 */
-export const SHORT_URL_DISALLOWS = ["/find/", "/tx/"] as const;
+export const SHORT_URL_DISALLOWS = ["/find/", "/tx/", "/inv/"] as const;
 export const SEO_TOOL_DISALLOW_EXTRA = ["/observatory/e/"] as const;
 
 export default function robots(): MetadataRoute.Robots {

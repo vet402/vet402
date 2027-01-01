@@ -258,6 +258,8 @@ import {
 import {
   assertPaymentIdentifierBuildable,
   evmV2PaymentSignatureResource,
+  newPaymentIdentifierMaterial,
+  paymentHeaderWithChallengeIdentifier,
   paymentIdentifierFromChallenge,
   paymentIdentifierRequiredOnChallenge,
   paymentShapeMetaForEvmSignedHeader,
@@ -6551,8 +6553,9 @@ async function purchaseOne(input: {
   const challengeForPaymentHeader = { bodyText: firstBody, headers: first.headers };
   const evmSeller402Resource =
     challenge.x402Version === 2 ? gatewaySellerResource(challengeForPaymentHeader) : null;
-  const evmNeedsPaymentIdentifier =
+  const needsPaymentIdentifier =
     challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
+  const evmNeedsPaymentIdentifier = needsPaymentIdentifier;
   let evmPaymentShapeMeta: Record<string, unknown> | null = null;
   const evmPaymentPath =
     !(mppSelection && mppSelection.accept) &&
@@ -6561,6 +6564,24 @@ async function purchaseOne(input: {
     !isStellar &&
     !isHedera &&
     !isArcGateway;
+  // The other chains know their transaction only after signing, so their identifier is drawn here.
+  let paymentIdentifierMaterial: string | null = null;
+  if ((isSolana || isXrpl || isStellar || isHedera) && needsPaymentIdentifier) {
+    try {
+      paymentIdentifierMaterial = newPaymentIdentifierMaterial(challengeForPaymentHeader);
+    } catch (error) {
+      await releaseUnsignedReservation(db, reservation.rowId, {
+        status: "request_error",
+        rawResponseMeta: tagMeta({
+          phase: "pre_sign",
+          reason: "payment_identifier_unbuildable",
+          error: redactForLog(error),
+        }),
+      });
+      invalidateDecisionCache(candidate.id);
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: "payment_identifier_unbuildable" };
+    }
+  }
   // Identifier check uses the nonce that will be signed. nowSec and validBefore
   // are taken after funds commit, immediately before signing.
   let evmPaymentNonce: string | null = null;
@@ -6855,6 +6876,9 @@ async function purchaseOne(input: {
         resourceUrl: candidate.resourceUrl,
         ...evmHeaderExtras,
       });
+    }
+    if (paymentIdentifierMaterial && header) {
+      header = paymentHeaderWithChallengeIdentifier(header, paymentIdentifierMaterial, challengeForPaymentHeader);
     }
     if ((evmPaymentPath || isArcGateway) && header) {
       evmPaymentShapeMeta = paymentShapeMetaForEvmSignedHeader({

@@ -1533,7 +1533,9 @@ async function buildAndTest(steps = [TEST_FILES]) {
   }
   const fail = /^# fail (\d+)$/m.exec(t.out)?.[1] ?? /ℹ fail (\d+)/.exec(t.out)?.[1] ?? "?";
   const failed = [...t.out.matchAll(/^ {0,4}✖ (.+?) \(/gm)].map((m) => m[1]);
-  return { code: t.code, fail, failed: [...new Set(failed)], stage: "test", report: t.out.slice(t.out.lastIndexOf("✖ failing tests:")) };
+  return { code: t.code, fail, failed: [...new Set(failed)], stage: "test", report: t.timedOut
+      ? `stopped after ${RUN_TIMEOUT_MS / 1000} seconds. Still running: ${t.unfinished.join(", ") || "unknown"}`
+      : t.out.slice(t.out.lastIndexOf("✖ failing tests:")) };
 }
 
 async function countMutantMarkers() {

@@ -158,6 +158,10 @@ export const DISTRIBUTED_CLIENTS = [
   "vet402-copilot",
   "vet402-cline",
   "vet402-goat",
+  // 2027-01-01: 公開した道具の User-Agent と同じ名前。
+  "vet402-agents",
+  "vet402-openhands",
+  "vet402-qwen-code",
 ] as const;
 /**
  * 自社の道具が名乗る UA の先頭の名前（`/`・空白・`(`・`;` の前まで）。完全一致だけ。

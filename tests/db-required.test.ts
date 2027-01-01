@@ -154,6 +154,8 @@ test("旗はアプリの読み手そのものを使い、読み方が一致す�
   assert.equal(FLAG_READERS.PROTECT_DECLARATION_V2_ENABLED, protectDeclarationV2Enabled);
   const { protectTermsFetchEnabled } = await import("../src/lib/protect-terms/config");
   assert.equal(FLAG_READERS.PROTECT_TERMS_FETCH_ENABLED, protectTermsFetchEnabled);
+  const { invoicePagesEnabled } = await import("../src/lib/invoices/config");
+  assert.equal(FLAG_READERS.INVOICE_PAGES_ENABLED, invoicePagesEnabled);
   assert.equal(FLAG_READERS.APPROVAL_CELO_ENABLED, approvalCeloEnabled);
 
   for (const entry of loadManifest().entries) {
