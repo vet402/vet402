@@ -105,7 +105,7 @@ test("privacy: seller notices, controller identity, storage countries, security 
   assert.match(privacy, new RegExp(`Revision: <span className="text-signal">\\{LEGAL_PRIVACY_DISPLAY\\}`));
   assert.match(privacy, /Last updated: \{LEGAL_PRIVACY_DISPLAY\}/);
   assert.equal(LEGAL_PRIVACY_DISPLAY, legalPrivacyDay());
-  assert.equal(LEGAL_PRIVACY_LAST_MODIFIED, "2026-12-31");
+  assert.equal(LEGAL_PRIVACY_LAST_MODIFIED, "2027-01-01");
   assert.match(privacy, /<strong>Avalanche public C-Chain RPC<\/strong> \(<code>api\.avax\.network<\/code>\)/);
   assert.match(privacy, /bsc-rpc\.publicnode\.com/);
   // 2026-12-30: 支払いの読みの 2 番目の読み手（src/lib/payment-proof/second-reader.ts）。
