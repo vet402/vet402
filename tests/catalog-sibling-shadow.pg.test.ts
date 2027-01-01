@@ -220,12 +220,12 @@ if (!TEST_DB) {
     const db = getDb()!;
     await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
 
+    // 30 日の窓は DB の今の時刻で切るので、日付は今から数える（固定の日付だと後で窓から出る）
+    const hoursBefore = (h: number) => new Date(Date.now() - h * 3_600_000);
     const rid = "c".repeat(64);
-    const mainId = "11111111-1111-4111-8111-111111111111";
-    const sibId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const mainId = "cccccccc-cccc-4ccc-8ccc-000000000001";
+    const sibId = "cccccccc-cccc-4ccc-8ccc-000000000002";
     const payTo = "0xabc";
-    const catHash = catalogDeclarationHash(PACKLENS_CATALOG);
-    assert.ok(catHash);
 
     for (const [id, src] of [
       [mainId, "cdp_bazaar"],
@@ -234,14 +234,21 @@ if (!TEST_DB) {
       await db.execute(sql`
         INSERT INTO x402_endpoints (id, resource_key, resource_url, canonical_url, resource_id, source, method, network, pay_to, price_amount, status, declared_schema, last_seen_at)
         VALUES (${id}::uuid, ${RESOURCE}, ${RESOURCE}, ${RESOURCE}, ${rid}, ${src}, 'GET', ${NETWORK}, ${payTo}, '1000', 'active',
-                ${JSON.stringify(PACKLENS_CATALOG)}::jsonb, '2027-01-01T00:00:00Z'::timestamptz)
+                ${JSON.stringify(PACKLENS_CATALOG)}::jsonb, ${hoursBefore(1).toISOString()}::timestamptz)
       `);
     }
 
-    for (const hr of [1, 3, 5]) {
+    // jsonb は鍵の並びを変えるので、購入の時と同じく DB から読んだ宣言でハッシュを作る
+    const stored = (await db.execute(sql`SELECT declared_schema FROM x402_endpoints WHERE id = ${mainId}::uuid`)) as unknown as
+      | { rows: { declared_schema: unknown }[] }
+      | { declared_schema: unknown }[];
+    const catHash = catalogDeclarationHash((Array.isArray(stored) ? stored : stored.rows)[0]!.declared_schema);
+    assert.ok(catHash);
+
+    for (const hour of [6, 9, 12]) {
       await db.insert(schemaMod.x402L0Probes).values({
         endpointId: mainId,
-        probedAt: new Date("2027-01-05T12:00:00Z"),
+        probedAt: hoursBefore(hour),
         verdict: "pass",
         method: "GET",
         dialect: "x402v2",
@@ -262,7 +269,7 @@ if (!TEST_DB) {
     });
     await db.insert(schemaMod.x402L1Purchases).values({
       endpointId: mainId,
-      attemptedAt: new Date("2026-11-01T00:00:00Z"),
+      attemptedAt: hoursBefore(60 * 24),
       status: "settled",
       httpStatusPaid: 200,
       payloadNonEmpty: true,
@@ -276,7 +283,7 @@ if (!TEST_DB) {
 
     await db.insert(schemaMod.x402L1Purchases).values({
       endpointId: sibId,
-      attemptedAt: new Date("2027-01-05T10:00:00Z"),
+      attemptedAt: hoursBefore(2),
       status: "settled",
       httpStatusPaid: 200,
       payloadNonEmpty: true,
@@ -309,7 +316,7 @@ if (!TEST_DB) {
     assert.equal(dBefore.recommendation, "WARN");
     assert.ok(dBefore.reason_codes.includes("l2_not_checked"));
 
-    const afterGate = new Date("2027-01-06T00:00:00.000Z");
+    const afterGate = new Date(Math.max(Date.now(), Date.parse("2027-01-02T00:00:00.000Z")));
     const loadedAfter = await loadSellerFacts(mainId, { includeSiblingPurchases: true, decisionAt: afterGate });
     assert.ok(loadedAfter);
     const dAfter = decidePayer(loadedAfter.facts, {
@@ -322,5 +329,6 @@ if (!TEST_DB) {
     assert.equal(dAfter.recommendation, "ALLOW");
     assert.ok(!dAfter.reason_codes.includes("l2_not_checked"));
     assert.equal(loadedAfter.siblingEvidenceEndpointIds?.l2, sibId);
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
   });
 }

@@ -1085,3 +1085,19 @@ test("(own-stale i) 最新の買い直しが不合格なら古い合格は見な
   assert.equal(facts.l2.status, "not_checked");
   assert.equal(d.recommendation, "WARN");
 });
+
+test("(own-stale j) 同じ時刻の買い直しが 2 件で片方が不合格 → 並び順に関わらず own のまま", () => {
+  const own = ownNoDeclaration(OWN_OUTSIDE_H);
+  const good = repurchaseShadowMatch(2);
+  const bad = { ...repurchaseShadowMatch(2, { catHash: "0".repeat(64) }), attemptedAt: good.attemptedAt };
+  for (const rows of [[good, bad], [bad, good]]) {
+    const { facts } = decideInput(rows, {
+      lastDeliveryOutsideWindow: own,
+      lastDeliveredAt: own.attemptedAt,
+      siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+      catalogSiblingShadowEnabled: true,
+      exampleQuerySiblingL2Enabled: true,
+    });
+    assert.equal(facts.l2.status, "not_checked");
+  }
+});

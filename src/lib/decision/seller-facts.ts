@@ -513,7 +513,7 @@ function findStaleMismatchL2Override(
     const t = epoch(p.attemptedAt);
     return (
       Number.isFinite(t) &&
-      t >= t0 - 1 &&
+      t > t0 &&
       l2ReadableSigned(p) &&
       (isOwnListingPurchase(p) || isSiblingL2FallbackCandidate(p))
     );
@@ -538,7 +538,6 @@ function findNewerShadowSiblingForUncheckedOwn(
     | "purchases"
     | "declaredSchema"
     | "catalogSiblingShadowEnabled"
-    | "exampleQuerySiblingL2Enabled"
     | "listingNetwork"
     | "listingPayTo"
   >,
@@ -546,24 +545,18 @@ function findNewerShadowSiblingForUncheckedOwn(
 ): PurchaseInput | null {
   const t0 = epoch(own.attemptedAt);
   if (!Number.isFinite(t0)) return null;
-  const enabled = input.exampleQuerySiblingL2Enabled === true;
-  const currentHash = catalogDeclarationHash(input.declaredSchema);
   const newer = input.purchases
     .filter((p) => {
       const t = epoch(p.attemptedAt);
       return p.siblingListing === true && l2ReadableSigned(p) && Number.isFinite(t) && t > t0;
-    })
-    .sort((a, b) => epoch(b.attemptedAt) - epoch(a.attemptedAt));
-  const sibling = newer[0];
-  if (!sibling) return null;
-  if (!examplePaidThisListing(sibling, input.listingNetwork, input.listingPayTo)) return null;
-  const shadowMatch = shadowMatchForPurchase(sibling, input);
-  if (sibling.exampleQuerySibling === true) {
-    if (!enabled) return null;
-    if (exampleQueryL2Use(sibling, shadowMatch, currentHash) !== "use") return null;
-    return sibling;
-  }
-  return shadowMatch === true ? sibling : null;
+    });
+  if (newer.length === 0) return null;
+  const latestT = Math.max(...newer.map((p) => epoch(p.attemptedAt)));
+  // 同じ時刻に複数あれば、全部が条件を満たす時だけ使う（並び順で答えが変わらない）。
+  const latest = newer.filter((p) => epoch(p.attemptedAt) === latestT);
+  const usable = (p: PurchaseInput) =>
+    examplePaidThisListing(p, input.listingNetwork, input.listingPayTo) && shadowMatchForPurchase(p, input) === true;
+  return latest.every(usable) ? latest[0]! : null;
 }
 
 /**
