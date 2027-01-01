@@ -577,6 +577,12 @@ function sha256Bytes(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+/** JCS (role-decision) then SHA-256 hex; shared by filled decisions and scored-buyer forecasts. */
+export function jcsSha256Hex(value: unknown): string {
+  const jcs = roleDecisionJcsSerialize(value);
+  return createHash("sha256").update(jcs, "utf8").digest("hex");
+}
+
 function holePattern(names: readonly string[]): RegExp {
   const escaped = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return new RegExp(`\\{(${escaped.join("|")})\\}`, "g");

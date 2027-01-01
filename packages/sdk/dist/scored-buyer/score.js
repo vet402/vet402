@@ -1,0 +1,17 @@
+function absDiff(a, b) {
+    const d = a - b;
+    return d < 0 ? -d : d;
+}
+export function scoreForecast(f, answer, baselineAnswer) {
+    const nullPicks = f.picks.map((p) => ({ shop: p.shop, error_dc: null }));
+    if (answer.status !== "scored") {
+        return { picks: nullPicks, baseline_error_dc: null };
+    }
+    const picks = f.picks.map((p) => ({
+        shop: p.shop,
+        error_dc: absDiff(p.value_dc, answer.value_dc),
+    }));
+    // Persistence: the observed maximum of the same local window one day earlier, used as if it were a forecast.
+    const baseline_error_dc = baselineAnswer?.status === "scored" ? absDiff(baselineAnswer.value_dc, answer.value_dc) : null;
+    return { picks, baseline_error_dc };
+}
