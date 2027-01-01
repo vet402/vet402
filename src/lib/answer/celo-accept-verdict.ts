@@ -61,6 +61,7 @@ async function readCeloAcceptCatalogRow(observatoryId: string): Promise<CeloAcce
            e.network
     FROM x402_endpoints e
     WHERE e.id = ${observatoryId}::uuid
+      AND e.status = 'active'
     LIMIT 1`);
   const row = rowsOf(raw)[0];
   if (!row) return null;
@@ -74,9 +75,7 @@ async function readCeloAcceptCatalogRow(observatoryId: string): Promise<CeloAcce
 
 async function resourceHasCeloNetworkColumn(resourceId: string, primaryObservatoryId: string): Promise<boolean> {
   const siblings = await alternateEndpointRowsForResourceId(resourceId, primaryObservatoryId);
-  if (resourceRowsIncludeCeloNetworkColumn(siblings)) return true;
-  const row = await readCeloAcceptCatalogRow(primaryObservatoryId);
-  return row?.network != null && usageChainOf(row.network) === CELO_NAMED_NETWORK;
+  return resourceRowsIncludeCeloNetworkColumn(siblings);
 }
 
 /**
@@ -95,6 +94,7 @@ export async function celoAcceptMaterial(
   const declaredPayTos = celoGateDeclaredPayTos(catalog.raw_accepts);
   if (declaredPayTos.length === 0) return null;
   if (!catalogFreshForL1Candidate(catalog.source, catalog.last_seen_at, now.getTime())) return null;
+  if (resourceRowsIncludeCeloNetworkColumn([catalog])) return null;
   if (await resourceHasCeloNetworkColumn(anchor.resource_id, anchor.observatory_id)) return null;
   return { anchor, declaredPayTos };
 }

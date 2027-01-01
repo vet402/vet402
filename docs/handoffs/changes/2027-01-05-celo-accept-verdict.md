@@ -1,6 +1,5 @@
-## 2027-01-05 Celo accept verdict from raw_accepts on another-network listing
+## 2027-01-05 A question naming Celo gets a verdict when the listed 402 accepts Celo
 
-- **What**: When `network=eip155:42220` names Celo and there is no active listing row on that network, vet402 may still return a payer verdict if an active listing on another network declares a Celo accept that passes the same gate as L1 Celo purchases, no catalog row names Celo in the network column, and the listing is fresh enough for L1 candidates. Counts and verified terms then come from Celo purchases on that anchor only.
-- **Rules**: `2027-01-05.1` (`CELO_ACCEPT_VERDICT_RULES_ROW`), effective `2027-01-05T00:00:00.000Z`.
-- **Surfaces**: `checkSeller` (GET/POST check, batch, presign, MCP), `GET /api/v1/resources/{id}/decision?network=`. Resolve, find, and sellers.json are unchanged.
-- **Tests**: `tests/celo-accept-0102.test.ts`, `tests/celo-accept-verdict-0102.pg.test.ts`.
+- **What**: when `network=eip155:42220` is named and no listing row of the URL is on Celo, vet402 reads the listing on another network if its `accepts` pass the same gate as vet402's own Celo purchases. ALLOW needs a delivered Celo purchase in the last 30 days to a recipient the listed 402 names on Celo. Without one the answer is at most WARN with `network_not_delivered`. Every recipient named on Celo goes through the sanctions list.
+- **Rules**: `2027-01-05.1`, effective 2027-01-05T00:00:00.000Z. Before that time the answer stays `network_unmatched`.
+- **Surfaces**: check (GET, POST, batch, presign, MCP), `resources/{id}/decision?network=`, resolve. Find and sellers.json are unchanged. A question naming another chain, or no chain, is unchanged.

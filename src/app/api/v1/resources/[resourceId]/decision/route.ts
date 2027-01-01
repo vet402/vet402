@@ -20,7 +20,7 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
-import { celoAcceptMaterial, type CeloAcceptMaterial } from "@/lib/answer/celo-accept-verdict";
+import { celoAcceptMaterial, isCeloNamedNetwork, type CeloAcceptMaterial } from "@/lib/answer/celo-accept-verdict";
 import { applyPayToSanctionsToSellerAnswer } from "@/lib/decision/payto-sanctions-enforce";
 import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
@@ -413,10 +413,13 @@ async function executeResourceDecisionGet(
   if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
   const namedNetworkPick = networkParsed.pickOpts;
   let celoDecisionPlan: CeloAcceptMaterial | null = null;
-  if (namedNetworkPick.network) {
-    const broadRef = await getResource(resourceId);
-    if (broadRef) {
-      celoDecisionPlan = await celoAcceptMaterial(broadRef, namedNetworkPick.network, new Date());
+  if (roleRaw === "payer" && isCeloNamedNetwork(namedNetworkPick.network)) {
+    try {
+      const anchor = await getResource(resourceId);
+      if (anchor) celoDecisionPlan = await celoAcceptMaterial(anchor, namedNetworkPick.network!, new Date());
+    } catch (error) {
+      logServerErrorSafe("decision.celo_accept", error);
+      return fail(caller, 503, "decision_unavailable");
     }
   }
 
@@ -427,10 +430,8 @@ async function executeResourceDecisionGet(
   const onNamedNetwork = (result: DecisionResult, hold: { own: string | null; twin: TwinVerdict } | null): DecisionResult => {
     const named = networkParsed.pickOpts.network ?? hold?.own;
     if ((!named && !hold) || result.role !== "payer") return result;
-    let scope = scopeToNetwork(result, named, hold?.twin);
-    if (celoDecisionPlan && namedNetworkPick.network) {
-      scope = scopeOnDeclared(scope, celoDecisionPlan.declaredPayTos, namedNetworkPick.network);
-    }
+    const ownScope = scopeToNetwork(result, named, hold?.twin);
+    const scope = celoDecisionPlan ? scopeOnDeclared(ownScope, celoDecisionPlan.declaredPayTos) : ownScope;
     const own = { ...result, evidence_age: evidenceAgeOnNetwork(result.evidence_age, scope.other), verified_terms: scope.terms, ...(scope.other ? { other_network_delivery: scope.other } : {}) };
     // allow_without_l1=true は「配達の記録が無くても判定する」という呼び手の指定なので、その網の配達が無い事では下げない。
     return allowWithoutL1 ? own : withNetworkCap(own, scope, networkParsed.pickOpts.network, result.scoredAt);

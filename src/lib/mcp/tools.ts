@@ -1027,10 +1027,8 @@ export async function checkSellerBundle(
   const newest = input.network || pinned ? null : recordNetworkOf(decision);
   const twin = newest && listingNetwork && canonicalNetworkId(listingNetwork) !== newest ? twinHold(decision, listingNetwork, await (await sameResource).twins(newest)) : null;
   const askedNetwork = input.network ?? (pinned || twin ? listingNetwork : undefined);
-  let scope = scopeToNetwork(decision, askedNetwork, twin);
-  if (celoAcceptMaterialRow && input.network) {
-    scope = scopeOnDeclared(scope, celoAcceptMaterialRow.declaredPayTos, input.network);
-  }
+  const ownScope = scopeToNetwork(decision, askedNetwork, twin);
+  const scope = celoAcceptMaterialRow ? scopeOnDeclared(ownScope, celoAcceptMaterialRow.declaredPayTos) : ownScope;
   const vt = scope.terms;
   const sellerRegistration = trustLayerStructuredNextActionEnabled()
     ? (deps.sellerProtectRegistrationForRequest ??

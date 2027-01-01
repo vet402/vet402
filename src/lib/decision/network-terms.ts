@@ -142,32 +142,27 @@ export function scopeToNetwork(d: Scoped, asked: string | null | undefined, twin
   return { terms, deliveredHere: rows ? fresh : null, other: otherOf(newest, mine, theirs, twin) };
 }
 
-function payToInDeclared(payTo: string, declaredPayTos: readonly string[]): boolean {
-  return declaredPayTos.some((d) => samePayee(d, payTo));
-}
-
 /**
- * Celo accept: 聞いた網の宣言 pay_to の集合に無い条件、または購入が読めない scope を、withNetworkCap が効く形にする。
+ * 掲載の行が無い網を、別の網の掲載の 402 が受け付けている時の scope（規則 2027-01-05.1）。declared は、その 402 が今その網で名指す受取先。
+ * その網の配達を読めない時と、届いた購入の受取先が今の受取先に無い時は、その網で届いたとは言わない（withNetworkCap が ALLOW を WARN に下げる）。
  */
-export function scopeOnDeclared(scope: NetworkScope, declaredPayTos: readonly string[], askedNetwork: string): NetworkScope {
-  const payTo = scope.terms?.pay_to;
-  const payToOutside =
-    payTo != null && declaredPayTos.length > 0 && !payToInDeclared(payTo, declaredPayTos);
-  const unread = scope.deliveredHere === null;
-  if (!payToOutside && !unread) return scope;
-  let other = scope.other;
-  if (other === null) {
-    const net = canonicalNetworkId(askedNetwork);
-    const here = publicChainLabel(net);
-    other = {
-      network: net,
-      network_name: here,
-      delivered_at: "",
+export function scopeOnDeclared(scope: NetworkScope, declared: readonly string[]): NetworkScope {
+  if (scope.deliveredHere === null) return { ...scope, terms: null, deliveredHere: false };
+  const vt = scope.terms;
+  if (!vt || declared.some((d) => samePayee(d, vt.pay_to))) return scope;
+  const network = canonicalNetworkId(vt.network);
+  const name = publicChainLabel(network);
+  return {
+    terms: null,
+    deliveredHere: false,
+    other: {
+      network,
+      network_name: name,
+      delivered_at: vt.verified_at,
       record_url: null,
-      note: `vet402 has no delivered purchase of this listing on ${here}.`,
-    };
-  }
-  return { terms: null, deliveredHere: false, other };
+      note: `Its last delivered purchase on ${name} was on ${day(vt.verified_at)}, to a recipient the listed 402 no longer names on ${name}.`,
+    },
+  };
 }
 
 /** 判定が読んだ最後の配達の網。検索の行が、判定の隣に出す。 */
