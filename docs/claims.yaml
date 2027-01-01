@@ -3422,6 +3422,20 @@ claims:
     check: null
     why_unverifiable: "読み方の案内。記録の無い URL の答えは tests の check の契約の試験が固定する"
     verified_at: 2027-01-01
+  - id: payment_request_pay_never_holds
+    surface: src/app/inv/[id]/pay/page.tsx
+    quote: "vet402 never holds this money."
+    means: "請求の支払いは、払い手の財布から店の財布への USDC の直接の送金（EIP-3009）で、宛先は請求の pay_to。vet402 の財布は通らない"
+    check: null
+    why_unverifiable: "公開 GET が返す値ではない。署名の宛先が請求の pay_to だけであることは tests/invoice-entry.pg.test.ts と tests/invoice-browser.test.ts が固定する"
+    verified_at: 2027-01-01
+  - id: payment_request_create_never_holds
+    surface: src/app/request/page.tsx
+    quote: "vet402 never holds this money."
+    means: "請求の支払いは、払い手の財布から店の財布への USDC の直接の送金（EIP-3009）で、宛先は請求の pay_to。vet402 の財布は通らない"
+    check: null
+    why_unverifiable: "公開 GET が返す値ではない。署名の宛先が請求の pay_to だけであることは tests/invoice-entry.pg.test.ts と tests/invoice-browser.test.ts が固定する"
+    verified_at: 2027-01-01
   - id: x402_doctor_post_daily_scan
     surface: src/lib/answers/x402-doctor.ts
     quote: "The daily scan uses the full seller list to find endpoints."

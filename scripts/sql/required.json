@@ -263,6 +263,17 @@
         { "kind": "check", "name": "protect_terms_snapshot_singleton", "contains": "id = 1" }
       ],
       "when": { "env": "PROTECT_TERMS_FETCH_ENABLED", "value": "true" }
+    },
+    {
+      "file": "scripts/sql/2027-01-01-invoices.sql",
+      "needs": [
+        { "kind": "table", "name": "invoices" },
+        { "kind": "table", "name": "invoice_sweep_marks" },
+        { "kind": "index", "name": "invoices_bound_payment_key_uq" },
+        { "kind": "check", "name": "payment_authorizations_product_check", "contains": "invoice" },
+        { "kind": "check", "name": "payment_authorizations_binding_kind_check", "contains": "invoice" }
+      ],
+      "when": { "env": "INVOICE_PAGES_ENABLED", "value": "true" }
     }
   ]
 }

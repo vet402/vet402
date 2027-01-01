@@ -158,6 +158,7 @@ test(".md だけが在って頁の無い住所は、全部が行き先を持つ"
 /** 文字だけの版も案内も付けない頁と、その理由。 */
 const EXCLUDED: Record<string, string> = {
   "/approve/[id]": "本人の支払いの承認", "/observatory/confirm": "メールから来る本人の操作", "/observatory/unsubscribe": "メールから来る本人の操作",
+  "/inv/[id]/pay": "本人の財布での支払い。道具は /inv/<id> の 402 を読む", "/request": "旗（INVOICE_PAGES_ENABLED）が切の間は 404。点灯の時に PAGES_WITHOUT_MD へ移す",
   "/not-found/page": "無い道の答えそのもの",
   "/sellers/[host]": ".md で終わるドメインが在る", "/x402/sellers/[host]": ".md で終わるドメインが在る",
 };
