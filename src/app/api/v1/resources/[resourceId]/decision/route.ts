@@ -20,6 +20,7 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
+import { finishCeloAcceptSellerAnswer, planCeloAcceptVerdictFromAnchor, type CeloAcceptPlan } from "@/lib/answer/celo-accept-verdict";
 import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getEndpointWithNetwork, getResource, getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
@@ -351,7 +352,28 @@ async function executeResourceDecisionGet(
     // F19: alternatives never break the decision; any failure answers []. Unconfirmed candidates are decided
     // for at most ALTERNATIVE_CONFIRM_BUDGET_MS (2026-12-07: the first answer used to be [] every time).
     // 候補は、呼び手に見せる判定で引く（聞かれた網で届いていない ALLOW は WARN として出る）。
-    const shown = onNamedNetwork(result, await twinOf(result));
+    let shown = onNamedNetwork(result, await twinOf(result));
+    if (celoDecisionPlan && namedNetworkPick.network && roleRaw === "payer") {
+      const dbConn = getDb();
+      const purchases =
+        dbConn && celoDecisionPlan.anchor.observatory_id
+          ? await (await import("@/lib/mcp/reads")).readL1Purchases(dbConn, celoDecisionPlan.anchor.observatory_id)
+          : [];
+      const scope = scopeToNetwork(result, namedNetworkPick.network, null);
+      const flagged =
+        shown.pay_to_flags != null &&
+        shown.pay_to_flags.length > 0 &&
+        shown.recommendation === "BLOCK" &&
+        (shown.reason_codes ?? []).some((c) => c === "pay_to_on_public_sanctions_list");
+      shown = finishCeloAcceptSellerAnswer(shown, {
+        askedNetwork: namedNetworkPick.network,
+        declaredPayTos: celoDecisionPlan.declaredPayTos,
+        purchases,
+        scope,
+        scoredAt: result.scoredAt,
+        flaggedBeforeCap: flagged,
+      }) as DecisionResult;
+    }
     let alternatives: DecisionResult["alternatives"] = [];
     if (roleRaw === "payer" && wantsVerdictAlternatives(shown.recommendation)) {
       try {
@@ -397,6 +419,8 @@ async function executeResourceDecisionGet(
 
   const networkParsed = parseListingNetworkQuery(params.get("network"));
   if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
+  const namedNetworkPick = networkParsed.pickOpts;
+  let celoDecisionPlan: CeloAcceptPlan | null = null;
 
   /**
    * 網を名指しした問いには、その網の購入の条件だけを渡す。保存するのは絞る前の判定（名簿の照合が全部の受取先を見る）。
@@ -412,7 +436,7 @@ async function executeResourceDecisionGet(
   };
   /** 網の指定が無く、最後に買った網がこの掲載の網でない時だけ、その網の同じ URL の掲載の判定を読む（check と同じ決まり）。読めなければ UNREAD。 */
   const twinOf = async (result: DecisionResult) =>
-    networkParsed.pickOpts.network ? null : twinOfDecision(resourceId, result, async () => (await getResourceWithNetwork(resourceId))?.network ?? null, { apiKeyId, session: manualListSession });
+    namedNetworkPick.network ? null : twinOfDecision(resourceId, result, async () => (await getResourceWithNetwork(resourceId))?.network ?? null, { apiKeyId, session: manualListSession });
 
   const idemKey = request.headers.get("idempotency-key");
   const idemParts = { resourceId, role: roleRaw, payerId, callerPolicy, allowWithoutL1, callerDialect: dialectRaw };
@@ -463,7 +487,17 @@ async function executeResourceDecisionGet(
   }
 
   try {
-    const loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
+    let loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
+    if (!loaded && networkParsed.pickOpts.network) {
+      const broadRef = await getResource(resourceId);
+      if (broadRef) {
+        const plan = await planCeloAcceptVerdictFromAnchor(broadRef, networkParsed.pickOpts.network, new Date());
+        if (plan) {
+          celoDecisionPlan = plan;
+          loaded = { ref: plan.anchor, network: null };
+        }
+      }
+    }
     if (!loaded) {
       if (networkParsed.pickOpts.network && (await getResource(resourceId))) {
         // 判定が無い 200（not_found と同じ）。保存しない。枠は毎回戻す。再送は計算し直す。

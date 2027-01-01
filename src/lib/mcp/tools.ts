@@ -23,6 +23,11 @@ import { withNetworkUnmatchedNext } from "@/lib/answer-summary/network-unmatched
 import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
 import { byCloseness, isCloseListing, isTemplateListing, otherMethodNextStep, readCloseListings, RELATED_LISTINGS_MAX, relatedDeliveredOnHost, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { listedPriceOf, listedTermsOf } from "@/lib/answer-summary/listed-terms";
+import {
+  finishCeloAcceptSellerAnswer,
+  planCeloAcceptVerdictFromAnchor,
+  type CeloAcceptPlan,
+} from "@/lib/answer/celo-accept-verdict";
 import { withNetworkCap } from "@/lib/answer-summary/network-cap";
 import { evidenceAgeOnNetwork, recordNetworkOf, scopeToNetwork, twinHold } from "@/lib/decision/network-terms";
 import { notDeliveredOf } from "@/lib/answer-summary/attempts";
@@ -816,7 +821,8 @@ export async function checkSellerBundle(
   } else {
     resolved = await deps.resolve(input.url, resolveOpts);
   }
-  const resource = resolved.resource;
+  let resource = resolved.resource;
+  let celoAcceptPlan: CeloAcceptPlan | null = null;
   // 名乗った網に掲載中が無いとき、別の網の判定を主にしない。兄弟は same_resource_listings に残す。
   if (!pinned && input.network && !resource) {
     const broadOpts = method ? { method } : {};
@@ -825,6 +831,11 @@ export async function checkSellerBundle(
       : await deps.resolve(input.url, broadOpts);
     const anchor = broad.resource;
     if (anchor?.resource_id) {
+      const celoPlan = await planCeloAcceptVerdictFromAnchor(anchor, input.network, now);
+      if (celoPlan) {
+        celoAcceptPlan = celoPlan;
+        resource = celoPlan.anchor;
+      } else {
       const sameResourcePack = await sameResourceListingsForCheck(deps, {
         resource_id: anchor.resource_id,
         observatory_id: "00000000-0000-0000-0000-000000000000",
@@ -881,6 +892,7 @@ export async function checkSellerBundle(
         sameResourcePack.siblingWallets,
         [],
       );
+      }
     }
   }
   const decideReq = {
@@ -1262,6 +1274,16 @@ export async function checkSellerBundle(
   );
   let answer = callWith ? ({ ...withProtect, call_with: { ...callWith, note: CALL_WITH_NOTE } } as unknown as CheckSellerOutput) : withProtect;
   answer = applyPayToSanctionsToSellerAnswer(answer);
+  if (celoAcceptPlan && input.network) {
+    answer = finishCeloAcceptSellerAnswer(answer, {
+      askedNetwork: input.network,
+      declaredPayTos: celoAcceptPlan.declaredPayTos,
+      purchases,
+      scope,
+      scoredAt: decision.scoredAt,
+      flaggedBeforeCap: flagged,
+    }) as CheckSellerOutput;
+  }
   return pack(withWatchHint(answer), listWallets, siblingWallets, alternativeListWallets);
 }
 

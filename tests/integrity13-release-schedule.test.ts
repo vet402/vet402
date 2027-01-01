@@ -7,6 +7,7 @@ import {
   anchorDayUsesBlindCommit,
   blindCommitFromDay,
   integrity13ActiveAt,
+  CELO_ACCEPT_VERDICT_RULES_ROW,
   L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
   rulesVersionAt,
   type Integrity13Release,
@@ -62,8 +63,8 @@ test("release: rules version and public surfaces stay on 2026-11-30.1 before 202
 test("scheduled release: one line flips rules version, integrity, method limit, purchase gate", () => {
   assert.equal(rulesVersionAt(SAMPLE_BEFORE, SAMPLE), PRIOR);
   assert.equal(rulesVersionAt(SAMPLE_AFTER, SAMPLE), SAMPLE.version);
-  // 本番の読み手は本番の版の表だけを読む（2030 には LATER_RULES_ROWS の 2027-01-01.1 まで進んでいる）。
-  assert.equal(publicRulesVersion(SAMPLE_AFTER), L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version, "live readers use the production schedule only");
+  // 本番の読み手は本番の版の表だけを読む（2030 には LATER_RULES_ROWS の最新行まで進んでいる）。
+  assert.equal(publicRulesVersion(SAMPLE_AFTER), CELO_ACCEPT_VERDICT_RULES_ROW.version, "live readers use the production schedule only");
   assert.equal(integrity13ActiveAt(SAMPLE_BEFORE, SAMPLE), false);
   assert.equal(integrity13ActiveAt(SAMPLE_AFTER, SAMPLE), true);
   assert.equal(blindCommitFromDay(SAMPLE), "2030-06-01");

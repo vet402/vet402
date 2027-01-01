@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { renderAll } from "../scripts/gen-rules-text";
 import { decisionRulesTextAt, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
 import {
+  CELO_ACCEPT_VERDICT_RULES_ROW,
   L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
   l2CatalogSiblingShadowAt,
   NAMED_NETWORK_RULES_ROW,
@@ -38,7 +39,10 @@ test("規則 2027-01-01.1 の発効の後に書き出しても、静的な面は
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.match(
+    read("public/llms-full-prose.txt"),
+    new RegExp(`Rules ${publishedDecisionRulesVersion(new Date()).replace(/\./g, "\\.")} `),
+  );
   assert.match(read("public/llms-full-prose.txt"), /when the row vet402 paid through names no required output keys/);
   assert.match(read("public/llms-full-prose.txt"), /when pay_to_flags is not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list/);
   assert.match(read("public/llms-full-prose.txt"), /shows one answer and is not a required mark\./);
@@ -48,6 +52,13 @@ test("規則 2027-01-01.1 の発効の後に書き出しても、静的な面は
   assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);
   assert.match(read("public/llms-full-prose.txt"), /contentMediaType such as image\/png/);
   assert.match(read("public/llms-full-prose.txt"), /listing of the same resource on another network/);
+});
+
+test("規則 2027-01-05.1 の文は発効の後の正典にだけ入る", () => {
+  const before = new Date(Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc) - 1);
+  const after = new Date(Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc) + 1_800_000);
+  assert.equal(decisionRulesTextAt(before).includes("when you name Celo (eip155:42220)"), false);
+  assert.ok(decisionRulesTextAt(after).includes("when you name Celo (eip155:42220)"));
 });
 
 test("2027-01-01T00:30Z は 2026-12-31.1 のままで、影は無効", () => {
