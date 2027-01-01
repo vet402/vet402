@@ -122,14 +122,15 @@ export async function readBoughtBefore(input, deps, signer) {
 /**
  * Whether another program paid for this request since the call started. {@link readEarlier} says "not_paid" of a payment
  * whose answer was delivered, but one made at the same time is why Protect signed nothing. Not read counts as yes.
+ * With `notByProtect` the rows of Protect are left out: it can close an earlier order of its own during the call.
  */
-export async function paidMeanwhile(input, deps, signer, callStart) {
+export async function paidMeanwhile(input, deps, signer, callStart, notByProtect = false) {
     const dir = resolveSpendDirectory(deps.env);
     const finished = callStart?.finishedIds ?? null;
     if (dir === null || signer === null || finished === null)
         return true;
     try {
-        return (await settledRows(input, dir, signer)).some((row) => !finished.includes(row.id));
+        return (await settledRows(input, dir, signer)).some((row) => !finished.includes(row.id) && !(notByProtect && row.tool === "protect_pay"));
     }
     catch {
         return true;

@@ -37,7 +37,8 @@ export declare function readBoughtBefore(input: BuyToolInput, deps: BuyToolDeps,
 /**
  * Whether another program paid for this request since the call started. {@link readEarlier} says "not_paid" of a payment
  * whose answer was delivered, but one made at the same time is why Protect signed nothing. Not read counts as yes.
+ * With `notByProtect` the rows of Protect are left out: it can close an earlier order of its own during the call.
  */
-export declare function paidMeanwhile(input: BuyToolInput, deps: BuyToolDeps, signer: SafePaySigner | null, callStart: SpendLedgerCallStart | undefined): Promise<boolean>;
+export declare function paidMeanwhile(input: BuyToolInput, deps: BuyToolDeps, signer: SafePaySigner | null, callStart: SpendLedgerCallStart | undefined, notByProtect?: boolean): Promise<boolean>;
 export declare function readBuySnapshot(input: BuyToolInput, deps: BuyToolDeps, setup: SpendLedgerSetup, signer: SafePaySigner | null, child: ProtectChild | null, neverFacts: ProtectNeverUsedFacts, readAgain: boolean, maxUsd: number): Promise<BuySnapshot>;
 export declare function snapshotToFacts(input: BuyToolInput, deps: BuyToolDeps, snap: BuySnapshot, callStart: SpendLedgerCallStart | undefined): BuyFacts;
