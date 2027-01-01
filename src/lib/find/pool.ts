@@ -39,7 +39,7 @@ export async function listingsForLikes(
   ctx?: FindAlternativesReadContext,
 ): Promise<{ fetchedAt: string; listings: FindListing[] }> {
   if (likes.length === 0) return { fetchedAt: new Date().toISOString(), listings: [] };
-  const poolLimit = ctx?.payWithActive || ctx?.pathRegex
+  const poolLimit = ctx?.payWithActive || ctx?.pathRegex || ctx?.termsFilterActive
     ? PAY_WITH_POOL_SIZE
     : ctx?.discoveryFilterActive || ctx?.includeCapabilityTags
       ? FIND_DISCOVERY_FILTER_POOL_SIZE

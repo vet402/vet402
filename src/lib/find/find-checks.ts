@@ -24,10 +24,21 @@ const MAX_ROUNDS = 3;
 const NEXT_NAMED = 2;
 
 /** others は判定の facts から写した値で、check の欄には出さない（shownCheck が外す）。 */
-export type FindCheck = { recommendation: "ALLOW" | "WARN" | "BLOCK" | null; reason_codes: string[]; checked_at: string | null; others?: Others30d | null; newest_delivery_network?: string | null };
+export type FindCheck = {
+  recommendation: "ALLOW" | "WARN" | "BLOCK" | null;
+  reason_codes: string[];
+  checked_at: string | null;
+  others?: Others30d | null;
+  newest_delivery_network?: string | null;
+  not_in_catalog?: boolean;
+  pay_to_flags?: readonly unknown[];
+  full_url_needed?: boolean;
+};
 
+/** 戻る条件の照合だけが読む欄。答えには出さない。 */
+type InnerCheckField = "others" | "not_in_catalog" | "pay_to_flags" | "full_url_needed";
 /** 行に載せる check の欄。 */
-export const shownCheck = ({ others: _others, ...check }: FindCheck): Omit<FindCheck, "others"> => check;
+export const shownCheck = ({ others: _o, not_in_catalog: _n, pay_to_flags: _p, full_url_needed: _f, ...check }: FindCheck): Omit<FindCheck, InnerCheckField> => check;
 /** 有料の find の形は変えない（網の欄を出さない）。 */
 export const paidShownCheck = ({ newest_delivery_network: _network, ...check }: FindCheck) => shownCheck(check);
 /** 行に載せる、ほかの財布の数。無料の答えだけ。 */
@@ -146,7 +157,14 @@ export const checkFindRows: FindRowsChecker = async (rows, payNetwork = null) =>
         });
         const said = { ...answerOf(final), ...(adjusted ? { recommendation: adjusted.recommendation, reason_codes: adjusted.reason_codes } : {}) };
         const { recommendation, reason_codes } = withNetworkCap({ ...said, reasons: [] }, scopeToNetwork(final, named), named, final.scoredAt);
-        return { ...said, recommendation, reason_codes };
+        return {
+          ...said,
+          recommendation,
+          reason_codes,
+          pay_to_flags: final.pay_to_flags ?? [],
+          not_in_catalog: false,
+          full_url_needed: false,
+        };
       }
     })]),
   );

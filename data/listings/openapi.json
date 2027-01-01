@@ -12246,7 +12246,7 @@
     },
     "/api/v1/delivery/annotate": {
       "post": {
-        "description": "Key-less batch read. Body is JSON `{ \"items\": [ … ] }` where each element is one\nBazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body\nlimit 2 MiB. Each returned item is the input object plus `delivery` (object or null).\nURL and method are taken from `resource` and `extensions.bazaar.info.input.method`.\nAn item without a method is looked up as GET, then as POST. When `delivery` is null,\n`delivery_reason` says why.\nNetwork disambiguation uses `accepts[0].network` when several feed rows share URL and method.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`,\n`window_days`, and `as_of`. Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
+        "description": "Key-less batch read. Body is JSON `{ \"items\": [ … ] }` where each element is one\nBazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body\nlimit 2 MiB. Each returned item is the input object plus `delivery` (object or null).\nURL and method are taken from `resource` and `extensions.bazaar.info.input.method`.\nAn item without `resource` is read by its `url` field.\nAn item without a method is looked up as GET, then as POST. When `delivery` is null,\n`delivery_reason` says why.\nNetwork disambiguation uses `accepts[0].network` when several feed rows share URL and method.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`,\n`window_days`, and `as_of`. Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
         "operationId": "postBazaarDeliveryAnnotate",
         "requestBody": {
           "content": {
@@ -14610,7 +14610,7 @@
                   "chain_id": "eip155:8453",
                   "delegate_agent": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
                   "disclosure_mode": "minimal",
-                  "expires_at": "2027-01-01T00:00:00.000Z",
+                  "expires_at": "2099-01-01T00:00:00.000Z",
                   "issued_at": "2026-01-01T00:00:00.000Z",
                   "nonce": "0x1111111111111111111111111111111111111111111111111111111111111111",
                   "principal_commitment": "0x2222222222222222222222222222222222222222222222222222222222222222",
@@ -14620,7 +14620,7 @@
                     "kind": "https_signed_list",
                     "locator": "https://issuer.example/mandate-revocations.json"
                   },
-                  "signature": "0x9e40185fb18d2543559871533dee4d6dea6a4b0a7c162b2da46c649c5fda5d1d05a252a1b004075a1b1a442c292975683cfc6f63c3c96b23cfccdaf2cae3b4231b",
+                  "signature": "0xb8f991df4e5d8bbaa59cdaa38c5f1b97eb115d7e684e0d38d36b468f0e4e02350cdf365681dc41c55fc981c734c097f63cee452f56127371684b14be4023a9a31b",
                   "type": "mandate.v1",
                   "zk_proof_hex": null
                 },

@@ -20,6 +20,7 @@ import { withoutOthers, withPaidShape, withShortNotes } from "@/lib/api/check-an
 import { getCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { CheckEndpointMismatchError, type CheckSellerDeps } from "@/lib/mcp/tools";
 import { UUID_RE } from "@/lib/validation/uuid";
+import { attachProtectTermsToCheck, protectCheckAttachInputOf } from "@/lib/protect-terms/attach";
 import { attachVerdictReceipt, checkCanonicalInput, receiptVerdictOf } from "@/lib/receipts/verdict-receipt";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -255,11 +256,17 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
       ? { summary: beforePaySummary(out, { otherMethods, sent: { network: networkRaw?.trim() || undefined }, mouth: "rest", asked: { url: urlRaw, method: out.method ?? method, listed: out.canonical_url } }), already_paid: ALREADY_PAID_LINE }
       : {};
     const answer = route ? { ...lead, ...withNetworkUnmatchedNext(withOtherMethods(withShortNotes(withReadableTerms(withoutOthers(withReceipt), urlRaw)), otherMethods), networkRaw?.trim()) } : withPaidShape(withReceipt);
-    const body = invalidKey
+    let body = invalidKey
       ? { ...answer, api_key: CHECK_INVALID_KEY_NOTICE }
       : options.keyHint
         ? { ...answer, api_key: CHECK_API_KEY_HINT }
         : answer;
+    if (route) {
+      body = await attachProtectTermsToCheck(
+        body,
+        protectCheckAttachInputOf(withReceipt, networkParsed.pickOpts.network),
+      );
+    }
     const retrievedAt = out.as_of;
     const res = signedJson(request, body, {
       headers: withNoindex(successHeaders(retrievedAt, baseHeaders)),

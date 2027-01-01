@@ -49,7 +49,7 @@ export async function buildMinimalExactMandate(opts: {
 }): Promise<MandateV1> {
   const nonce = opts.nonce ?? (`0x${"11".repeat(32)}` as Hex);
   const issuedAt = opts.issuedAt ?? "2026-01-01T00:00:00.000Z";
-  const expiresAt = opts.expiresAt ?? "2027-01-01T00:00:00.000Z";
+  const expiresAt = opts.expiresAt ?? "2099-01-01T00:00:00.000Z";
   const issuer = opts.account ?? mandateTestAccount();
   const delegate = `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`;
   const targetOrigin = opts.targetOrigin ?? "https://seller.example";
@@ -107,7 +107,7 @@ export async function buildZkRangeMandate(opts: {
     requires_refundability: opts.requiresRefundability ?? false,
     revocation_source: { kind: "https_signed_list", locator: "https://issuer.example/revocations.json" },
     issued_at: "2026-01-01T00:00:00.000Z",
-    expires_at: "2027-01-01T00:00:00.000Z",
+    expires_at: "2099-01-01T00:00:00.000Z",
   };
   return signMandateV1(base, issuer);
 }

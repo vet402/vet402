@@ -58,6 +58,8 @@ export type FindAlternativesReadContext = {
   includeCapabilityTags?: boolean;
   /** When true, SQL reads a larger listing pool before JS discovery filters (P1-4). */
   discoveryFilterActive?: boolean;
+  /** protect_supported with the Protect terms on record: reads PAY_WITH_POOL_SIZE rows per use word. */
+  termsFilterActive?: boolean;
   /** When true (pay_network and pay_asset sent), SQL reads PAY_WITH_POOL_SIZE rows per use word. */
   payWithActive?: boolean;
   /** A listed use: match this expression on the path instead of the like word (topics.ts pathRegexOfUse). Reads PAY_WITH_POOL_SIZE rows. */

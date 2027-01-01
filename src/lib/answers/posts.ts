@@ -1,7 +1,7 @@
 // ============================================================
-// 表とコードの載る記事の、一覧・検索・構造化データに使う欄。本文は before-paying.ts・paid-no-response.ts・which-work.ts・settle-watch.ts。
-// 入口: ANSWER_POSTS、ANSWER_PATHS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG、SETTLE_WATCH_SLUG。
-// 測った数字はここに書かない（一覧と RSS は DB を読まない）。公開の日は PUBLISHED の 1 か所。
+// 表とコードの載る記事の、一覧・検索・構造化データに使う欄。本文は before-paying.ts・paid-no-response.ts・which-work.ts・settle-watch.ts・histor.ts。
+// 入口: ANSWER_POSTS、ANSWER_PATHS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG、SETTLE_WATCH_SLUG、HISTOR_SLUG。
+// 測った数字はここに書かない（一覧と RSS は DB を読まない）。公開の日は PUBLISHED（別の日に出した記事は、その記事の行）。
 // ============================================================
 import type { BlogPost } from "@/lib/blog";
 import { SETTLE_WATCH_SAMPLE } from "./samples";
@@ -10,8 +10,9 @@ export const BEFORE_PAYING_SLUG = "how-to-check-an-x402-api-before-paying";
 export const PAID_NO_RESPONSE_SLUG = "x402-paid-but-no-response";
 export const WHICH_WORK_SLUG = "which-x402-apis-actually-work";
 export const SETTLE_WATCH_SLUG = "settle-watch-delivery";
+export const HISTOR_SLUG = "histor-mcp-tool-changes";
 
-/** 公開の日（UTC の日付）。変える所はここだけ。 */
+/** 最初の 3 本の公開の日（UTC の日付）。 */
 const PUBLISHED = "2026-12-29";
 /** 払う前の記事を書き直した日。 */
 const BEFORE_PAYING_UPDATED = "2026-12-30";
@@ -24,7 +25,7 @@ const link = {
 };
 
 /** `.md` のある記事の住所。proxy と /md の route が読む（src/lib/front-door/paths.ts）。 */
-export const ANSWER_PATHS: readonly string[] = [BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG, SETTLE_WATCH_SLUG].map((slug) => `/blog/${slug}`);
+export const ANSWER_PATHS: readonly string[] = [BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG, SETTLE_WATCH_SLUG, HISTOR_SLUG].map((slug) => `/blog/${slug}`);
 
 export const ANSWER_POSTS: BlogPost[] = [
   {
@@ -92,6 +93,22 @@ export const ANSWER_POSTS: BlogPost[] = [
       { href: "/wallets", label: "the wallets vet402 pays from" },
       { href: "/observatory/methodology", label: "the methodology" },
       link.which,
+    ],
+  },
+  {
+    slug: HISTOR_SLUG,
+    title: "How HISTOR links a changed MCP tool to its vet402 record",
+    description:
+      "HISTOR logs changes to MCP tool definitions. For two tools with a paid x402 route, it links to the record of what came back when vet402 paid.",
+    seoTitle: "HISTOR: MCP tool changes and paid records",
+    publishedAt: "2027-01-01",
+    updatedAt: "2027-01-01",
+    hasBlocks: true,
+    body: [],
+    related: [
+      { href: `/blog/${SETTLE_WATCH_SLUG}`, label: "how Settle Watch shows paid delivery beside its grade" },
+      { href: "/observatory/methodology", label: "the methodology" },
+      link.before,
     ],
   },
 ];
