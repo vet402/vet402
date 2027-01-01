@@ -130,10 +130,11 @@ test("A01b at once in one process, but one asks for a refund and one has another
   assert.equal(plain.payment_state, "paid");
   for (const a of [required, small]) assert.notEqual(a.route === "direct" && a.payment_state === "paid" && a.spent_usd > 0, true);
   assert.equal(w.signs(), 1);
-  // Through Protect the second one waits, and then receives what the first one bought.
+  // Through Protect one of them waits, and then receives what the other one bought.
   const p = world(t);
   const [both] = await p.run([[buy(), buy({ max_usd: 0.04 })]]);
-  assert.deepEqual(both.all.map((x) => [x.out.payment_state, x.out.spent_usd]), [["paid", 0.01], ["paid", 0]]);
+  // Either of the two calls may be the one that pays. Exactly one does.
+  assert.deepEqual(both.all.map((x) => [x.out.payment_state, x.out.spent_usd]).sort((a, b) => b[1] - a[1]), [["paid", 0.01], ["paid", 0]]);
   assert.deepEqual(p.calls("protect_pay").map((c) => c.args.resume_only === true), [false, true]);
 });
 
