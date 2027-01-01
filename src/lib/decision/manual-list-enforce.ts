@@ -179,7 +179,7 @@ export async function decidePayerWithManualList(
     apiKeyId: string | undefined;
     resource: Pick<EndpointRef, "payee_id">;
     session?: ManualListLookupSession;
-    /** 掲載の 402 が聞かれた網で名指す受取先（掲載の行の受取先と違う事がある）。 */
+    /** 掲載の 402 が、聞かれた網で関門を通った受取先（掲載の行の受取先と違う事がある）。 */
     declaredPayTos?: readonly string[];
   },
 ): Promise<DecisionResult | null> {

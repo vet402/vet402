@@ -61,7 +61,7 @@ test("規則 2027-01-05.1 の文は発効の後の正典にだけ入る", () => 
   const after = new Date(Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc) + 1_800_000);
   assert.equal(decisionRulesTextAt(before).includes("when you name Celo (eip155:42220)"), false);
   const text = decisionRulesTextAt(after);
-  for (const part of ["when you name Celo (eip155:42220)", "fresh enough for a Celo purchase", "Every recipient that passes that gate", "allow_without_l1=true"]) {
+  for (const part of ["when you name Celo (eip155:42220)", "fresh enough for a Celo purchase", "passes the gate vet402 uses for its own Celo purchases", "Every recipient that passes that gate", "allow_without_l1=true"]) {
     assert.ok(text.includes(part), part);
   }
 });

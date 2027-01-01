@@ -3419,7 +3419,7 @@ paths:
         `keyless_daily_limit` has no `summary`. It is the price of one vet402 check, and the 402 of the seller is separate.
         Counts against the same per-IP rate limit as `GET /api/v1/resolve`.
         Without an API key, the first 1,000 calls per IP each UTC day are free on `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`, counted together. The /check page and the MCP tools except check_x402_seller have a separate count of 100. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
-        After that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing for the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.
+        After that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing that answers for the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.
         Responses are not shared
         across callers (`Cache-Control: private, no-store`) because
         `RateLimit-Remaining` is per IP.
@@ -3564,7 +3564,7 @@ paths:
         and `GET /api/v1/resources/{resourceId}/decision`.
         After that the call answers
         402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base) for a URL vet402 has a verdict for.
-        A URL vet402 has no verdict for (not in the catalog, or no listing for the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
+        A URL vet402 has no verdict for (not in the catalog, or no listing that answers for the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
         daily cap per IP does not apply: each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
         On the Free plan, the first 1,000 decision calls per account each UTC day are free and draw no unit, counted together with
         `GET /api/v1/resources/{resourceId}/decision`. When both are used the call answers 429 `rate_limit_exceeded` with the
