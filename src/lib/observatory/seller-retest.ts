@@ -50,11 +50,22 @@ export const SELLER_REQUEST_SELECTION = "seller_request" as const;
 // 行の status は変えない。保存するだけ。
 const SELLER_RESPONSE_HEADERS = ["x-goldsky-x402-balance", "x-goldsky-x402-funding"] as const;
 
+// 売り手が署名した領収書（2027-01-01）。署名は全体に付くので、切らずに置く。上限を超えたら値を置かず、長さだけを残す。
+// 中身は売り手の申告で、行の status・判定には使わない。公開面には出さない。
+const SELLER_RECEIPT_HEADERS = ["payment-receipt", "x-paxiom-receipt"] as const;
+export const SELLER_RECEIPT_HEADER_MAX = 8_192;
+
 export function sellerResponseHeadersOf(headers: Headers): Record<string, string> | null {
   const out: Record<string, string> = {};
   for (const name of SELLER_RESPONSE_HEADERS) {
     const v = headers.get(name);
     if (v !== null && v.length > 0) out[name] = v.slice(0, 200);
+  }
+  for (const name of SELLER_RECEIPT_HEADERS) {
+    const v = headers.get(name);
+    if (v === null || v.length === 0) continue;
+    if (v.length <= SELLER_RECEIPT_HEADER_MAX) out[name] = v;
+    else out[`${name}:omitted_length`] = String(v.length);
   }
   return Object.keys(out).length > 0 ? out : null;
 }
