@@ -110,13 +110,26 @@ if (!TEST_DB) {
     };
     t.after(() => setEnv(saved));
 
-    for (const lane of lanes) {
-      await t.test(lane.name, async () => {
+    // A seller that requires a payment-identifier gets one on every chain; one whose rule cannot be met is never paid.
+    const REQUIRED = { info: { required: true } };
+    const SHORT = { info: { required: true }, schema: { properties: { id: { type: "string", maxLength: 40 } } } };
+    const UNMET = { info: { required: true }, schema: { properties: { id: { type: "string", minLength: 129 } } } };
+    const cases = lanes.flatMap((lane) => [
+      { lane, name: lane.name, ident: null as Record<string, unknown> | null },
+      { lane, name: `${lane.name}, identifier required`, ident: REQUIRED },
+      // The EVM nonce is always 64 characters, so the short form is for the other chains.
+      ...(lane.payer ? [] : [{ lane, name: `${lane.name}, identifier of at most 40 characters`, ident: SHORT }]),
+      { lane, name: `${lane.name}, identifier that cannot be built`, ident: UNMET },
+    ]);
+    const sentIds = new Set<string>();
+
+    for (const { lane, name, ident } of cases) {
+      await t.test(name, async () => {
         setEnv({ ...common, ...lane.env });
         const network = String(lane.accept.network);
         const input = { type: "http", method: "GET", queryParams: { symbol: "AAPL" } };
         const wall = (url: string) =>
-          new Response(JSON.stringify({ x402Version: 2, accepts: [lane.accept], resource: { url }, extensions: { bazaar: { info: { input } } } }), { status: 402, headers: { "content-type": "application/json" } });
+          new Response(JSON.stringify({ x402Version: 2, accepts: [lane.accept], resource: { url }, extensions: { bazaar: { info: { input } }, ...(ident ? { "payment-identifier": ident } : {}) } }), { status: 402, headers: { "content-type": "application/json" } });
         await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, x402_payee_watchers, x402_l1_purchases, observed_purchases`);
         const item = parseCatalogItem({ resource: URL_, type: "http", x402Version: 2, accepts: [lane.accept], extensions: { bazaar: { info: { input } } }, quality: { l30DaysTotalCalls: 100, l30DaysUniquePayers: 10 } });
         await syncCatalog({ fetchResult: { items: [item], totalCount: 1, fetchedCount: 1, complete: true }, today: new Date().toISOString().slice(0, 10), ...(lane.source ? { source: lane.source } : {}) });
@@ -142,10 +155,34 @@ if (!TEST_DB) {
           },
         });
         const FULL = `${URL_}?symbol=AAPL`;
+        if (ident === UNMET) {
+          assert.deepEqual(seen.filter((s) => s.sig !== null), []);
+          const stopped = await db.execute(sql`SELECT status, spent_units::text AS spent, auth_nonce, raw_response_meta->>'reason' AS reason FROM x402_l1_purchases`);
+          const got = (Array.isArray(stopped) ? stopped : ((stopped as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
+          assert.deepEqual(got.map((r) => ({ ...r })), [{ status: "request_error", spent: "0", auth_nonce: null, reason: "payment_identifier_unbuildable" }]);
+          return;
+        }
         assert.deepEqual(seen.map((s) => [s.url, s.sig !== null]), [[URL_, false], [FULL, false], [FULL, true]]);
         assert.equal(new Set(seen.map((s) => s.ua)).size, 1);
-        const envelope = JSON.parse(Buffer.from(seen[2].sig!, "base64").toString("utf8")) as { resource?: { url?: string } };
+        const envelope = JSON.parse(Buffer.from(seen[2].sig!, "base64").toString("utf8")) as {
+          resource?: { url?: string };
+          accepted?: Record<string, unknown>;
+          extensions?: { "payment-identifier"?: { info?: { id?: string } } };
+        };
         assert.equal(envelope.resource?.url, FULL);
+        assert.equal(envelope.accepted?.payTo, lane.accept.payTo);
+        assert.equal(envelope.accepted?.amount, lane.accept.amount);
+        if (!ident) assert.equal(envelope.extensions, undefined);
+        else {
+          const id = envelope.extensions?.["payment-identifier"]?.info?.id ?? "";
+          assert.match(id, /^[A-Za-z0-9_-]{16,128}$/);
+          if (ident === SHORT) assert.ok(id.length <= 40, id);
+          assert.ok(!sentIds.has(id), "every purchase sends its own identifier");
+          sentIds.add(id);
+          const kept = await db.execute(sql`SELECT payment_payload::text AS p FROM x402_l1_purchases`);
+          const keptRows = (Array.isArray(kept) ? kept : ((kept as { rows?: unknown[] }).rows ?? [])) as { p: string }[];
+          assert.ok(keptRows[0].p.includes(id), "the record keeps the identifier that was sent");
+        }
         const raw = await db.execute(sql`SELECT payer, network, raw_response_meta->>'termsReadOnPaidRequest' AS reread FROM x402_l1_purchases`);
         const rows = [...((Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as { payer: string; network: string; reread: string | null }[])];
         assert.equal(rows.length, 1);
