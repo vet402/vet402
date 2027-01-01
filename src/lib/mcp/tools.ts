@@ -2041,8 +2041,13 @@ type ToolResult = {
   isError?: boolean;
 };
 
+/**
+ * 内部の印（Symbol の欄・SHARED_LISTING_OTHERS_NOTE）はここで落ちる。MCP のサーバーは outputSchema の
+ * record を Symbol の欄まで見るので、残すと成功の答えが丸ごとエラーになる。
+ */
 function ok(out: Record<string, unknown>): ToolResult {
-  return { structuredContent: out, content: [{ type: "text", text: JSON.stringify(out) }] };
+  const structuredContent = Object.fromEntries(Object.entries(out));
+  return { structuredContent, content: [{ type: "text", text: JSON.stringify(out) }] };
 }
 
 function approvalToolRefused(out: Record<string, unknown>): ToolResult {
