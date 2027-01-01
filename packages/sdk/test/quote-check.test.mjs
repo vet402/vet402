@@ -112,7 +112,7 @@ test("T4c: signs of other alphabets and marks drawn over a quote are caught, and
     "\u2796{{a#/n}}", "-\u0338{{a#/n}}", "\u30fc{{a#/n}}", "x \u30fc{{a#/n}}",
     ...["\u221b", "\u221c", "\u2052", "\u2238", "\u2296", "\u02d7", "\u02d6", "\u00d7", "\u00f7", "\u2797", "\u00ac", "\u02c9", "温度ー", "\u{1f4a7}"]
       .map((c) => `${c}{{a#/n}}`),
-    ...["\u2044", "\u2215", "\u00d7", "\u00f7", "\uff0f", "\u00b7", "\u207b", "x", "X", "\uff58", "\u0445", "\u2093", "\u{1d465}", "\uff45", "\u0435", "\u212f", "\u{1d452}", "O", "l", "\u03bf", "点", "割", "點", "奌", "万", "億", "の", "점",
+    ...["\u2044", "\u2215", "\u00d7", "\u00f7", "\uff0f", "\u00b7", "\u207b", "x", "X", "\uff58", "\u0445", "\u2093", "\u{1d465}", "\uff45", "\u0435", "\u212f", "\u{1d452}", "O", "l", "\u03bf", "点", "割", "點", "奌", "の", "점",
       "*", ":", "'", "/-", "+"]
       .map((c) => `{{a#/n}}${c}{{b#/m}}`),
     "{{a#/n}}\u0338", "{{a#/n}}\u20e0", "{{a#/s}}\u0338", `-${"\u0338".repeat(90)}{{a#/n}}`,
@@ -147,6 +147,11 @@ test("T8b: long lists of other numbers are refused or read quickly", () => {
     assert.equal(checkQuotes({ answer, bodies }).verdict, "unreadable");
   }
   assert.ok(cpuMs() - t0 < 1000, `${cpuMs() - t0} ms`);
+});
+
+test("T4e: a number word between two quotes is refused as a number of its own", () => {
+  const bodies = { a: '{"n":5}', b: '{"m":3}' };
+  for (const c of ["万", "億"]) assert.ok(problemsOf(fill(`{{a#/n}}${c}{{b#/m}}`, bodies)).some((p) => p.startsWith("extra_number")), c);
 });
 
 test("T4d: what follows a number is checked on its own", () => {
