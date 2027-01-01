@@ -12252,7 +12252,7 @@
     },
     "/api/v1/decision-log/payment": {
       "post": {
-        "description": "Keyed. Requires a Celo decision log agreement on the API key. The body\nis network (eip155:42220), transaction (0x plus 64 hex), url (the https\nURL used for the decision) and optional method. vet402 stores only the\nlowercase transaction hash on the matching decision log row when the on\nchain payment matches an active catalog accept for that url and the\nblock time falls within 24 hours after the decision. 60 requests per\nminute per key. The response leaves out keys, query strings, payer\naddresses and amounts.\n",
+        "description": "Keyed. Requires a Celo decision log agreement on the API key. The body\nis network (eip155:42220), transaction (0x plus 64 hex), url (the http\nor https URL used for the decision) and optional method. vet402 stores only the\nlowercase transaction hash on the matching decision log row when the on\nchain payment matches an active catalog accept for that url and the\nblock time falls within 24 hours after the decision. 60 requests per\nminute per key. The response leaves out keys, query strings, payer\naddresses and amounts.\n",
         "operationId": "recordDecisionLogPayment",
         "requestBody": {
           "content": {
@@ -12272,7 +12272,7 @@
                     "type": "string"
                   },
                   "url": {
-                    "description": "Absolute https URL from the decision.",
+                    "description": "Absolute http or https URL from the decision.",
                     "type": "string"
                   }
                 },
@@ -12351,7 +12351,7 @@
                 }
               }
             },
-            "description": "Transaction already used on another row (`transaction_already_used` or `decision_already_recorded`)."
+            "description": "This transaction is already stored on a different row (`transaction_already_used`), or every matching decision row in the window already has a different transaction (`decision_already_recorded`)."
           },
           "422": {
             "content": {

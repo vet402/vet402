@@ -573,7 +573,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "POST",
     path: "/api/v1/decision-log/payment",
-    note: "Keyed. Requires a Celo decision log agreement on the API key. After a decision on Celo, report the transaction hash that paid the seller. The body is eip155:42220, the transaction id, the https url from the decision and optional method. vet402 stores only the lowercase hash when the on chain payment matches an active catalog accept and the block time is within 24 hours after the decision. 60 requests per minute per key.",
+    note: "Keyed. Requires a Celo decision log agreement on the API key. After a decision on Celo, report the transaction hash that paid the seller. The body is eip155:42220, the transaction id, the http or https url from the decision and optional method. vet402 stores only the lowercase hash when the on chain payment matches an active catalog accept and the block time is within 24 hours after the decision. 60 requests per minute per key.",
     request: `{ "network": "eip155:42220", "transaction": "0x…", "url": "https://seller.example/v1/q", "method": "GET" }`,
     response: `{ "recorded": true, "decided_at": "2027-01-01T12:00:00.000Z", "transaction": "0x…" }`,
   },

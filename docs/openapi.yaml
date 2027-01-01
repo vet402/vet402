@@ -6283,8 +6283,8 @@ paths:
       summary: Report the Celo transaction hash for a consented decision log entry
       description: |
         Keyed. Requires a Celo decision log agreement on the API key. The body
-        is network (eip155:42220), transaction (0x plus 64 hex), url (the https
-        URL used for the decision) and optional method. vet402 stores only the
+        is network (eip155:42220), transaction (0x plus 64 hex), url (the http
+        or https URL used for the decision) and optional method. vet402 stores only the
         lowercase transaction hash on the matching decision log row when the on
         chain payment matches an active catalog accept for that url and the
         block time falls within 24 hours after the decision. 60 requests per
@@ -6302,7 +6302,7 @@ paths:
               properties:
                 network: { type: string, description: Must be eip155:42220. }
                 transaction: { type: string, description: Celo transaction hash. }
-                url: { type: string, description: Absolute https URL from the decision. }
+                url: { type: string, description: Absolute http or https URL from the decision. }
                 method: { type: string, description: HTTP method when the catalog lists more than one. }
       responses:
         "200":
@@ -6333,7 +6333,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "409":
-          description: Transaction already used on another row (`transaction_already_used` or `decision_already_recorded`).
+          description: This transaction is already stored on a different row (`transaction_already_used`), or every matching decision row in the window already has a different transaction (`decision_already_recorded`).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
