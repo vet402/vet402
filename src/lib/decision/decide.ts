@@ -209,7 +209,7 @@ export function presentDecision<T extends DecisionResult>(result: T, opts: { inc
     body = rest as T;
   }
   const shared = sharedListingPayeeOf(body);
-  if (body.facts && "settlement_30d_real" in body.facts) {
+  if (shared !== false && body.facts && "settlement_30d_real" in body.facts) {
     body = { ...body, facts: publicSellerFacts(body.facts as SellerFacts, shared) };
   }
   const { shared_listing_payee: _shared, ...publicBody } = body;

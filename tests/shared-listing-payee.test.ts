@@ -122,6 +122,8 @@ test("presentDecision: 非共有の facts は 1 バイトも変わらない", ()
   };
   const out = presentDecision(d, { includeScore: false });
   assert.deepEqual(out.facts, facts);
+  const { catalog_pay_to: _c, ...want } = d;
+  assert.equal(JSON.stringify(out), JSON.stringify(want));
   assert.equal("shared_listing_payee" in out, false);
 });
 
@@ -172,6 +174,7 @@ test("判定は共有でも変わらない（facts の数は内部のまま）",
   facts.settlement_30d_real = 0;
   const b = decidePayer(facts, {});
   assert.equal(a.recommendation, b.recommendation);
+  assert.deepEqual(a.reason_codes, b.reason_codes);
 });
 
 test("共有掲載の説明文", () => {

@@ -90,7 +90,7 @@ if (!TEST_DB) {
     assert.equal(await sharedListingPayeeForEndpoint(db, c), false);
   });
 
-  test("payee_id null は null", async () => {
+  test("payee_id が無い掲載は共有でない", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sharedListingPayeeForEndpoint } = await import("@/lib/decision/shared-listing-payee");
     const db = getDb()!;
