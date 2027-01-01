@@ -144,7 +144,7 @@ export function scopeToNetwork(d: Scoped, asked: string | null | undefined, twin
 
 /** 届いた受取先を今の 402 が名指していない事を言う note の句。withNetworkCap が理由の文を選ぶ時も、これで見分ける。 */
 const RECIPIENT_NOT_NAMED = "to a recipient the listed 402 no longer names on ";
-export const recipientNotNamed = (other: OtherNetworkDelivery): boolean => other.note.includes(RECIPIENT_NOT_NAMED);
+export const recipientNotNamed = (other: OtherNetworkDelivery): boolean => other.note?.includes(RECIPIENT_NOT_NAMED) === true;
 
 /**
  * 掲載の行が無い網を、別の網の掲載の 402 が受け付けている時の scope（規則 2027-01-05.1）。declared は、その 402 が今その網で名指す受取先。

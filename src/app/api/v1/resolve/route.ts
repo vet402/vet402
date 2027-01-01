@@ -106,16 +106,12 @@ export async function GET(request: NextRequest) {
       ...(methodRaw ? { method: methodRaw.toUpperCase(), methodFallback: true } : {}),
       ...(networkParsed.pickOpts.network ? { network: networkParsed.pickOpts.network } : {}),
     };
-    const resolved = await resolveForRouteAnyNetwork(q, resolveOpts);
-    let { result } = resolved;
-    const { usageNetwork } = resolved;
-    const namedNetwork = networkParsed.pickOpts.network;
-    if (result.network_unmatched && result.resource && namedNetwork) {
-      if (await celoAcceptMaterial(result.resource, namedNetwork, new Date())) {
-        const { network_unmatched: _drop, ...withoutUnmatched } = result;
-        result = withoutUnmatched;
-      }
-    }
+    const { result, usageNetwork } = await resolveForRouteAnyNetwork(q, resolveOpts);
+    // 別の網の掲載の 402 が Celo を受け付けていれば、判定の入口が答えるので、ここで止めない（規則 2027-01-05.1）。
+    const named = networkParsed.pickOpts.network;
+    const answeredOnCelo = result.network_unmatched && result.resource && named ? (await celoAcceptMaterial(result.resource, named, new Date())) !== null : false;
+    const { network_unmatched: unmatched, ...rest } = result;
+    const resultForCaller = unmatched && answeredOnCelo ? rest : result;
     // 2026-10-07 / 10-11: 鍵なしの呼び出しを、決まった client の名前に寄せて日別の件数で数える（応答の後・失敗しても
     // 応答は変わらない）。数えるのは 200 を返すときだけ（decision と同じ。400 と 503 は枠を消費するが数えない）。
     // このルートは Authorization を読まない（鍵つきでも同じ IP 枠・同じ答え）が、SDK と MCP サーバは鍵が設定されて
@@ -123,7 +119,7 @@ export async function GET(request: NextRequest) {
     if (isKeylessRequest(request.headers)) recordClientUsage(request.headers, "resolve", usageNetwork);
     // 2026-12-07: 鍵つきは応答の後に鍵を 1 回照合し、有効な鍵のときだけ client_usage_keyed_daily に足す（答えは変えない）。
     else recordKeyedClientUsageAfterAuth(request, "resolve", resolveValidApiKeyId);
-    return NextResponse.json(result, { headers: gate.cacheHeaders });
+    return NextResponse.json(resultForCaller, { headers: gate.cacheHeaders });
   } catch (error) {
     logServerErrorSafe("resolve", error);
     return NextResponse.json(
