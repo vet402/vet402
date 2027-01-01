@@ -125,7 +125,7 @@ export const L2_CATALOG_SIBLING_SHADOW_RULES_ROW = { version: "2027-01-01.1", ef
 /**
  * 2027-01-05.1  Celo（eip155:42220）を名指しし、その URL・method の Celo の掲載が無く（取り下げも無し）、別の網の掲載の 402 が
  *               vet402 の Celo の購入と同じ関門を通る時、network_unmatched でなくその掲載で判定する。件数と条件の出し方は、
- *               網を名指した今の答えと同じ。ALLOW は、30 日の中の Celo の配達が、今の 402 が Celo で名指す受取先へ届いている時だけ。
+ *               網を名指した今の答えと同じ。ALLOW は、30 日の中の Celo の配達が、関門を通る条件の受取先へ届いている時だけ（allow_without_l1=true は今までどおり下げない）。
  */
 export const CELO_ACCEPT_VERDICT_RULES_ROW = { version: "2027-01-05.1", effectiveAtUtc: "2027-01-05T00:00:00.000Z" } as const;
 

@@ -892,7 +892,7 @@ export async function checkSellerBundle(
       }
     }
   }
-  // 出品の id で別の網の掲載を指し、Celo を名指した問いも、その 402 が Celo で名指す受取先を全部確かめる。
+  // 出品の id で別の網の掲載を指し、Celo を名指した問いも、その 402 の、関門を通る Celo の条件の受取先を全部確かめる。
   if (resource && !celoAcceptMaterialRow && isCeloNamedNetwork(input.network)) {
     celoAcceptMaterialRow = await readCeloMaterial(resource, input.network!, now);
   }

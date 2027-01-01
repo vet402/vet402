@@ -3435,6 +3435,8 @@ paths:
         **active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,
         then `id`). If that chain has no active listing, `recommendation` is null,
         `network_unmatched` is true, and the other listings are in `same_resource_listings`.
+        From 2027-01-05, a question naming Celo can get a verdict from a listing on another
+        chain whose 402 accepts USDC on Celo (rules 2027-01-05.1).
         When `network` is omitted, the primary prefers an **active** listing on the SDK
         default chain (Base, `eip155:8453`) before the same pick order across all siblings.
         A pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,
@@ -6906,7 +6908,8 @@ paths:
             Optional CAIP-2 or published slug. When several listings share the same
             URL and method, chooses the active row on that chain, the same way as
             `GET /api/v1/check`. If that chain has no active listing and another chain
-            has one, `resource` is that other listing and `network_unmatched` is true.
+            has one, `resource` is that other listing and `network_unmatched` is true, unless
+            that listing answers for Celo under rules 2027-01-05.1.
             The decision route with the same `network` then answers recommendation null.
             Omitting `network` prefers active Base before the pick order. Invalid values are 400 `invalid_network`.
       responses:
@@ -7428,7 +7431,9 @@ paths:
             body is recommendation null, network_unmatched true, degraded false,
             reason_codes [], and delivered_on_network with the newest delivered purchase
             vet402 made there, null when there is none, or read_unavailable true when
-            vet402 cannot read its records. An unrecognized value is 400 invalid_network. Omitted
+            vet402 cannot read its records. From 2027-01-05, a question naming Celo can get a
+            verdict from a listing on another chain whose 402 accepts USDC on Celo (rules
+            2027-01-05.1). An unrecognized value is 400 invalid_network. Omitted
             network prefers the active Base listing.
         - in: query
           name: allow_without_l1

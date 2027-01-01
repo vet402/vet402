@@ -58,7 +58,10 @@ test("規則 2027-01-05.1 の文は発効の後の正典にだけ入る", () => 
   const before = new Date(Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc) - 1);
   const after = new Date(Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc) + 1_800_000);
   assert.equal(decisionRulesTextAt(before).includes("when you name Celo (eip155:42220)"), false);
-  assert.ok(decisionRulesTextAt(after).includes("when you name Celo (eip155:42220)"));
+  const text = decisionRulesTextAt(after);
+  for (const part of ["when you name Celo (eip155:42220)", "fresh enough for a Celo purchase", "Every recipient that passes that gate", "allow_without_l1=true"]) {
+    assert.ok(text.includes(part), part);
+  }
 });
 
 test("2027-01-01T00:30Z は 2026-12-31.1 のままで、影は無効", () => {

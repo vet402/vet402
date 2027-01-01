@@ -391,7 +391,7 @@ if (!TEST_DB) {
     for (const [mouth, b] of Object.entries({ check: m.check, decision: m.decision, mcp: m.mcp })) {
       assert.equal(
         b.reasons!.find((r) => r.code === "network_not_delivered")!.text,
-        "vet402's last delivered purchase on the network you named went to a recipient the listed 402 no longer names there.",
+        "vet402's last delivered purchase on the network you named went to a recipient that is not in the USDC payments its 402 offers there and vet402 can test.",
         mouth,
       );
     }

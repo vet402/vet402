@@ -130,5 +130,18 @@ test("an unread Celo delivery keeps the ordinary network_not_delivered text", ()
   const scoredAt = new Date(Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc) + 86_400_000).toISOString();
   const capped = withNetworkCap({ recommendation: "ALLOW", reason_codes: [], reasons: [] as ReasonExplanation[] }, scopeOnDeclared(unread, [PAY_A]), CELO, scoredAt);
   assert.deepEqual([capped.recommendation, capped.reason_codes], ["WARN", [NETWORK_NOT_DELIVERED]]);
-  assert.equal(capped.reasons.at(-1)!.text.includes("no longer names"), false);
+  assert.equal(capped.reasons.at(-1)!.text.includes("went to a recipient"), false);
+});
+
+test("a Celo delivery paid in another token is not a delivery to a gated recipient", () => {
+  const other = "0x" + "11".repeat(20);
+  const declared = celoGateDeclaredPayTos([celoAccept(PAY_A), { ...celoAccept(PAY_B), asset: other }]);
+  assert.deepEqual(declared, [PAY_A.toLowerCase()]);
+  const at = "2027-01-06T00:00:00.000Z";
+  const terms = { network: CELO, pay_to: PAY_B, asset: other, amount: "1", decimals: 6, purchase_id: "p", verified_at: at, scheme: "exact", protocol: "x402" } as const;
+  const scope = scopeOnDeclared(scopeToNetwork({ verified_terms: terms, terms_by_network: [{ network: CELO, delivered_at: at, observatory_id: "x", terms }], scoredAt: at, catalog_pay_to: PAY_A }, CELO), declared);
+  const capped = withNetworkCap({ recommendation: "ALLOW", reason_codes: [], reasons: [] as ReasonExplanation[] }, scope, CELO, at);
+  assert.deepEqual([capped.recommendation, capped.reason_codes, scope.terms], ["WARN", [NETWORK_NOT_DELIVERED], null]);
+  assert.equal(capped.reasons.at(-1)!.text, "vet402's last delivered purchase on the network you named went to a recipient that is not in the USDC payments its 402 offers there and vet402 can test.");
+  assert.equal(scope.other!.note, "Its last delivered purchase on Celo was on 2027-01-06, to a recipient that is not in the USDC payments its 402 offers and vet402 can test on Celo.");
 });

@@ -27,10 +27,10 @@ export const NETWORK_NOT_DELIVERED_REASON: ReasonExplanation = {
 
 type Verdict = { recommendation: Recommendation | null; reason_codes: string[]; reasons: ReasonExplanation[] };
 
-/** 名指しの網で届いたが、その受取先を今の 402 が名指していない時の文（規則 2027-01-05.1）。符号は同じ。 */
+/** 名指しの網で届いたが、その受取先が、今の 402 の関門を通る条件に無い時の文（規則 2027-01-05.1）。符号は同じ。 */
 const RECIPIENT_NOT_LISTED_REASON: ReasonExplanation = {
   ...NETWORK_NOT_DELIVERED_REASON,
-  text: "vet402's last delivered purchase on the network you named went to a recipient the listed 402 no longer names there.",
+  text: "vet402's last delivered purchase on the network you named went to a recipient that is not in the USDC payments its 402 offers there and vet402 can test.",
 };
 
 /** 渡された out は控えと共有しうるので、書き換えずに写す。scoredAt は判定を計算した時刻。 */
