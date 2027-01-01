@@ -508,6 +508,11 @@ function pointerAppearsExact(text, pointer) {
 function sha256Bytes(bytes) {
     return createHash("sha256").update(bytes).digest("hex");
 }
+/** JCS (role-decision) then SHA-256 hex; shared by filled decisions and scored-buyer forecasts. */
+export function jcsSha256Hex(value) {
+    const jcs = roleDecisionJcsSerialize(value);
+    return createHash("sha256").update(jcs, "utf8").digest("hex");
+}
 function holePattern(names) {
     const escaped = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     return new RegExp(`\\{(${escaped.join("|")})\\}`, "g");

@@ -2241,6 +2241,20 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-02-01",
     amountUnits: "2000",
   },
+  // Xynaptic の申し込み（2027-01-01 のメール）: 会社情報の API を Base で 1 回。オーナー承認 2027-01-02。
+  // 2027-01-02 に未払いで読んだ 402 の Base の accept は 1 つ・100000・受取先は下のとおりで、依頼の文面と同じ。
+  {
+    id: "xynaptic-2027-01-02-company-kyb",
+    requestedOn: "2027-01-01",
+    sellerDomain: "api.xynaptic.io",
+    url: "https://api.xynaptic.io/v1/company-kyb?siren=552032534",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xA8dC430237B350aC4A0f7947230533B3F6A68Ca9",
+    expiresOn: "2027-02-01",
+    amountUnits: "100000",
+    sendDeclaredQuery: false,
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

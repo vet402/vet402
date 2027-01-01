@@ -4,7 +4,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
-import { SELLER_RETEST_REQUEST_SOURCE } from "@/lib/observatory/seller-retest-requests";
+import { SELLER_RETEST_REQUEST_SOURCE } from "@/lib/decision/retest-example-query";
 import { withDeadline } from "@/lib/util/deadline";
 import {
   BODY_HEAD_CHARS,

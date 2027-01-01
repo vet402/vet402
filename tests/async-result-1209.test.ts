@@ -24,7 +24,6 @@ import {
   ASYNC_RESULT_RULES_ROW,
   DECISION_RULES_VERSION_SCHEDULE,
   CELO_ACCEPT_VERDICT_RULES_ROW,
-  L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
   rulesVersionAt,
 } from "@/lib/decision/rules-version";
 import { ASYNC_RESULT_CONTENT_RULE_TEXT, decisionRulesTextAt } from "@/lib/decision/rules-text";

@@ -799,7 +799,8 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("lordevo-") ||
       r.id.startsWith("boternity-") ||
       r.id.startsWith("clawfetch-2027-01-01-") ||
-      r.id.startsWith("sipiteno-2027-01-01-"),
+      r.id.startsWith("sipiteno-2027-01-01-") ||
+      r.id.startsWith("xynaptic-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1199,6 +1200,7 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "sipiteno-2027-01-01-fx-rate",
       "sipiteno-2027-01-01-x402-jokes",
       "sipiteno-2027-01-01-x402-define",
+      "xynaptic-2027-01-02-company-kyb",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -2144,4 +2146,32 @@ test("2027-01-01: sipiteno の 3 本は Celo USDC 2000 ずつで、受取先は 
     assert.equal(gate.maxAmountUnits, 2_000n);
   }
   assert.deepEqual(publicRetestRequestsForHost("sipiteno.com"), []);
+});
+
+test("2027-01-02: Xynaptic の 1 本は Base の 0.10 USDC で、売り手の申し込みとして出る", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
+  const { publicRetestRequestsForHost } = await import("@/lib/observatory/seller-retest-public");
+  const { getAddress } = await import("viem");
+  const payTo = "0xA8dC430237B350aC4A0f7947230533B3F6A68Ca9";
+  assert.equal(getAddress(payTo), payTo);
+  const expected: SellerRetestRequest = {
+    id: "xynaptic-2027-01-02-company-kyb",
+    requestedOn: "2027-01-01",
+    sellerDomain: "api.xynaptic.io",
+    url: "https://api.xynaptic.io/v1/company-kyb?siren=552032534",
+    method: "GET",
+    network: "eip155:8453",
+    payTo,
+    expiresOn: "2027-02-01",
+    amountUnits: "100000",
+    sendDeclaredQuery: false,
+  };
+  assert.deepEqual(SELLER_RETEST_REQUESTS.filter((r) => r.sellerDomain === "api.xynaptic.io"), [expected]);
+  const gate = sellerRequestGateOf(expected);
+  assert.equal(gate.requestedBy, "seller");
+  assert.equal(gate.expectedPayTo, payTo);
+  assert.equal(gate.network, "eip155:8453");
+  assert.equal(gate.maxAmountUnits, 100_000n);
+  assert.equal(publicRetestRequestsForHost("api.xynaptic.io").length, 1);
 });

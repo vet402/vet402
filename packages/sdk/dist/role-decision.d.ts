@@ -90,6 +90,8 @@ export type CheckDecisionResult = {
     reasons: readonly string[];
 };
 export declare function parseDecision(raw: unknown): ParseDecisionResult;
+/** JCS (role-decision) then SHA-256 hex; shared by filled decisions and scored-buyer forecasts. */
+export declare function jcsSha256Hex(value: unknown): string;
 export declare function projectPublic(input: ProjectPublicInput): ProjectPublicRow;
 export declare function fillDecision(input: {
     decision: RoleDecision;

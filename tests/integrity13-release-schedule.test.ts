@@ -8,7 +8,6 @@ import {
   blindCommitFromDay,
   integrity13ActiveAt,
   CELO_ACCEPT_VERDICT_RULES_ROW,
-  L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
   rulesVersionAt,
   type Integrity13Release,
 } from "@/lib/decision/rules-version";

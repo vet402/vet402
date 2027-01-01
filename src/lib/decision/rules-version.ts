@@ -123,6 +123,11 @@ export const PAY_TO_SANCTIONS_BLOCK_RULES_ROW = { version: "2026-12-31.1", effec
 export const L2_CATALOG_SIBLING_SHADOW_RULES_ROW = { version: "2027-01-01.1", effectiveAtUtc: "2027-01-01T03:00:00.000Z" } as const;
 
 /**
+ * 2027-01-02.1: 宣言した見本のクエリで買った配達も、影または bodyHead が今の目録宣言と match のとき L2 に読む。
+ */
+export const L2_EXAMPLE_QUERY_SIBLING_RULES_ROW = { version: "2027-01-02.1", effectiveAtUtc: "2027-01-02T00:00:00.000Z" } as const;
+
+/**
  * 2027-01-05.1  Celo（eip155:42220）を名指しし、その URL・method の Celo の掲載が無く（取り下げも無し）、別の網の掲載の 402 が
  *               vet402 の Celo の購入と同じ関門を通る時、network_unmatched でなくその掲載で判定する。件数と条件の出し方は、
  *               網を名指した今の答えと同じ。ALLOW は、30 日の中の Celo の配達が、関門を通る条件の受取先へ届いている時だけ（allow_without_l1=true は今までどおり下げない）。
@@ -136,6 +141,10 @@ export function l2ExampleMismatchAt(material: boolean | undefined, now: Date): b
 
 export function l2CatalogSiblingShadowAt(now: Date): boolean {
   return now.getTime() >= Date.parse(L2_CATALOG_SIBLING_SHADOW_RULES_ROW.effectiveAtUtc);
+}
+
+export function l2ExampleQuerySiblingL2At(now: Date): boolean {
+  return now.getTime() >= Date.parse(L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.effectiveAtUtc);
 }
 
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
@@ -155,6 +164,7 @@ export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: strin
   NAMED_NETWORK_RULES_ROW,
   PAY_TO_SANCTIONS_BLOCK_RULES_ROW,
   L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
+  L2_EXAMPLE_QUERY_SIBLING_RULES_ROW,
   CELO_ACCEPT_VERDICT_RULES_ROW,
 ];
 

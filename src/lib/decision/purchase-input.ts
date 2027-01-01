@@ -55,6 +55,8 @@ export type PurchaseInput = {
   l2Schema: string | null;
   txHash: string | null;
   network: string | null;
+  /** 購入のときの pay_to（兄弟の network / pay_to 照合に使う）。 */
+  payTo?: string | null;
   /** §6.3: l1-runner が raw_response_meta.l2 に残す判定材料（2026-09-02 以降の行だけ持つ）。 */
   l2Detail?: {
     missing: string[];

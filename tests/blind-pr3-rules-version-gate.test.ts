@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CELO_ACCEPT_VERDICT_RULES_ROW, L2_CATALOG_SIBLING_SHADOW_RULES_ROW, rulesVersionAt, RESEARCH_DATASET_RULES_AT, type Integrity13Release } from "@/lib/decision/rules-version";
+import { CELO_ACCEPT_VERDICT_RULES_ROW, rulesVersionAt, RESEARCH_DATASET_RULES_AT, type Integrity13Release } from "@/lib/decision/rules-version";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { publishedDecisionRulesVersion, decisionRulesTextAt } from "@/lib/decision/rules-text";
 import { buildEvidencePack } from "@/lib/observatory/evidence-pack";
