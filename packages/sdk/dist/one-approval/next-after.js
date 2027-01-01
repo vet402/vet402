@@ -42,9 +42,17 @@ const TABLE = {
     },
 };
 export function nextAfter(snapshot) {
-    if (snapshot.pull === "unknown" || snapshot.pay === "unknown")
-        return "ask_human";
-    return TABLE[snapshot.pull][snapshot.pay];
+    const row = TABLE[snapshot.pull];
+    const step = row?.[snapshot.pay];
+    if (step !== "pull" && step !== "pay" && step !== "done" && step !== "return_to_owner" && step !== "ask_human") {
+        return { step: "ask_human" };
+    }
+    if (step !== "return_to_owner")
+        return { step };
+    const units = snapshot.pulledUnits;
+    if (typeof units !== "bigint" || units <= 0n)
+        return { step: "ask_human" };
+    return { step: "return_to_owner", units };
 }
 /** Exposed for tests that pin all 25 rows. */
 export function nextAfterTable() {

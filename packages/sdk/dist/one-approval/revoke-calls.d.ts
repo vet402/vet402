@@ -1,18 +1,28 @@
 import type { PlannedCall, ValidatedOneApprovalTerms } from "./types.js";
-export type RevokeCallsInput = {
+export type NextRevokeStepInput = {
     terms: ValidatedOneApprovalTerms;
-    /** The nonce in the Permit2 allowance now. */
-    currentNonce: number;
+    /** Nonce and amount stored in Permit2 right now. */
+    currentNonce: number | "unknown";
+    onchainAmount: bigint | "unknown";
+    /** Highest nonce this owner has signed for this token and spender, -1 when none. */
+    highestSignedNonce: number | "unknown";
 };
-export type RevokeCallsResult = {
-    lockdown: PlannedCall;
-    invalidateNonce: PlannedCall;
-    clearErc20Approve: PlannedCall;
+export type NextRevokeStepResult = {
+    kind: "call";
+    call: PlannedCall;
+    why: string;
+} | {
+    kind: "done";
+    why: string;
+} | {
+    kind: "unreadable";
+    why: string;
 };
 /**
- * The three calls the owner sends to take the permission back.
- * `lockdown` sets the amount to zero and leaves the nonce. A permit that is signed and not sent yet
- * would bring the permission back, so the nonce has to move as well.
- * `clearErc20Approve` also stops every other app that uses Permit2 with this token.
+ * The next transaction of the owner on the way to no permission. Send it, wait for the result, read the
+ * chain again and ask again, until the answer is `done`. A step that reverted is fine: a permit that
+ * lands first moves the nonce, and the next answer is lockdown.
+ *
+ * It takes no clock. An owner can revoke after the terms end and with a broken clock.
  */
-export declare function revokeCalls(input: RevokeCallsInput): RevokeCallsResult;
+export declare function nextRevokeStep(input: NextRevokeStepInput): NextRevokeStepResult;

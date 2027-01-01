@@ -25,6 +25,7 @@ export type PermissionReaders = {
 export type ReadPermissionInput = {
     terms: ValidatedOneApprovalTerms;
     neededUnits: bigint;
+    spentUnits: bigint | "unknown";
     nowMs: number;
     readers: PermissionReaders;
 };

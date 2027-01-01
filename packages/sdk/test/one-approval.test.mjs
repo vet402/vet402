@@ -11,15 +11,20 @@ import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import {
   validateTerms,
+  revalidateTerms,
 } from "../dist/one-approval/terms.js";
 import {
   permitTypedData,
   permitTypedDataHash,
+  permitSingleMessage,
+  permitTypedDataDomain,
+  permitSingleTypes,
 } from "../dist/one-approval/permit-typed-data.js";
 import { readPermission } from "../dist/one-approval/read-permission.js";
 import { planPull } from "../dist/one-approval/plan-pull.js";
 import { nextAfter, nextAfterTable } from "../dist/one-approval/next-after.js";
-import { revokeCalls } from "../dist/one-approval/revoke-calls.js";
+import { nextRevokeStep } from "../dist/one-approval/revoke-calls.js";
+import { PERMIT2_UNLIMITED } from "../dist/one-approval/permit2-allowance.js";
 import { PERMIT2_ADDRESS, BASE_SEPOLIA_USDC, BASE_SEPOLIA_CHAIN_ID } from "../dist/one-approval/constants.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -48,6 +53,42 @@ function validated(over = {}) {
   const r = validateTerms(goodTerms(over), NOW);
   assert.equal(r.ok, true);
   return r.terms;
+}
+
+/** Off-chain signature the helper may refuse while a live allowance remains. */
+async function signUnsentPermit(owner, terms, { nonce, amount, nowMs }) {
+  const message = {
+    details: {
+      token: terms.token,
+      amount,
+      expiration: Math.floor(terms.expiresAtMs / 1000),
+      nonce,
+    },
+    spender: terms.spender,
+    sigDeadline: BigInt(Math.floor((nowMs + 600_000) / 1000)),
+  };
+  const signature = await owner.signTypedData({
+    domain: permitTypedDataDomain(terms.chain_id),
+    types: permitSingleTypes,
+    primaryType: "PermitSingle",
+    message,
+  });
+  return { message, signature };
+}
+
+function permitInput(terms, over = {}) {
+  return {
+    terms,
+    nonce: 0,
+    currentNonce: 0,
+    highestSignedNonce: -1,
+    onchainAmount: 0n,
+    onchainExpirationSec: 0n,
+    spentUnits: 0n,
+    nowMs: NOW,
+    sigDeadlineMs: NOW + 600_000,
+    ...over,
+  };
 }
 
 // --- T1 ---
@@ -130,7 +171,7 @@ test("T1: uint160 overflow fails", () => {
 });
 
 test("T1: a broken clock, a wrong checksum, the zero address, leading zeros and a long purpose fail", () => {
-  for (const now of [NaN, Infinity, undefined]) assert.equal(validateTerms(goodTerms(), now).code, "invalid_now");
+  for (const now of [NaN, Infinity, undefined, -1, 0]) assert.equal(validateTerms(goodTerms(), now).code, "invalid_now");
   assert.equal(validateTerms(goodTerms({ owner: "0xAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }), NOW).code, "invalid_owner");
   assert.equal(validateTerms(goodTerms({ spender: `0x${"0".repeat(40)}` }), NOW).code, "invalid_spender");
   assert.equal(validateTerms(goodTerms({ total_units: "0100" }), NOW).code, "invalid_total_units");
@@ -157,18 +198,27 @@ async function freePort() {
   });
 }
 
+const REVOKE_ABI = parseAbi([
+  "function lockdown((address token, address spender)[] approvals)",
+  "function invalidateNonces(address token, address spender, uint48 newNonce)",
+]);
 const PERMIT2_ABI = parseAbi([
   "function DOMAIN_SEPARATOR() view returns (bytes32)",
   "function allowance(address, address, address) view returns (uint160 amount, uint48 expiration, uint48 nonce)",
   "struct PermitDetails { address token; uint160 amount; uint48 expiration; uint48 nonce; }",
   "struct PermitSingle { PermitDetails details; address spender; uint256 sigDeadline; }",
   "function permit(address owner, PermitSingle permitSingle, bytes signature)",
+  "function transferFrom(address from, address to, uint160 amount, address token)",
 ]);
-// PUSH1 1, PUSH1 0, MSTORE, PUSH1 32, PUSH1 0, RETURN: a token whose every call answers true.
-const TRUE_TOKEN = "0x600160005260206000f3";
+const ERC20_ABI = parseAbi([
+  "function mint(address to, uint256 amount)",
+  "function approve(address spender, uint256 amount) returns (bool)",
+  "function allowance(address owner, address spender) view returns (uint256)",
+]);
 
-test("T2: the signed permit, the pull and the three revoke calls work on the real Permit2 bytecode", { skip: ANVIL_SKIP, timeout: 120_000 }, async () => {
+async function withAnvilPermit2(fn, timeoutMs = 120_000) {
   const bytecode = readFileSync(join(here, "one-approval-permit2-bytecode.hex"), "utf8").trim();
+  const erc20Bytecode = readFileSync(join(here, "mock-erc20-bytecode.hex"), "utf8").trim();
   const port = await freePort();
   const anvil = spawn(ANVIL, ["--port", String(port), "--chain-id", String(BASE_SEPOLIA_CHAIN_ID), "--silent"], { stdio: "ignore" });
   try {
@@ -178,66 +228,175 @@ test("T2: the signed permit, the pull and the three revoke calls work on the rea
       try { await client.getChainId(); break; } catch (e) { if (i > 100) throw e; await new Promise((r) => setTimeout(r, 100)); }
     }
     await client.request({ method: "anvil_setCode", params: [PERMIT2_ADDRESS, `0x${bytecode.replace(/^0x/, "")}`] });
-    await client.request({ method: "anvil_setCode", params: [BASE_SEPOLIA_USDC, TRUE_TOKEN] });
+    await client.request({ method: "anvil_setCode", params: [BASE_SEPOLIA_USDC, `0x${erc20Bytecode.replace(/^0x/, "")}`] });
     const owner = privateKeyToAccount(pad(toHex(11)));
     const spender = privateKeyToAccount(pad(toHex(12)));
-    for (const a of [owner, spender]) await client.request({ method: "anvil_setBalance", params: [a.address, toHex(10n ** 18n)] });
     const wallet = (account) => createWalletClient({ account, chain: baseSepolia, transport });
-    const send = async (account, call) => (await client.waitForTransactionReceipt({ hash: await wallet(account).sendTransaction({ ...call, gas: 500_000n }) })).status;
+    const send = async (account, call) => (await client.waitForTransactionReceipt({ hash: await wallet(account).sendTransaction({ account, to: call.to, data: call.data, gas: 500_000n }) })).status;
     const allowance = () => client.readContract({ address: PERMIT2_ADDRESS, abi: PERMIT2_ABI, functionName: "allowance", args: [owner.address, BASE_SEPOLIA_USDC, spender.address] });
+    const erc20Allowance = () => client.readContract({ address: BASE_SEPOLIA_USDC, abi: ERC20_ABI, functionName: "allowance", args: [owner.address, PERMIT2_ADDRESS] });
 
     const nowMs = Number((await client.getBlock()).timestamp) * 1000;
     const r = validateTerms({ ...goodTerms(), owner: owner.address, spender: spender.address, expires_at_ms: nowMs + 86_400_000 }, nowMs);
     assert.equal(r.ok, true);
     const { terms } = r;
-    const permit = async (nonce) => {
-      const typed = permitTypedData({ terms, nonce, nowMs, sigDeadlineMs: nowMs + 600_000 });
-      const signature = await owner.signTypedData(typed);
-      return { typed, go: async () => (await client.waitForTransactionReceipt({ hash: await wallet(spender).writeContract({ address: PERMIT2_ADDRESS, abi: PERMIT2_ABI, functionName: "permit", args: [owner.address, typed.message, signature], gas: 500_000n }) })).status };
+    const minted = 2_000_000n;
+    const fund = async (account) => {
+      await client.request({ method: "anvil_setBalance", params: [account.address, toHex(10n * 10n ** 18n)] });
     };
-    const expirationSec = Math.floor(terms.expiresAtMs / 1000);
-    const pull = (units) => {
-      const p = planPull({ terms, nowMs, snapshot: { priceUnits: units, spentUnits: 0n, permit2Amount: terms.totalUnits, permit2ExpirationSec: BigInt(expirationSec), erc20AllowanceToPermit2: terms.totalUnits, ownerBalance: terms.totalUnits, inFlightPayment: false } });
-      assert.equal(p.ok, true);
-      return send(spender, p.call);
-    };
+    await fund(owner);
+    await fund(spender);
+    const mintHash = await wallet(owner).writeContract({ address: BASE_SEPOLIA_USDC, abi: ERC20_ABI, functionName: "mint", args: [owner.address, minted], gas: 200_000n });
+    assert.equal((await client.waitForTransactionReceipt({ hash: mintHash })).status, "success");
+    const apprHash = await wallet(owner).writeContract({ address: BASE_SEPOLIA_USDC, abi: ERC20_ABI, functionName: "approve", args: [PERMIT2_ADDRESS, minted], gas: 200_000n });
+    assert.equal((await client.waitForTransactionReceipt({ hash: apprHash })).status, "success");
 
-    assert.equal(permitTypedDataHash({ terms, nonce: 0, nowMs, sigDeadlineMs: nowMs + 600_000 }).length, 66);
-    assert.equal(await (await permit(0)).go(), "success");
-    assert.deepEqual([...(await allowance())], [1_000_000n, expirationSec, 1]);
-    assert.equal(await pull(300_000n), "success");
-    assert.equal((await allowance())[0], 700_000n);
-    assert.equal(await pull(700_001n), "reverted");
-
-    // A permit that was signed before the owner took the permission back.
-    const waiting = await permit(1);
-    const calls = revokeCalls({ terms, currentNonce: 1 });
-    assert.equal(await send(owner, calls.lockdown), "success");
-    assert.deepEqual([...(await allowance())].slice(0, 1).concat((await allowance())[2]), [0n, 1]);
-    assert.equal(await send(owner, calls.invalidateNonce), "success");
-    assert.equal(await send(owner, calls.clearErc20Approve), "success");
-    assert.equal(await waiting.go(), "reverted");
-    assert.equal(await pull(1n), "reverted");
-
-    const domain = keccak256(encodeAbiParameters(
-      [{ type: "bytes32" }, { type: "bytes32" }, { type: "uint256" }, { type: "address" }],
-      [keccak256(toHex("EIP712Domain(string name,uint256 chainId,address verifyingContract)")), keccak256(toHex("Permit2")), BigInt(BASE_SEPOLIA_CHAIN_ID), PERMIT2_ADDRESS],
-    ));
-    assert.equal(await client.readContract({ address: PERMIT2_ADDRESS, abi: PERMIT2_ABI, functionName: "DOMAIN_SEPARATOR" }), domain);
+    await fn({ client, owner, spender, wallet, send, allowance, erc20Allowance, terms, nowMs, minted });
   } finally {
     anvil.kill("SIGTERM");
   }
+}
+
+async function runRevokeLoop({ terms, owner, send, allowance, highestSignedNonce, nowMs }) {
+  let hsn = highestSignedNonce;
+  for (let i = 0; i < 30; i++) {
+    const [amount, , nonce] = await allowance();
+    const step = nextRevokeStep({
+      terms,
+      currentNonce: Number(nonce),
+      highestSignedNonce: hsn,
+      onchainAmount: amount
+    });
+    if (step.kind === "done" || step.kind === "unreadable") return step;
+    assert.equal(step.call.from.toLowerCase(), owner.address.toLowerCase());
+    assert.equal(await send(owner, step.call), "success");
+  }
+  throw new Error("revoke step loop exceeded");
+}
+
+test("T2: the signed permit, the pull and stepwise revoke work on the real Permit2 bytecode", { skip: ANVIL_SKIP, timeout: 120_000 }, async () => {
+  await withAnvilPermit2(async ({ client, owner, spender, wallet, send, allowance, erc20Allowance, terms, nowMs, minted }) => {
+    let highestSignedNonce = -1;
+    const expirationSec = Math.floor(terms.expiresAtMs / 1000);
+    const permitAt = async (state) => {
+      const [onAmt, onExp, onNonce] = await allowance();
+      const inp = permitInput(terms, {
+        terms,
+        nonce: Number(onNonce),
+        currentNonce: Number(onNonce),
+        highestSignedNonce,
+        onchainAmount: onAmt,
+        onchainExpirationSec: onExp,
+        spentUnits: state.spentUnits,
+        nowMs,
+        sigDeadlineMs: nowMs + 600_000,
+      });
+      const typed = permitTypedData(inp);
+      assert.equal(typed.message.details.amount, state.expectRemaining);
+      const signature = await owner.signTypedData(typed);
+      highestSignedNonce = Number(onNonce);
+      const go = async () => {
+        const hash = await wallet(spender).writeContract({
+          address: PERMIT2_ADDRESS,
+          abi: PERMIT2_ABI,
+          functionName: "permit",
+          args: [owner.address, typed.message, signature],
+          gas: 500_000n,
+        });
+        return (await client.waitForTransactionReceipt({ hash })).status;
+      };
+      return { typed, go };
+    };
+
+    const pull = async (units, spent) => {
+      const [p2a, p2e] = await allowance();
+      const p = planPull({
+        terms,
+        nowMs,
+        snapshot: {
+          priceUnits: units,
+          spentUnits: spent,
+          permit2Amount: p2a,
+          permit2ExpirationSec: p2e,
+          erc20AllowanceToPermit2: minted,
+          ownerBalance: minted,
+          inFlightPayment: false,
+        },
+      });
+      assert.equal(p.ok, true);
+      assert.equal(p.call.from.toLowerCase(), spender.address.toLowerCase());
+      return send(spender, p.call);
+    };
+
+    assert.equal(permitTypedDataHash(permitInput(terms, { nowMs, sigDeadlineMs: nowMs + 600_000 })).length, 66);
+    assert.equal(await (await permitAt({ spentUnits: 0n, expectRemaining: 1_000_000n })).go(), "success");
+    assert.deepEqual([...(await allowance())], [1_000_000n, expirationSec, 1]);
+    assert.equal(await pull(300_000n, 0n), "success");
+    assert.equal((await allowance())[0], 700_000n);
+    assert.equal(planPull({
+      terms,
+      nowMs,
+      snapshot: {
+        priceUnits: 700_001n,
+        spentUnits: 300_000n,
+        permit2Amount: 700_000n,
+        permit2ExpirationSec: BigInt(expirationSec),
+        erc20AllowanceToPermit2: minted,
+        ownerBalance: minted,
+        inFlightPayment: false,
+      },
+    }).ok, false);
+
+    const unsent = await signUnsentPermit(owner, terms, { nonce: 1, amount: 700_000n, nowMs });
+    highestSignedNonce = 1;
+    const waiting = {
+      go: async () => {
+        const hash = await wallet(spender).writeContract({
+          address: PERMIT2_ADDRESS,
+          abi: PERMIT2_ABI,
+          functionName: "permit",
+          args: [owner.address, unsent.message, unsent.signature],
+          gas: 500_000n,
+        });
+        return (await client.waitForTransactionReceipt({ hash })).status;
+      },
+    };
+    const done = await runRevokeLoop({ terms, owner, send, allowance, highestSignedNonce, nowMs });
+    assert.equal(done.kind, "done");
+    assert.equal(await waiting.go(), "reverted");
+    const [finalAmt, finalExp] = await allowance();
+    assert.equal(
+      planPull({
+        terms,
+        nowMs,
+        snapshot: {
+          priceUnits: 1n,
+          spentUnits: 300_000n,
+          permit2Amount: finalAmt,
+          permit2ExpirationSec: finalExp,
+          erc20AllowanceToPermit2: minted,
+          ownerBalance: minted,
+          inFlightPayment: false,
+        },
+      }).ok,
+      false,
+    );
+    assert.ok((await erc20Allowance()) > 0n, "revoke must not send erc20 approve(0)");
+  });
 });
 
 test("T2: a permit that stays open longer than 15 minutes or than the terms, or has a bad nonce, is not made", () => {
   const terms = validated({ expires_at_ms: NOW + 600_000 });
-  const make = (over) => () => permitTypedData({ terms, nonce: 0, nowMs: NOW, sigDeadlineMs: NOW + 600_000, ...over });
+  const base = permitInput(terms);
+  const make = (over) => () => permitTypedData({ ...base, ...over });
   assert.doesNotThrow(make({}));
   assert.throws(make({ sigDeadlineMs: NOW + 600_001 }), /invalid_sig_deadline/);
   assert.throws(make({ terms: validated(), sigDeadlineMs: NOW + 900_001 }), /invalid_sig_deadline/);
   assert.throws(make({ sigDeadlineMs: NOW }), /invalid_sig_deadline/);
-  assert.throws(make({ nowMs: NaN }), /invalid_sig_deadline/);
-  for (const nonce of [-1, 0.5, NaN, 2 ** 48]) assert.throws(make({ nonce }), /invalid_nonce/);
+  assert.throws(make({ nowMs: NaN }), /invalid_now/);
+  for (const nonce of [-1, 0.5, NaN, 2 ** 48]) {
+    assert.throws(make({ nonce, currentNonce: Number.isFinite(nonce) && nonce >= 0 ? nonce : 0 }), /invalid_nonce|nonce_not_current/);
+  }
 });
 
 // --- T3 ---
@@ -248,6 +407,7 @@ test("T3: readPermission unknown when any reader fails", async () => {
   const base = {
     terms,
     neededUnits: 10_000n,
+    spentUnits: 0n,
     nowMs: NOW,
     readers: {
       readOwnerBalance: okReader,
@@ -266,6 +426,7 @@ test("T3: each shortfall kind appears in demand order", async () => {
   const mk = (bal, erc20, p2) => readPermission({
     terms,
     neededUnits: 100_000n,
+    spentUnits: 0n,
     nowMs: NOW,
     readers: {
       readOwnerBalance: async () => ({ ok: true, amount: BigInt(bal) }),
@@ -287,14 +448,16 @@ test("T3: each shortfall kind appears in demand order", async () => {
 test("T3: a reader that throws, or a broken clock, is unknown", async () => {
   const ok = async () => ({ ok: true, amount: 5_000_000n });
   const readers = { readOwnerBalance: ok, readErc20AllowanceToPermit2: ok, readPermit2Allowance: async () => ({ ok: true, amount: 5_000_000n, expiration: BigInt(NOW), nonce: 0n }) };
-  const input = { terms: validated(), neededUnits: 1n, nowMs: NOW, readers };
+  const input = { terms: validated(), neededUnits: 1n, spentUnits: 0n, nowMs: NOW, readers };
   assert.equal((await readPermission(input)).status, "ok");
   for (const name of Object.keys(readers)) {
     for (const bad of [() => { throw new Error("x"); }, async () => { throw new Error("x"); }]) {
       assert.equal((await readPermission({ ...input, readers: { ...readers, [name]: bad } })).status, "unknown", name);
     }
   }
-  assert.equal((await readPermission({ ...input, nowMs: NaN })).status, "unknown");
+  for (const badNow of [NaN, -1, 0]) {
+    assert.equal((await readPermission({ ...input, nowMs: badNow })).status, "unknown", String(badNow));
+  }
 });
 
 // --- T4 ---
@@ -307,7 +470,7 @@ test("T4: planPull succeeds for exact price within caps", () => {
     snapshot: {
       priceUnits: 100_000n,
       spentUnits: 400_000n,
-      permit2Amount: 500_000n,
+      permit2Amount: 100_000n,
       permit2ExpirationSec: expSec,
       erc20AllowanceToPermit2: 500_000n,
       ownerBalance: 500_000n,
@@ -380,7 +543,7 @@ test("T4: spent plus price equals total ok, one unit over budget not ok", () => 
   const expSec = BigInt(Math.floor(terms.expires_at_ms / 1000));
   const base = {
     priceUnits: 40_000n,
-    permit2Amount: 500_000n,
+    permit2Amount: 40_000n,
     permit2ExpirationSec: expSec,
     erc20AllowanceToPermit2: 500_000n,
     ownerBalance: 500_000n,
@@ -441,9 +604,19 @@ test("T5: all 25 flow pairs match the fixed table", () => {
   const table = nextAfterTable();
   for (const [pull, pay, want] of EXPECTED_25) {
     assert.equal(table[pull][pay], want, `${pull}/${pay}`);
-    assert.equal(nextAfter({ pull, pay }), want, `nextAfter ${pull}/${pay}`);
+    const step = nextAfter({ pull, pay }).step;
+    if (want === "return_to_owner") assert.equal(step, "ask_human", `nextAfter ${pull}/${pay}`);
+    else assert.equal(step, want, `nextAfter ${pull}/${pay}`);
   }
   assert.equal(PULLS.length * PAYS.length, 25);
+});
+
+test("T5: return_to_owner needs positive pulledUnits", () => {
+  assert.deepEqual(nextAfter({ pull: "confirmed", pay: "rejected_before_send", pulledUnits: 300_000n }), { step: "return_to_owner", units: 300_000n });
+  for (const bad of ["unknown", 0n, undefined]) {
+    assert.deepEqual(nextAfter({ pull: "confirmed", pay: "rejected_before_send", pulledUnits: bad }), { step: "ask_human" });
+  }
+  assert.deepEqual(nextAfter({ pull: "nope", pay: "none" }), { step: "ask_human" });
 });
 
 test("T5: any unknown phase yields ask_human", () => {
@@ -451,29 +624,317 @@ test("T5: any unknown phase yields ask_human", () => {
     for (const pay of PAYS) {
       const snap = { pull: pull === "unknown" ? "unknown" : pull, pay: pay === "unknown" ? "unknown" : pay };
       if (snap.pull === "unknown" || snap.pay === "unknown") {
-        assert.equal(nextAfter(snap), "ask_human", `${snap.pull}/${snap.pay}`);
+        assert.equal(nextAfter(snap).step, "ask_human", `${snap.pull}/${snap.pay}`);
       }
     }
   }
 });
 
-// --- T6 ---
-test("T6: revokeCalls decode to lockdown spender/token and approve zero to Permit2", () => {
+// --- audit fix tests (high / medium) ---
+
+test("high1-1: permitSingleMessage signs remaining only and refuses live overwrite", () => {
   const terms = validated();
-  const { lockdown, invalidateNonce, clearErc20Approve } = revokeCalls({ terms, currentNonce: 4 });
-  const lockAbi = parseAbi(["function lockdown((address token, address spender)[] approvals)"]);
-  const ercAbi = parseAbi(["function approve(address spender, uint256 amount)"]);
-  const lock = decodeFunctionData({ abi: lockAbi, data: lockdown.data });
-  const appr = decodeFunctionData({ abi: ercAbi, data: clearErc20Approve.data });
-  assert.equal(lock.args[0][0].token.toLowerCase(), BASE_SEPOLIA_USDC.toLowerCase());
-  assert.equal(lock.args[0][0].spender.toLowerCase(), SPENDER.toLowerCase());
-  assert.equal(appr.args[0].toLowerCase(), PERMIT2_ADDRESS.toLowerCase());
-  assert.equal(appr.args[1], 0n);
-  const inval = decodeFunctionData({ abi: parseAbi(["function invalidateNonces(address token, address spender, uint48 newNonce)"]), data: invalidateNonce.data });
-  assert.deepEqual([inval.args[0].toLowerCase(), inval.args[1].toLowerCase(), inval.args[2]], [BASE_SEPOLIA_USDC.toLowerCase(), SPENDER, 5]);
-  for (const bad of [-1, 1.5, NaN, 2 ** 48]) assert.throws(() => revokeCalls({ terms, currentNonce: bad }), /invalid_nonce/);
-  assert.equal(lockdown.to.toLowerCase(), PERMIT2_ADDRESS.toLowerCase());
+  const exp = BigInt(Math.floor(terms.expiresAtMs / 1000));
+  const live = permitInput(terms, { spentUnits: 600_000n, onchainAmount: 400_000n, onchainExpirationSec: exp, currentNonce: 1, nonce: 1, highestSignedNonce: 0 });
+  assert.throws(() => permitSingleMessage(live), /permit_would_overwrite/);
+  const msg = permitSingleMessage(permitInput(terms, { spentUnits: 600_000n, onchainAmount: 0n, onchainExpirationSec: 0n, currentNonce: 1, nonce: 1, highestSignedNonce: 0 }));
+  assert.equal(msg.details.amount, 400_000n);
 });
+
+test("high1-1b: each reason not to sign a permit is told apart", () => {
+  const terms = validated();
+  const msg = (over) => () => permitSingleMessage(permitInput(terms, over));
+  assert.doesNotThrow(msg({ nonce: 1, currentNonce: 1, highestSignedNonce: 0 }));
+  assert.throws(msg({ nonce: 1, currentNonce: 1, highestSignedNonce: 1 }), /unsent_permit_outstanding/);
+  assert.throws(msg({ highestSignedNonce: "unknown" }), /unknown_signed_nonce/);
+  // Unlimited and already expired: nothing is live, but it is still not ours to sign over.
+  assert.throws(msg({ onchainAmount: PERMIT2_UNLIMITED, onchainExpirationSec: 1n }), /permit2_unlimited/);
+});
+
+test("high1-3b: a price over the terms is refused for that reason even when the chain would allow it", () => {
+  const terms = validated();
+  const exp = BigInt(Math.floor(terms.expiresAtMs / 1000));
+  const r = planPull({
+    terms,
+    nowMs: NOW,
+    snapshot: {
+      priceUnits: 500_001n, spentUnits: 500_000n, permit2Amount: 500_001n, permit2ExpirationSec: exp,
+      erc20AllowanceToPermit2: 9_000_000n, ownerBalance: 9_000_000n, inFlightPayment: false,
+    },
+  });
+  assert.deepEqual(r, { ok: false, reason: "over_terms_budget" });
+});
+
+test("high1-2: frozen terms cannot widen totalUnits", () => {
+  const r = validateTerms(goodTerms(), NOW);
+  assert.equal(r.ok, true);
+  assert.throws(() => {
+    "use strict";
+    r.terms.totalUnits = PERMIT2_UNLIMITED;
+  }, /Cannot assign|read only/);
+  assert.throws(() => {
+    "use strict";
+    r.terms.total_units = String(PERMIT2_UNLIMITED);
+  }, /Cannot assign|read only/);
+  assert.equal(validateTerms({ ...goodTerms(), total_units: String(PERMIT2_UNLIMITED) }, NOW).ok, false);
+});
+
+test("high1-3: planPull rejects chain amount above terms budget", () => {
+  const terms = validated();
+  const exp = BigInt(Math.floor(terms.expiresAtMs / 1000));
+  const r = planPull({
+    terms,
+    nowMs: NOW,
+    snapshot: {
+      priceUnits: 400_000n,
+      spentUnits: 600_000n,
+      permit2Amount: 1_000_000n,
+      permit2ExpirationSec: exp,
+      erc20AllowanceToPermit2: 2_000_000n,
+      ownerBalance: 2_000_000n,
+      inFlightPayment: false,
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "permit2_amount_above_terms");
+});
+
+test("high1-5: on-chain second permit at total trips planPull budget guard", { skip: ANVIL_SKIP, timeout: 120_000 }, async () => {
+  await withAnvilPermit2(async ({ client, owner, spender, wallet, send, allowance, terms, nowMs, minted }) => {
+    const permit0 = permitTypedData(permitInput(terms, { nowMs, sigDeadlineMs: nowMs + 600_000 }));
+    const sig0 = await owner.signTypedData(permit0);
+    await client.waitForTransactionReceipt({
+      hash: await wallet(spender).writeContract({
+        address: PERMIT2_ADDRESS,
+        abi: PERMIT2_ABI,
+        functionName: "permit",
+        args: [owner.address, permit0.message, sig0],
+        gas: 500_000n,
+      }),
+    });
+    const pullData = planPull({
+      terms,
+      nowMs,
+      snapshot: {
+        priceUnits: 600_000n,
+        spentUnits: 0n,
+        permit2Amount: (await allowance())[0],
+        permit2ExpirationSec: (await allowance())[1],
+        erc20AllowanceToPermit2: minted,
+        ownerBalance: minted,
+        inFlightPayment: false,
+      },
+    });
+    assert.equal(pullData.ok, true);
+    await send(spender, pullData.call);
+    const [amt, exp, nonce] = await allowance();
+    assert.equal(amt, 400_000n);
+    const bad = await signUnsentPermit(owner, terms, { nonce: Number(nonce), amount: 1_000_000n, nowMs });
+    await client.waitForTransactionReceipt({
+      hash: await wallet(spender).writeContract({
+        address: PERMIT2_ADDRESS,
+        abi: PERMIT2_ABI,
+        functionName: "permit",
+        args: [owner.address, bad.message, bad.signature],
+        gas: 500_000n,
+      }),
+    });
+    const guarded = planPull({
+      terms,
+      nowMs,
+      snapshot: {
+        priceUnits: 400_000n,
+        spentUnits: 600_000n,
+        permit2Amount: (await allowance())[0],
+        permit2ExpirationSec: exp,
+        erc20AllowanceToPermit2: minted,
+        ownerBalance: minted,
+        inFlightPayment: false,
+      },
+    });
+    assert.equal(guarded.ok, false);
+    assert.equal(guarded.reason, "permit2_amount_above_terms");
+  });
+});
+
+test("high1-4: planPull rejects unlimited permit2 amount", () => {
+  const terms = validated();
+  const exp = BigInt(Math.floor(terms.expiresAtMs / 1000));
+  const r = planPull({
+    terms,
+    nowMs: NOW,
+    snapshot: {
+      priceUnits: 1n,
+      spentUnits: 0n,
+      permit2Amount: PERMIT2_UNLIMITED,
+      permit2ExpirationSec: exp,
+      erc20AllowanceToPermit2: PERMIT2_UNLIMITED,
+      ownerBalance: PERMIT2_UNLIMITED,
+      inFlightPayment: false,
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "permit2_unlimited");
+});
+
+test("medium1: readPermission caps usable units and flags unlimited / terms expiry", async () => {
+  const terms = validated();
+  const exp = BigInt(Math.floor((NOW + 86400_000) / 1000));
+  const readers = {
+    readOwnerBalance: async () => ({ ok: true, amount: 10_000_000n }),
+    readErc20AllowanceToPermit2: async () => ({ ok: true, amount: 10_000_000n }),
+    readPermit2Allowance: async () => ({ ok: true, amount: 10_000_000n, expiration: exp, nonce: 0n }),
+  };
+  const hi = await readPermission({ terms, neededUnits: 1n, spentUnits: 0n, nowMs: NOW, readers });
+  assert.equal(hi.usableUnits, 1_000_000n);
+  assert.equal(hi.shortfall, "permit2_above_terms");
+  const unlimited = await readPermission({
+    terms,
+    neededUnits: 1n,
+    spentUnits: 0n,
+    nowMs: NOW,
+    readers: {
+      ...readers,
+      readPermit2Allowance: async () => ({ ok: true, amount: PERMIT2_UNLIMITED, expiration: exp, nonce: 0n }),
+    },
+  });
+  assert.equal(unlimited.usableUnits, 0n);
+  assert.equal(unlimited.shortfall, "permit2_unlimited");
+  const expired = await readPermission({ terms, neededUnits: 1n, spentUnits: 0n, nowMs: terms.expiresAtMs, readers });
+  assert.equal(expired.usableUnits, 0n);
+  assert.equal(expired.shortfall, "terms_expired");
+  const broken = await readPermission({
+    terms,
+    neededUnits: 1n,
+    spentUnits: 0n,
+    nowMs: NOW,
+    readers: {
+      ...readers,
+      readPermit2Allowance: async () => ({ ok: true, amount: 1, expiration: exp, nonce: 0n }),
+    },
+  });
+  assert.equal(broken.status, "unknown");
+});
+
+test("medium2: clock zero and negative are invalid_now / unknown", () => {
+  assert.equal(validateTerms(goodTerms(), -1).code, "invalid_now");
+  assert.equal(validateTerms(goodTerms(), 0).code, "invalid_now");
+  const terms = validated();
+  const snap = {
+    priceUnits: 10_000n,
+    spentUnits: 0n,
+    permit2Amount: 500_000n,
+    permit2ExpirationSec: BigInt(Math.floor(terms.expiresAtMs / 1000)),
+    erc20AllowanceToPermit2: 500_000n,
+    ownerBalance: 500_000n,
+    inFlightPayment: false,
+  };
+  assert.equal(planPull({ terms, nowMs: 0, snapshot: snap }).reason, "invalid_now");
+  const sameSec = terms.expiresAtMs - 500;
+  assert.equal(validateTerms(goodTerms({ expires_at_ms: sameSec }), sameSec - 1).code, "expires_in_past");
+});
+
+test("medium3: nextAfter guards bad table coords and refund units", () => {
+  assert.deepEqual(nextAfter({ pull: "failed", pay: "none" }), { step: "ask_human" });
+  assert.deepEqual(nextAfter({ pull: "confirmed", pay: "settled" }), { step: "done" });
+});
+
+test("high2-1: nextRevokeStep lockdown when amount positive and no unsent sig", () => {
+  const terms = validated();
+  const step = nextRevokeStep({ terms, currentNonce: 1, highestSignedNonce: 0, onchainAmount: 1_000_000n });
+  assert.equal(step.kind, "call");
+  assert.equal(step.call.from.toLowerCase(), OWNER.toLowerCase());
+  const lock = decodeFunctionData({ abi: parseAbi(["function lockdown((address token, address spender)[] approvals)"]), data: step.call.data });
+  assert.equal(lock.args[0][0].token.toLowerCase(), BASE_SEPOLIA_USDC.toLowerCase());
+});
+
+test("high2-2: nextRevokeStep invalidate when amount zero and unsent", () => {
+  const terms = validated();
+  const step = nextRevokeStep({ terms, currentNonce: 1, highestSignedNonce: 1, onchainAmount: 0n });
+  assert.equal(step.kind, "call");
+  const inval = decodeFunctionData({ abi: parseAbi(["function invalidateNonces(address,address,uint48)"]), data: step.call.data });
+  assert.equal(inval.args[2], 2);
+});
+
+test("high2-3: unknown signed nonce yields unreadable when amount is zero", () => {
+  const terms = validated();
+  const step = nextRevokeStep({ terms, currentNonce: 0, highestSignedNonce: "unknown", onchainAmount: 0n });
+  assert.equal(step.kind, "unreadable");
+});
+
+test("high2-4: delta over 65535 jumps in chunks", () => {
+  const terms = validated();
+  const step = nextRevokeStep({ terms, currentNonce: 0, highestSignedNonce: 70000, onchainAmount: 0n });
+  assert.equal(step.kind, "call");
+  const inval = decodeFunctionData({ abi: parseAbi(["function invalidateNonces(address,address,uint48)"]), data: step.call.data });
+  assert.equal(inval.args[2], 65535);
+});
+
+test("high2-5: revoke works after the terms end, and an unreadable chain is never done", () => {
+  const terms = validated();
+  const over = { ...terms, expires_at_ms: 1_000_000, expiresAtMs: 1_000_000 };
+  assert.equal(nextRevokeStep({ terms: over, currentNonce: 1, highestSignedNonce: 0, onchainAmount: 5n }).kind, "call");
+  const fn = (r) => decodeFunctionData({ abi: REVOKE_ABI, data: r.call.data }).functionName;
+  for (const bad of ["unknown", NaN, -1, 2 ** 48]) {
+    assert.equal(fn(nextRevokeStep({ terms, currentNonce: bad, highestSignedNonce: 0, onchainAmount: 5n })), "lockdown");
+    assert.equal(nextRevokeStep({ terms, currentNonce: bad, highestSignedNonce: 0, onchainAmount: 0n }).kind, "unreadable");
+  }
+  for (const bad of ["unknown", -1n, 0, undefined]) {
+    assert.equal(nextRevokeStep({ terms, currentNonce: 1, highestSignedNonce: 0, onchainAmount: bad }).kind, "unreadable");
+  }
+  assert.equal(fn(nextRevokeStep({ terms, currentNonce: 1, highestSignedNonce: 1, onchainAmount: "unknown" })), "invalidateNonces");
+});
+
+// The spender holds a signed permit and sends it at the worst moment.
+for (const [landing, steps] of [
+  ["before the first step is read", ["lockdown:success"]],
+  ["after the first step is read and before it is sent", ["invalidateNonces:reverted", "lockdown:success"]],
+  ["after the first step", ["invalidateNonces:success", "lockdown:success"]],
+  ["after the last step", ["invalidateNonces:success", "lockdown:success"]],
+]) {
+  test(`high2-6: a permit that lands ${landing} does not survive the revoke`, { skip: ANVIL_SKIP, timeout: 120_000 }, async () => {
+    await withAnvilPermit2(async ({ client, owner, spender, wallet, send, allowance, terms, nowMs }) => {
+      const land = async (signed) => {
+        const hash = await wallet(spender).writeContract({
+          address: PERMIT2_ADDRESS, abi: PERMIT2_ABI, functionName: "permit",
+          args: [owner.address, signed.message, signed.signature], gas: 500_000n,
+        });
+        return (await client.waitForTransactionReceipt({ hash })).status;
+      };
+      const pullOne = async () => {
+        const hash = await wallet(spender).writeContract({
+          address: PERMIT2_ADDRESS, abi: PERMIT2_ABI, functionName: "transferFrom",
+          args: [owner.address, spender.address, 1n, BASE_SEPOLIA_USDC], gas: 500_000n,
+        });
+        return (await client.waitForTransactionReceipt({ hash })).status;
+      };
+      assert.equal(await land(await signUnsentPermit(owner, terms, { nonce: 0, amount: 1_000_000n, nowMs })), "success");
+      assert.equal(await pullOne(), "success");
+      const waiting = await signUnsentPermit(owner, terms, { nonce: 1, amount: 1_000_000n, nowMs });
+      const read = async () => {
+        const [amount, , nonce] = await allowance();
+        return nextRevokeStep({ terms, currentNonce: Number(nonce), highestSignedNonce: 1, onchainAmount: amount });
+      };
+
+      const seen = [];
+      if (landing.startsWith("before")) assert.equal(await land(waiting), "success");
+      for (let i = 0; ; i++) {
+        const step = await read();
+        if (step.kind === "done") break;
+        assert.equal(step.kind, "call");
+        assert.ok(i < 5, "the revoke ends");
+        if (i === 0 && landing.includes("before it is sent")) assert.equal(await land(waiting), "success");
+        const status = await send(owner, step.call);
+        seen.push(`${decodeFunctionData({ abi: REVOKE_ABI, data: step.call.data }).functionName}:${status}`);
+        if (i === 0 && landing === "after the first step") assert.equal(await land(waiting), "reverted");
+      }
+      assert.deepEqual(seen, steps);
+      assert.equal(await land(waiting), "reverted");
+      assert.equal(await pullOne(), "reverted");
+      assert.equal((await allowance())[0], 0n);
+    });
+  });
+}
 
 // --- T7 ---
 function stripComments(code) {

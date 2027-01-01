@@ -1,4 +1,4 @@
-import type { FlowSnapshot, NextStep, PayPhase, PullPhase } from "./types.js";
+import type { FlowSnapshot, NextDecision, NextStep, PayPhase, PullPhase } from "./types.js";
 
 /**
  * All 25 pairs. `ask_human` covers every pair with `unknown`, every pair where a transaction is on
@@ -44,9 +44,16 @@ const TABLE: Record<PullPhase, Record<PayPhase, NextStep>> = {
   },
 };
 
-export function nextAfter(snapshot: FlowSnapshot): NextStep {
-  if (snapshot.pull === "unknown" || snapshot.pay === "unknown") return "ask_human";
-  return TABLE[snapshot.pull][snapshot.pay];
+export function nextAfter(snapshot: FlowSnapshot & { pulledUnits?: bigint | "unknown" }): NextDecision {
+  const row = TABLE[snapshot.pull];
+  const step = row?.[snapshot.pay];
+  if (step !== "pull" && step !== "pay" && step !== "done" && step !== "return_to_owner" && step !== "ask_human") {
+    return { step: "ask_human" };
+  }
+  if (step !== "return_to_owner") return { step };
+  const units = snapshot.pulledUnits;
+  if (typeof units !== "bigint" || units <= 0n) return { step: "ask_human" };
+  return { step: "return_to_owner", units };
 }
 
 /** Exposed for tests that pin all 25 rows. */

@@ -21,10 +21,17 @@ export type FlowSnapshot = { pull: PullPhase; pay: PayPhase };
 
 export type NextStep = "pull" | "pay" | "done" | "return_to_owner" | "ask_human";
 
+export type NextDecision =
+  | { step: "pull" | "pay" | "done" | "ask_human" }
+  | { step: "return_to_owner"; units: bigint };
+
 export type PermissionShortfall =
   | "owner_balance"
   | "erc20_approve_permit2"
-  | "permit2_allowance";
+  | "permit2_allowance"
+  | "terms_expired"
+  | "permit2_unlimited"
+  | "permit2_above_terms";
 
 export type ReadPermissionResult =
   | { status: "unknown" }
@@ -35,6 +42,7 @@ export type ReadPermissionResult =
     };
 
 export type PlannedCall = {
+  from: `0x${string}`;
   to: `0x${string}`;
   data: `0x${string}`;
 };

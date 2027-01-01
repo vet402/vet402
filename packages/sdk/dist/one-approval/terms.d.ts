@@ -12,3 +12,5 @@ export type TermsValidationResult = {
  * `nowMs` is passed in so this module stays free of clocks.
  */
 export declare function validateTerms(input: unknown, nowMs: number): TermsValidationResult;
+/** Re-run validation on already-parsed terms (defense against mutation after freeze). */
+export declare function revalidateTerms(terms: ValidatedOneApprovalTerms, nowMs: number): TermsValidationResult;

@@ -6,6 +6,7 @@ import {
   MAX_TERMS_DURATION_MS,
   MAX_TOTAL_UNITS,
 } from "./constants.js";
+import { UINT48_MAX, clockOk } from "./permit2-allowance.js";
 import type { OneApprovalTerms, ValidatedOneApprovalTerms } from "./types.js";
 
 const TERM_KEYS = [
@@ -19,7 +20,6 @@ const TERM_KEYS = [
 ] as const;
 
 const UINT160_MAX = (1n << 160n) - 1n;
-const UINT48_MAX = (1n << 48n) - 1n;
 const MAX_TOTAL = BigInt(MAX_TOTAL_UNITS);
 
 export type TermsValidationFailure =
@@ -72,8 +72,7 @@ function asAddress(raw: unknown): `0x${string}` | null {
  * `nowMs` is passed in so this module stays free of clocks.
  */
 export function validateTerms(input: unknown, nowMs: number): TermsValidationResult {
-  // Every comparison with NaN is false, so a broken clock would pass the two time limits.
-  if (!Number.isSafeInteger(nowMs)) return { ok: false, code: "invalid_now" };
+  if (!clockOk(nowMs)) return { ok: false, code: "invalid_now" };
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
     return { ok: false, code: "invalid_shape" };
   }
@@ -113,6 +112,7 @@ export function validateTerms(input: unknown, nowMs: number): TermsValidationRes
   if (expiresAt <= nowMs) return { ok: false, code: "expires_in_past" };
   if (expiresAt > nowMs + MAX_TERMS_DURATION_MS) return { ok: false, code: "expires_over_max_window" };
   const expiresSec = BigInt(Math.floor(expiresAt / 1000));
+  if (expiresSec <= BigInt(Math.floor(nowMs / 1000))) return { ok: false, code: "expires_in_past" };
   if (expiresSec > UINT48_MAX) return { ok: false, code: "expires_uint48" };
 
   if (typeof purpose !== "string") return { ok: false, code: "invalid_purpose" };
@@ -130,5 +130,24 @@ export function validateTerms(input: unknown, nowMs: number): TermsValidationRes
     totalUnits: units,
     expiresAtMs: expiresAt,
   };
-  return { ok: true, terms };
+  return { ok: true, terms: Object.freeze(terms) };
+}
+
+/** Re-run validation on already-parsed terms (defense against mutation after freeze). */
+export function revalidateTerms(
+  terms: ValidatedOneApprovalTerms,
+  nowMs: number,
+): TermsValidationResult {
+  return validateTerms(
+    {
+      owner: terms.owner,
+      spender: terms.spender,
+      chain_id: terms.chain_id,
+      token: terms.token,
+      total_units: terms.total_units,
+      expires_at_ms: terms.expires_at_ms,
+      purpose: terms.purpose,
+    },
+    nowMs,
+  );
 }

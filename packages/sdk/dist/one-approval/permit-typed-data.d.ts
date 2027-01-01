@@ -38,6 +38,13 @@ export type PermitSingleTypedDataMessage = {
 export type PermitTypedDataInput = {
     terms: ValidatedOneApprovalTerms;
     nonce: number;
+    /** Nonce stored in Permit2 right now. */
+    currentNonce: number;
+    /** Highest nonce this owner has signed for this token and spender, or -1 if none. "unknown" is refused. */
+    highestSignedNonce: number | "unknown";
+    onchainAmount: bigint | "unknown";
+    onchainExpirationSec: bigint | "unknown";
+    spentUnits: bigint | "unknown";
     nowMs: number;
     /** Until when the signed permit can be sent. At most 15 minutes from now, and never after the terms end. */
     sigDeadlineMs: number;

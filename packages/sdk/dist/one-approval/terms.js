@@ -1,5 +1,6 @@
 import { isAddress, zeroAddress } from "viem";
 import { BASE_SEPOLIA_CHAIN_ID, isAllowedChainToken, MAX_PURPOSE_LENGTH, MAX_TERMS_DURATION_MS, MAX_TOTAL_UNITS, } from "./constants.js";
+import { UINT48_MAX, clockOk } from "./permit2-allowance.js";
 const TERM_KEYS = [
     "owner",
     "spender",
@@ -10,7 +11,6 @@ const TERM_KEYS = [
     "purpose",
 ];
 const UINT160_MAX = (1n << 160n) - 1n;
-const UINT48_MAX = (1n << 48n) - 1n;
 const MAX_TOTAL = BigInt(MAX_TOTAL_UNITS);
 function hasOnlyTermKeys(input) {
     for (const key of Object.keys(input)) {
@@ -37,8 +37,7 @@ function asAddress(raw) {
  * `nowMs` is passed in so this module stays free of clocks.
  */
 export function validateTerms(input, nowMs) {
-    // Every comparison with NaN is false, so a broken clock would pass the two time limits.
-    if (!Number.isSafeInteger(nowMs))
+    if (!clockOk(nowMs))
         return { ok: false, code: "invalid_now" };
     if (input === null || typeof input !== "object" || Array.isArray(input)) {
         return { ok: false, code: "invalid_shape" };
@@ -86,6 +85,8 @@ export function validateTerms(input, nowMs) {
     if (expiresAt > nowMs + MAX_TERMS_DURATION_MS)
         return { ok: false, code: "expires_over_max_window" };
     const expiresSec = BigInt(Math.floor(expiresAt / 1000));
+    if (expiresSec <= BigInt(Math.floor(nowMs / 1000)))
+        return { ok: false, code: "expires_in_past" };
     if (expiresSec > UINT48_MAX)
         return { ok: false, code: "expires_uint48" };
     if (typeof purpose !== "string")
@@ -105,5 +106,17 @@ export function validateTerms(input, nowMs) {
         totalUnits: units,
         expiresAtMs: expiresAt,
     };
-    return { ok: true, terms };
+    return { ok: true, terms: Object.freeze(terms) };
+}
+/** Re-run validation on already-parsed terms (defense against mutation after freeze). */
+export function revalidateTerms(terms, nowMs) {
+    return validateTerms({
+        owner: terms.owner,
+        spender: terms.spender,
+        chain_id: terms.chain_id,
+        token: terms.token,
+        total_units: terms.total_units,
+        expires_at_ms: terms.expires_at_ms,
+        purpose: terms.purpose,
+    }, nowMs);
 }

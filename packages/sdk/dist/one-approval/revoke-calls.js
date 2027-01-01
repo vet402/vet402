@@ -1,42 +1,58 @@
 import { encodeFunctionData, parseAbi } from "viem";
 import { PERMIT2_ADDRESS } from "./constants.js";
-const PERMIT2_LOCKDOWN_ABI = parseAbi([
+import { MAX_NONCE_JUMP } from "./permit2-allowance.js";
+import { revalidateTerms } from "./terms.js";
+const PERMIT2_REVOKE_ABI = parseAbi([
     "function lockdown((address token, address spender)[] approvals)",
-]);
-const PERMIT2_INVALIDATE_ABI = parseAbi([
     "function invalidateNonces(address token, address spender, uint48 newNonce)",
 ]);
-const ERC20_APPROVE_ABI = parseAbi([
-    "function approve(address spender, uint256 amount)",
-]);
+function nonceOk(n, lowest) {
+    return Number.isSafeInteger(n) && n >= lowest && n < 2 ** 48;
+}
 /**
- * The three calls the owner sends to take the permission back.
- * `lockdown` sets the amount to zero and leaves the nonce. A permit that is signed and not sent yet
- * would bring the permission back, so the nonce has to move as well.
- * `clearErc20Approve` also stops every other app that uses Permit2 with this token.
+ * The next transaction of the owner on the way to no permission. Send it, wait for the result, read the
+ * chain again and ask again, until the answer is `done`. A step that reverted is fine: a permit that
+ * lands first moves the nonce, and the next answer is lockdown.
+ *
+ * It takes no clock. An owner can revoke after the terms end and with a broken clock.
  */
-export function revokeCalls(input) {
-    const { terms, currentNonce } = input;
-    if (!Number.isSafeInteger(currentNonce) || currentNonce < 0 || currentNonce + 1 >= 2 ** 48)
-        throw new Error("invalid_nonce");
-    const lockdownData = encodeFunctionData({
-        abi: PERMIT2_LOCKDOWN_ABI,
-        functionName: "lockdown",
-        args: [[{ token: terms.token, spender: terms.spender }]],
+export function nextRevokeStep(input) {
+    // Only the addresses matter here, so the terms are read as of just before they end.
+    const again = revalidateTerms(input.terms, input.terms.expires_at_ms - 2000);
+    if (!again.ok)
+        throw new Error(again.code);
+    const { owner, token, spender } = again.terms;
+    const { currentNonce, highestSignedNonce, onchainAmount } = input;
+    const call = (data, why) => ({
+        kind: "call",
+        call: { from: owner, to: PERMIT2_ADDRESS, data },
+        why,
     });
-    const invalidateData = encodeFunctionData({
-        abi: PERMIT2_INVALIDATE_ABI,
-        functionName: "invalidateNonces",
-        args: [terms.token, terms.spender, currentNonce + 1],
-    });
-    const approveZeroData = encodeFunctionData({
-        abi: ERC20_APPROVE_ABI,
-        functionName: "approve",
-        args: [PERMIT2_ADDRESS, 0n],
-    });
+    const lockdown = (why) => call(encodeFunctionData({ abi: PERMIT2_REVOKE_ABI, functionName: "lockdown", args: [[{ token, spender }]] }), why);
+    const nonces = currentNonce !== "unknown" &&
+        highestSignedNonce !== "unknown" &&
+        nonceOk(currentNonce, 0) &&
+        nonceOk(highestSignedNonce, -1)
+        ? { current: currentNonce, signed: highestSignedNonce }
+        : null;
+    if (nonces && nonces.signed >= nonces.current) {
+        // Permit2 refuses a jump over 65535. A permit signed for the landing nonce dies in the next step.
+        const target = Math.min(nonces.signed + 1, nonces.current + MAX_NONCE_JUMP);
+        return call(encodeFunctionData({ abi: PERMIT2_REVOKE_ABI, functionName: "invalidateNonces", args: [token, spender, target] }), "A signed permit has not been used. This makes it unusable.");
+    }
+    if (typeof onchainAmount !== "bigint" || onchainAmount < 0n) {
+        return { kind: "unreadable", why: "The Permit2 amount could not be read." };
+    }
+    if (onchainAmount > 0n)
+        return lockdown("The spender can still pull. This sets the amount to zero.");
+    if (!nonces) {
+        return {
+            kind: "unreadable",
+            why: "The amount is zero, but the record of signed permits could not be read, so an unused permit may still restore it.",
+        };
+    }
     return {
-        lockdown: { to: PERMIT2_ADDRESS, data: lockdownData },
-        invalidateNonce: { to: PERMIT2_ADDRESS, data: invalidateData },
-        clearErc20Approve: { to: terms.token, data: approveZeroData },
+        kind: "done",
+        why: "The amount is zero and no signed permit is left unused. The approval of the token to Permit2 itself stays.",
     };
 }

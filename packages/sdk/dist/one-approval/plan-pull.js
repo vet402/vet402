@@ -1,20 +1,17 @@
 import { encodeFunctionData, parseAbi } from "viem";
 import { PERMIT2_ADDRESS } from "./constants.js";
+import { PERMIT2_UNLIMITED, clockOk, finiteLiveAmount, remainingUnits } from "./permit2-allowance.js";
+import { revalidateTerms } from "./terms.js";
 const PERMIT2_TRANSFER_ABI = parseAbi([
     "function transferFrom(address from, address to, uint160 amount, address token)",
 ]);
-function permit2Live(amount, expirationSec, nowMs) {
-    if (nowMs >= Number(expirationSec) * 1000)
-        return false;
-    return amount > 0n;
-}
 /**
  * Build a single exact Permit2 transferFrom pull, or refuse when caps / timing / in-flight disagree.
  */
 export function planPull(input) {
     const { terms, nowMs, snapshot } = input;
     const { priceUnits, spentUnits } = snapshot;
-    if (!Number.isSafeInteger(nowMs))
+    if (!clockOk(nowMs))
         return { ok: false, reason: "invalid_now" };
     if (priceUnits <= 0n)
         return { ok: false, reason: "price_not_positive" };
@@ -22,7 +19,12 @@ export function planPull(input) {
         return { ok: false, reason: "payment_in_flight" };
     if (spentUnits === "unknown" || spentUnits < 0n)
         return { ok: false, reason: "unknown_spent" };
-    const budgetLeft = terms.totalUnits - spentUnits;
+    const again = revalidateTerms(terms, nowMs);
+    if (!again.ok)
+        return { ok: false, reason: again.code };
+    const budgetLeft = remainingUnits(again.terms.totalUnits, spentUnits);
+    if (budgetLeft === null)
+        return { ok: false, reason: "unknown_spent" };
     if (priceUnits > budgetLeft)
         return { ok: false, reason: "over_terms_budget" };
     if (snapshot.permit2Amount === "unknown" ||
@@ -31,12 +33,17 @@ export function planPull(input) {
         snapshot.ownerBalance === "unknown") {
         return { ok: false, reason: "unknown_onchain_reads" };
     }
-    if (nowMs >= terms.expiresAtMs)
+    if (nowMs >= again.terms.expiresAtMs)
         return { ok: false, reason: "terms_expired" };
-    if (!permit2Live(snapshot.permit2Amount, snapshot.permit2ExpirationSec, nowMs)) {
-        return { ok: false, reason: "permit2_not_live" };
+    if (snapshot.permit2Amount >= PERMIT2_UNLIMITED) {
+        return { ok: false, reason: "permit2_unlimited" };
     }
-    if (snapshot.permit2Amount < priceUnits)
+    const live = finiteLiveAmount(snapshot.permit2Amount, snapshot.permit2ExpirationSec, nowMs);
+    if (live === null)
+        return { ok: false, reason: "permit2_not_live" };
+    if (live > budgetLeft)
+        return { ok: false, reason: "permit2_amount_above_terms" };
+    if (live < priceUnits)
         return { ok: false, reason: "permit2_amount_insufficient" };
     if (snapshot.erc20AllowanceToPermit2 < priceUnits)
         return { ok: false, reason: "erc20_allowance_insufficient" };
@@ -45,10 +52,10 @@ export function planPull(input) {
     const data = encodeFunctionData({
         abi: PERMIT2_TRANSFER_ABI,
         functionName: "transferFrom",
-        args: [terms.owner, terms.spender, priceUnits, terms.token],
+        args: [again.terms.owner, again.terms.spender, priceUnits, again.terms.token],
     });
     return {
         ok: true,
-        call: { to: PERMIT2_ADDRESS, data },
+        call: { from: again.terms.spender, to: PERMIT2_ADDRESS, data },
     };
 }
