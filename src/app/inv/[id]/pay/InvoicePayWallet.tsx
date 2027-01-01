@@ -177,16 +177,23 @@ export default function InvoicePayWallet({ id, open, terms }: { id: string; open
             Use another account
           </button>
         </>
-      ) : wallets.length > 1 ? (
-        wallets.map((w) => (
-          <button key={w.id} type="button" className={buttonClass({ className: `${WIDE} break-all` })} disabled={busy} onClick={() => void connect(w)}>
-            Connect {w.name}
-          </button>
-        ))
       ) : (
-        <button type="button" className={buttonClass({ className: WIDE })} disabled={busy} onClick={() => void connect()}>
-          Connect wallet
-        </button>
+        <>
+          <p className="mb-4 text-sm">
+            Use a regular wallet, such as MetaMask. Smart contract wallets, such as a Base Account, cannot pay this request yet.
+          </p>
+          {wallets.length > 1 ? (
+            wallets.map((w) => (
+              <button key={w.id} type="button" className={buttonClass({ className: `${WIDE} break-all` })} disabled={busy} onClick={() => void connect(w)}>
+                Connect {w.name}
+              </button>
+            ))
+          ) : (
+            <button type="button" className={buttonClass({ className: WIDE })} disabled={busy} onClick={() => void connect()}>
+              Connect wallet
+            </button>
+          )}
+        </>
       )}
       {notice ? (
         <p className="mt-4" role="alert">

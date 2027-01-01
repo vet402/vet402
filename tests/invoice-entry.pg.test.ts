@@ -10,6 +10,7 @@ import { createInvoiceSchema } from "./helpers/invoice-db";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import type { InvoiceEntryDeps } from "@/lib/invoices/entry";
 import type { ChainPaymentView } from "@/lib/invoices/types";
+import { exactUsdc } from "@/lib/invoices/amount";
 import { INVOICE_CHAINS } from "@/lib/invoices/chains";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -424,11 +425,18 @@ describe("invoice entry", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set",
   test("a refusal of the payment check sends nothing, and says so only when that is certain", async () => {
     const db = await dbOf();
     const id = await newInvoice(db);
-    for (const [invalidReason, charged] of [["insufficient_funds", false], ["invalid_exact_evm_nonce_already_used", "unknown"]] as const) {
+    const shortFunds = `This wallet does not hold enough USDC on ${INVOICE_CHAINS[NETWORK]!.label}. The payment needs ${exactUsdc("500000")} USDC. Nothing was sent. Add funds or use another wallet, then pay again.`;
+    for (const invalidReason of ["insufficient_funds", "invalid_exact_evm_insufficient_balance"] as const) {
       const w = world({ verifyPayment: async () => ({ isValid: false, invalidReason }) });
       const r = await call(id, w.deps, (await signed()).header);
-      assert.deepEqual([r.body.error, r.body.charged, w.settles], [invalidReason, charged, 0]);
+      assert.deepEqual([r.body.error, r.body.charged, r.body.message, w.settles], [invalidReason, false, shortFunds, 0]);
     }
+    const used = world({ verifyPayment: async () => ({ isValid: false, invalidReason: "invalid_exact_evm_nonce_already_used" }) });
+    const usedAnswer = await call(id, used.deps, (await signed()).header);
+    assert.deepEqual(
+      [usedAnswer.body.error, usedAnswer.body.charged, usedAnswer.body.message, used.settles],
+      ["invalid_exact_evm_nonce_already_used", "unknown", "The payment check refused this signature. vet402 did not send it. Check your wallet before you pay again.", 0],
+    );
     const down = world({ verifyPayment: () => Promise.reject(new Error("down")) });
     const r = await call(id, down.deps, (await signed()).header);
     assert.deepEqual([r.status, r.body.charged, down.settles], [503, false, 0]);

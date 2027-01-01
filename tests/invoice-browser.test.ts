@@ -101,6 +101,30 @@ test("the request the wallet signs carries the amount as typed, and the body mat
   for (const amount of ["", "0", "1e3", "-1", "1.1234567", "100000.01", "1,000"]) assert.equal(requestToSign({ ...form, amount }, 0), null, amount);
 });
 
+test("before a wallet is connected, the pay screen says regular wallets can pay and smart contract wallets cannot yet", async () => {
+  await import("./helpers/approve-page");
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { default: InvoicePayWallet } = await import("../src/app/inv/[id]/pay/InvoicePayWallet");
+  const host = globalThis.document.createElement("div");
+  globalThis.document.body.appendChild(host);
+  const root = createRoot(host);
+  await React.act(async () =>
+    root.render(
+      React.createElement(InvoicePayWallet, {
+        id: "11111111-1111-4111-8111-111111111111",
+        open: true,
+        terms: shown,
+      }),
+    ),
+  );
+  const text = host.textContent ?? "";
+  assert.match(text, /Use a regular wallet, such as MetaMask\. Smart contract wallets, such as a Base Account, cannot pay this request yet\./);
+  assert.match(text, /Connect wallet/);
+  assert.doesNotMatch(text, /Paying from:/);
+  host.remove();
+});
+
 test("no answer, a server error and a rate limit keep the signed request", async () => {
   const body = {} as SignedRequest;
   const to = (r: Response | Error) => sendRequest(body, (async () => { if (r instanceof Error) throw r; return r; }) as typeof fetch);
