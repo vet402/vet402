@@ -463,6 +463,22 @@ export async function buildSellerRetestCandidate(
   };
 }
 
+/**
+ * まだ買っていない有効な依頼の上限額の合計（網ごと・2027-01-01）。購入元の残高が少ない時、普通の巡回が先に使い切って
+ * 承認済みの依頼を買えなくなるのを防ぐための取り置き（payer-funds.ts の setReserve）。
+ */
+export function pendingSellerRequestUnitsByNetwork(
+  catalog: readonly SellerRetestRequest[],
+  completed: Set<string>,
+  todayUtc: string,
+): Map<string, bigint> {
+  const out = new Map<string, bigint>();
+  for (const req of pendingSellerRetestRequests(catalog, completed, todayUtc, new Set(), Number.MAX_SAFE_INTEGER)) {
+    out.set(req.network, (out.get(req.network) ?? 0n) + sellerRequestGateOf(req).maxAmountUnits);
+  }
+  return out;
+}
+
 export function sellerRetestCatalogForBatch(): readonly SellerRetestRequest[] {
   return sellerRetestRequestCatalog();
 }

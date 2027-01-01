@@ -81,7 +81,9 @@ export function bazaarCatalogProbeMethod(raw: string | null | undefined): string
 
 export function bazaarItemResourceUrl(item: unknown): string | null {
   if (!item || typeof item !== "object" || Array.isArray(item)) return null;
-  const r = (item as { resource?: unknown }).resource;
+  // 一覧によっては URL の欄の名が url（2027-01-01 に読んだ仲介会社の一覧）。resource がある item は resource だけを読む。
+  const { resource, url } = item as { resource?: unknown; url?: unknown };
+  const r = resource ?? url;
   return typeof r === "string" && r.trim() !== "" ? r.trim() : null;
 }
 

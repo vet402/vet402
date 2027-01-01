@@ -42,7 +42,9 @@ if (!TEST_DB) {
       VALUES (${EP}::uuid, 'api.example.com/a', ${URL_A}, ${URL_A}, 'GET', 'active')`);
     // 今月の 1 日（UTC）から数時間ずつ。今日より前に収まるよう、今日が 1 日なら時刻を今より前に置く。
     const monthStart = new Date(Date.UTC(NOW.getUTCFullYear(), NOW.getUTCMonth(), 1));
-    const inMonth = (minutes: number) => new Date(Math.min(monthStart.getTime() + minutes * 60_000, NOW.getTime() - 60_000)).toISOString();
+    // 月初の最初の 1 時間は、今より前に収まるよう間隔だけを縮める（同じ時刻に丸めると並び順が決まらない）。
+    const unit = Math.min(60_000, (NOW.getTime() - monthStart.getTime()) / 61);
+    const inMonth = (minutes: number) => new Date(monthStart.getTime() + minutes * unit).toISOString();
     const prevMonth = new Date(monthStart.getTime() - 3_600_000).toISOString();
     const s = (n: number, payer: string, at: string, source: string, endpoint: string | null) => sql`
       INSERT INTO settlements (chain, tx_hash, purchase_id, asset, amount, payer, payee, payer_id, payee_id, block_time, attribution, endpoint_id, source)

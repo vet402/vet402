@@ -2445,6 +2445,7 @@ paths:
         Bazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body
         limit 2 MiB. Each returned item is the input object plus `delivery` (object or null).
         URL and method are taken from `resource` and `extensions.bazaar.info.input.method`.
+        An item without `resource` is read by its `url` field.
         An item without a method is looked up as GET, then as POST. When `delivery` is null,
         `delivery_reason` says why.
         Network disambiguation uses `accepts[0].network` when several feed rows share URL and method.
@@ -5546,8 +5547,8 @@ paths:
                   kind: https_signed_list
                   locator: "https://issuer.example/mandate-revocations.json"
                 issued_at: "2026-01-01T00:00:00.000Z"
-                expires_at: "2027-01-01T00:00:00.000Z"
-                signature: "0x9e40185fb18d2543559871533dee4d6dea6a4b0a7c162b2da46c649c5fda5d1d05a252a1b004075a1b1a442c292975683cfc6f63c3c96b23cfccdaf2cae3b4231b"
+                expires_at: "2099-01-01T00:00:00.000Z"
+                signature: "0xb8f991df4e5d8bbaa59cdaa38c5f1b97eb115d7e684e0d38d36b468f0e4e02350cdf365681dc41c55fc981c734c097f63cee452f56127371684b14be4023a9a31b"
               requested_amount_base: "500000"
               target_origin: "https://seller.example"
       responses:
