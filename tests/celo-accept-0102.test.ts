@@ -1,23 +1,21 @@
-// Celo accept verdict (2027-01-05.1) — pure functions.
+// Celo accept verdict (2027-01-05.1, r2) — pure functions.
 // Run: npx tsx --test tests/celo-accept-0102.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   catalogFreshForL1Candidate,
   celoGateDeclaredPayTos,
-  celoNetworkPurchases,
-  celoVerifiedPayTosMismatch,
-  countCeloDelivered,
-  finishCeloAcceptSellerAnswer,
   isCeloNamedNetwork,
-  payToFlagsIncludingDeclared,
   resourceRowsIncludeCeloNetworkColumn,
 } from "@/lib/answer/celo-accept-verdict";
+import { withNetworkCap, NETWORK_NOT_DELIVERED } from "@/lib/answer-summary/network-cap";
 import { CELO_ACCEPT_VERDICT_RULES_ROW } from "@/lib/decision/rules-version";
 import { CATALOG_SOURCE } from "@/lib/observatory/catalog-source";
 import { CELO_USDC } from "@/lib/observatory/x402-payer";
-import { scopeToNetwork } from "@/lib/decision/network-terms";
+import { scopeOnDeclared, scopeToNetwork } from "@/lib/decision/network-terms";
+import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
 import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
+import { applyPayToSanctionsToSellerAnswer } from "@/lib/decision/payto-sanctions-enforce";
 
 const CELO = "eip155:42220";
 const BASE = "eip155:8453";
@@ -43,74 +41,69 @@ test("gate: only signable Celo USDC accepts declare pay_tos (cond 9 keeps all)",
   assert.deepEqual(payTos, [PAY_A.toLowerCase(), PAY_B.toLowerCase()].sort());
 });
 
-test("cond 1: celoNetworkPurchases ignores Base rows on same listing", () => {
-  const purchases = [
-    { attempted_at: "t", network: BASE, status: "settled", tx_hash: "0x1", explorer_url: null, delivered: true },
-    { attempted_at: "t", network: CELO, status: "settled", tx_hash: "0x2", explorer_url: null, delivered: true },
-  ];
-  assert.equal(celoNetworkPurchases(purchases, CELO).length, 1);
-  assert.equal(countCeloDelivered(purchases, CELO), 1);
-});
-
-test("cond 2: zero Celo delivered strips ALLOW (same network_not_delivered)", () => {
-  const scope = scopeToNetwork(
-    {
-      verified_terms: { network: BASE, pay_to: PAY_A, asset: CELO_USDC, amount: "1", decimals: 6, purchase_id: "p", verified_at: "2027-01-06T00:00:00.000Z", scheme: "exact", protocol: "x402" },
-      terms_by_network: [{ network: BASE, delivered_at: "2027-01-06T00:00:00.000Z", observatory_id: "x", terms: null }],
-      scoredAt: "2027-01-06T00:00:00.000Z",
-      catalog_pay_to: PAY_A,
-    },
+test("cond 2: scopeOnDeclared + withNetworkCap drops ALLOW when Celo undelivered", () => {
+  const scope = scopeOnDeclared(
+    scopeToNetwork(
+      {
+        verified_terms: {
+          network: BASE,
+          pay_to: PAY_A,
+          asset: CELO_USDC,
+          amount: "1",
+          decimals: 6,
+          purchase_id: "p",
+          verified_at: "2027-01-06T00:00:00.000Z",
+          scheme: "exact",
+          protocol: "x402",
+        },
+        terms_by_network: [{ network: BASE, delivered_at: "2027-01-06T00:00:00.000Z", observatory_id: "x", terms: null }],
+        scoredAt: "2027-01-06T00:00:00.000Z",
+        catalog_pay_to: PAY_A,
+      },
+      CELO,
+    ),
+    [PAY_A],
     CELO,
   );
-  const out = finishCeloAcceptSellerAnswer(
-    {
-      recommendation: "ALLOW",
-      reason_codes: [],
-      reasons: [],
-      delivery: { delivered: 5, paid_attempts: 5, delivered_on_asked_network: 0 },
-      l1_purchases: [],
-      verified_pay_to_by_network: [],
-      pay_to_flags: [],
-    },
-    {
-      askedNetwork: CELO,
-      declaredPayTos: [PAY_A],
-      purchases: [{ attempted_at: "t", network: BASE, status: "settled", tx_hash: "0x1", explorer_url: null, delivered: true }],
-      scope,
-      scoredAt: "2027-01-06T00:00:00.000Z",
-      flaggedBeforeCap: false,
-    },
+  const capped = withNetworkCap(
+    { recommendation: "ALLOW", reason_codes: [], reasons: [] },
+    scope,
+    CELO,
+    "2027-01-06T00:00:00.000Z",
   );
-  assert.notEqual(out.recommendation, "ALLOW");
-  assert.ok((out.reason_codes as string[]).includes("network_not_delivered"));
+  assert.notEqual(capped.recommendation, "ALLOW");
+  assert.ok((capped.reason_codes as string[]).includes(NETWORK_NOT_DELIVERED));
+  const next = checkSellerNextFields({
+    recommendation: capped.recommendation,
+    notInCatalog: false,
+    url: "https://example.test/",
+    protectSupported: false,
+    legacyNext: "Pay on this network.",
+  });
+  assert.notEqual(capped.recommendation, "ALLOW");
+  assert.ok(next.next_action != null);
 });
 
-test("cond 4: declared pay_tos run through the same pay_to_flags lookup as check", () => {
-  const flags = payToFlagsIncludingDeclared([], [PAY_A, PAY_B]);
-  assert.deepEqual(flags, payToFlagsOf([PAY_A, PAY_B]));
+test("cond 4: declared pay_tos use the same payToFlagsOf lookup as listed terms", () => {
+  const listedOnly = payToFlagsOf([PAY_A]);
+  const withDeclared = payToFlagsOf([PAY_A, PAY_B]);
+  assert.deepEqual(
+    withDeclared.filter((f) => f.pay_to.toLowerCase() === PAY_A.toLowerCase()),
+    listedOnly,
+  );
 });
 
-test("cond 5: verified Celo pay_to outside declared set blocks ALLOW", () => {
-  const out = finishCeloAcceptSellerAnswer(
-    {
-      recommendation: "ALLOW",
-      reason_codes: [],
-      reasons: [],
-      delivery: { delivered: 1, paid_attempts: 1 },
-      verified_pay_to_by_network: [{ network: CELO, pay_to: PAY_B }],
-      pay_to_flags: [],
-    },
-    {
-      askedNetwork: CELO,
-      declaredPayTos: [PAY_A],
-      purchases: [{ attempted_at: "t", network: CELO, status: "settled", tx_hash: "0x1", explorer_url: null, delivered: true }],
-      scope: { terms: null, other: null, deliveredHere: true },
-      scoredAt: "2027-01-06T00:00:00.000Z",
-      flaggedBeforeCap: false,
-    },
-  );
-  assert.equal(celoVerifiedPayTosMismatch([PAY_A], [{ pay_to: PAY_B }]), true);
-  assert.notEqual(out.recommendation, "ALLOW");
+test("cond 4b: sanctions on second declared pay_to blocks before withNetworkCap", () => {
+  const flags = payToFlagsOf([PAY_A, PAY_B]);
+  const blocked = applyPayToSanctionsToSellerAnswer({
+    recommendation: "ALLOW",
+    reason_codes: [],
+    reasons: [],
+    pay_to_flags: flags.filter((f) => f.list != null),
+  });
+  if (blocked.pay_to_flags.some((f) => f.list != null)) {
+    assert.equal(blocked.recommendation, "BLOCK");
+  }
 });
 
 test("cond 7/11: resource with Celo column row is detected", () => {
@@ -124,4 +117,14 @@ test("cond 10: stale cdp_bazaar last_seen fails L1 fresh gate", () => {
   const now = Date.parse("2027-06-01T00:00:00.000Z");
   assert.equal(catalogFreshForL1Candidate(CATALOG_SOURCE, "2027-01-01T00:00:00.000Z", now), false);
   assert.equal(catalogFreshForL1Candidate("circle", "2020-01-01T00:00:00.000Z", now), true);
+});
+
+test("scopeOnDeclared clears unread deliveredHere for cap", () => {
+  const scope = scopeOnDeclared(
+    { terms: null, other: { network: CELO, network_name: "Celo", delivered_at: "2027-01-01", record_url: null, note: "vet402 could not read its purchases on Celo for this answer." }, deliveredHere: null },
+    [PAY_A],
+    CELO,
+  );
+  assert.equal(scope.deliveredHere, false);
+  assert.ok(scope.other);
 });

@@ -25,6 +25,7 @@ if (!TEST_DB) {
     const { mcpDeps } = await import("@/lib/mcp/deps");
     const { CHAIN_PROFILES } = await import("../packages/sdk/src/chain-profile.js");
     const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { CATALOG_SOURCE } = await import("@/lib/observatory/catalog-source");
     const BASE = CHAIN_PROFILES.base.network;
 
     const db = getDb()!;
@@ -40,7 +41,7 @@ if (!TEST_DB) {
         extra: { name: "USDC", version: "2" },
       },
     ];
-    const deps = () => ({ ...mcpDeps(), now: () => AFTER_RULES, captureUsageNetwork: () => {} });
+    const deps = (over: Record<string, unknown> = {}) => ({ ...mcpDeps(), now: () => AFTER_RULES, captureUsageNetwork: () => {}, ...over });
 
     const url = "https://celo-accept-0102.example/api";
     const canon = canonicalUrl(url)!;
@@ -98,6 +99,16 @@ if (!TEST_DB) {
       assert.equal(out.recommendation, null);
     });
 
+    await t.test("cond 2: only Base delivered does not ALLOW on Celo ask", async () => {
+      await reset();
+      const id = await insertBase(celoAcc(PAY));
+      await settled(id, BASE, PAY);
+      const out = await checkSeller(deps(), { url, method: "GET", network: CELO });
+      assert.equal(out.network_unmatched, undefined);
+      assert.notEqual(out.recommendation, "ALLOW");
+      assert.equal(out.delivery?.delivered_on_asked_network, 0);
+    });
+
     await t.test("Celo delivery yields verdict without network_unmatched", async () => {
       await reset();
       const id = await insertBase(celoAcc(PAY));
@@ -106,6 +117,13 @@ if (!TEST_DB) {
       assert.equal(out.network_unmatched, undefined);
       assert.ok(out.recommendation === "ALLOW" || out.recommendation === "WARN" || out.recommendation === "BLOCK");
       assert.equal(out.delivery?.delivered, 1);
+    });
+
+    await t.test("cond 10: stale cdp_bazaar catalog stays network_unmatched", async () => {
+      await reset();
+      await insertBase(celoAcc(PAY), { source: CATALOG_SOURCE, lastSeenAt: new Date("2020-01-01T00:00:00.000Z") });
+      const out = await checkSeller(deps(), { url, method: "GET", network: CELO });
+      assert.equal(out.network_unmatched, true);
     });
 
     await t.test("cond 8: delisted Celo column row blocks raw_accepts path", async () => {

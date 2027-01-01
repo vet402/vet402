@@ -20,7 +20,9 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
-import { finishCeloAcceptSellerAnswer, planCeloAcceptVerdictFromAnchor, type CeloAcceptPlan } from "@/lib/answer/celo-accept-verdict";
+import { celoAcceptMaterial, type CeloAcceptMaterial } from "@/lib/answer/celo-accept-verdict";
+import { applyPayToSanctionsToSellerAnswer } from "@/lib/decision/payto-sanctions-enforce";
+import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getEndpointWithNetwork, getResource, getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
@@ -51,7 +53,7 @@ import { errorBody } from "@/lib/api/error-body";
 import { ignoredQuery } from "@/lib/api/ignored-query";
 import { withNetworkCap } from "@/lib/answer-summary/network-cap";
 import { twinOfDecision } from "@/lib/decision/twin-hold";
-import { evidenceAgeOnNetwork, scopeToNetwork, type TwinVerdict } from "@/lib/decision/network-terms";
+import { evidenceAgeOnNetwork, scopeOnDeclared, scopeToNetwork, type TwinVerdict } from "@/lib/decision/network-terms";
 import { DECISION_QUERY, payLead, spendingLimitLead, suggestDecisionQuery } from "@/lib/decision/pay-lead";
 
 export { DECISION_KEYLESS_LIMIT };
@@ -352,28 +354,18 @@ async function executeResourceDecisionGet(
     // F19: alternatives never break the decision; any failure answers []. Unconfirmed candidates are decided
     // for at most ALTERNATIVE_CONFIRM_BUDGET_MS (2026-12-07: the first answer used to be [] every time).
     // 候補は、呼び手に見せる判定で引く（聞かれた網で届いていない ALLOW は WARN として出る）。
-    let shown = onNamedNetwork(result, await twinOf(result));
+    let payerResult = result;
     if (celoDecisionPlan && namedNetworkPick.network && roleRaw === "payer") {
-      const dbConn = getDb();
-      const purchases =
-        dbConn && celoDecisionPlan.anchor.observatory_id
-          ? await (await import("@/lib/mcp/reads")).readL1Purchases(dbConn, celoDecisionPlan.anchor.observatory_id)
-          : [];
-      const scope = scopeToNetwork(result, namedNetworkPick.network, null);
-      const flagged =
-        shown.pay_to_flags != null &&
-        shown.pay_to_flags.length > 0 &&
-        shown.recommendation === "BLOCK" &&
-        (shown.reason_codes ?? []).some((c) => c === "pay_to_on_public_sanctions_list");
-      shown = finishCeloAcceptSellerAnswer(shown, {
-        askedNetwork: namedNetworkPick.network,
-        declaredPayTos: celoDecisionPlan.declaredPayTos,
-        purchases,
-        scope,
-        scoredAt: result.scoredAt,
-        flaggedBeforeCap: flagged,
-      }) as DecisionResult;
+      const known = new Set((payerResult.pay_to_flags ?? []).map((f) => f.pay_to.toLowerCase()));
+      const extra = payToFlagsOf([...celoDecisionPlan.declaredPayTos]).filter((f) => !known.has(f.pay_to.toLowerCase()));
+      payerResult = applyPayToSanctionsToSellerAnswer({
+        ...payerResult,
+        pay_to_flags: [...(payerResult.pay_to_flags ?? []), ...extra],
+        reason_codes: payerResult.reason_codes ?? [],
+        reasons: payerResult.reasons ?? [],
+      });
     }
+    const shown = onNamedNetwork(payerResult, await twinOf(payerResult));
     let alternatives: DecisionResult["alternatives"] = [];
     if (roleRaw === "payer" && wantsVerdictAlternatives(shown.recommendation)) {
       try {
@@ -420,7 +412,13 @@ async function executeResourceDecisionGet(
   const networkParsed = parseListingNetworkQuery(params.get("network"));
   if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
   const namedNetworkPick = networkParsed.pickOpts;
-  let celoDecisionPlan: CeloAcceptPlan | null = null;
+  let celoDecisionPlan: CeloAcceptMaterial | null = null;
+  if (namedNetworkPick.network) {
+    const broadRef = await getResource(resourceId);
+    if (broadRef) {
+      celoDecisionPlan = await celoAcceptMaterial(broadRef, namedNetworkPick.network, new Date());
+    }
+  }
 
   /**
    * 網を名指しした問いには、その網の購入の条件だけを渡す。保存するのは絞る前の判定（名簿の照合が全部の受取先を見る）。
@@ -429,7 +427,10 @@ async function executeResourceDecisionGet(
   const onNamedNetwork = (result: DecisionResult, hold: { own: string | null; twin: TwinVerdict } | null): DecisionResult => {
     const named = networkParsed.pickOpts.network ?? hold?.own;
     if ((!named && !hold) || result.role !== "payer") return result;
-    const scope = scopeToNetwork(result, named, hold?.twin);
+    let scope = scopeToNetwork(result, named, hold?.twin);
+    if (celoDecisionPlan && namedNetworkPick.network) {
+      scope = scopeOnDeclared(scope, celoDecisionPlan.declaredPayTos, namedNetworkPick.network);
+    }
     const own = { ...result, evidence_age: evidenceAgeOnNetwork(result.evidence_age, scope.other), verified_terms: scope.terms, ...(scope.other ? { other_network_delivery: scope.other } : {}) };
     // allow_without_l1=true は「配達の記録が無くても判定する」という呼び手の指定なので、その網の配達が無い事では下げない。
     return allowWithoutL1 ? own : withNetworkCap(own, scope, networkParsed.pickOpts.network, result.scoredAt);
@@ -488,15 +489,8 @@ async function executeResourceDecisionGet(
 
   try {
     let loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
-    if (!loaded && networkParsed.pickOpts.network) {
-      const broadRef = await getResource(resourceId);
-      if (broadRef) {
-        const plan = await planCeloAcceptVerdictFromAnchor(broadRef, networkParsed.pickOpts.network, new Date());
-        if (plan) {
-          celoDecisionPlan = plan;
-          loaded = { ref: plan.anchor, network: null };
-        }
-      }
+    if (!loaded && celoDecisionPlan && networkParsed.pickOpts.network) {
+      loaded = { ref: celoDecisionPlan.anchor, network: networkParsed.pickOpts.network };
     }
     if (!loaded) {
       if (networkParsed.pickOpts.network && (await getResource(resourceId))) {

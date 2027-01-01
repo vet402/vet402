@@ -142,6 +142,34 @@ export function scopeToNetwork(d: Scoped, asked: string | null | undefined, twin
   return { terms, deliveredHere: rows ? fresh : null, other: otherOf(newest, mine, theirs, twin) };
 }
 
+function payToInDeclared(payTo: string, declaredPayTos: readonly string[]): boolean {
+  return declaredPayTos.some((d) => samePayee(d, payTo));
+}
+
+/**
+ * Celo accept: 聞いた網の宣言 pay_to の集合に無い条件、または購入が読めない scope を、withNetworkCap が効く形にする。
+ */
+export function scopeOnDeclared(scope: NetworkScope, declaredPayTos: readonly string[], askedNetwork: string): NetworkScope {
+  const payTo = scope.terms?.pay_to;
+  const payToOutside =
+    payTo != null && declaredPayTos.length > 0 && !payToInDeclared(payTo, declaredPayTos);
+  const unread = scope.deliveredHere === null;
+  if (!payToOutside && !unread) return scope;
+  let other = scope.other;
+  if (other === null) {
+    const net = canonicalNetworkId(askedNetwork);
+    const here = publicChainLabel(net);
+    other = {
+      network: net,
+      network_name: here,
+      delivered_at: "",
+      record_url: null,
+      note: `vet402 has no delivered purchase of this listing on ${here}.`,
+    };
+  }
+  return { terms: null, deliveredHere: false, other };
+}
+
 /** 判定が読んだ最後の配達の網。検索の行が、判定の隣に出す。 */
 export function recordNetworkOf(d: Pick<DecisionResult, "verified_terms" | "terms_by_network">): string | null {
   return d.terms_by_network?.[0]?.network ?? (d.verified_terms ? canonicalNetworkId(d.verified_terms.network) : null);
