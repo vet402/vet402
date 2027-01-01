@@ -197,6 +197,8 @@ export type L1PurchaseEndpointScope = {
   exampleQuerySiblingIds: readonly string[];
   listingNetwork: string | null;
   listingPayTo: string | null;
+  /** 2027-01-05.1: 窓外 L2 で例クエリ兄弟の配達も読む */
+  l2ExampleQuerySibling?: boolean;
 };
 
 /** この出品自身の行と、兄弟・別チェーン・例クエリの行（OR）。 */
@@ -228,6 +230,11 @@ export function purchaseSiblingRowScopeSql(alias: string, scope: L1PurchaseEndpo
   ) {
     parts.push(
       sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.crossNetworkSiblingIds)} AND ${crossListingDeliveredVisiblePurchaseSql(alias, scope.listingNetwork, scope.listingPayTo)})`,
+    );
+  }
+  if (scope.l2ExampleQuerySibling === true && scope.exampleQuerySiblingIds.length > 0) {
+    parts.push(
+      sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.exampleQuerySiblingIds)} AND ${sql.raw(deliveredPredicate(alias))})`,
     );
   }
   if (parts.length === 0) return sql`false`;

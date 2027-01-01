@@ -19,6 +19,30 @@ test("flag DECISION_RETEST_EXAMPLE_QUERY is off unless the value is true", async
   assert.equal(retestExampleQueryEnabled({ DECISION_RETEST_EXAMPLE_QUERY: "true" }), true);
 });
 
+test("pickRetestExampleCatalogDeclaredSchema は宣言が食い違う候補を捨てる", async () => {
+  const { pickRetestExampleCatalogDeclaredSchema, SELLER_RETEST_REQUEST_SOURCE } = await import(
+    "@/lib/decision/retest-example-query"
+  );
+  const base = {
+    canonicalUrl: "https://ex.example/q",
+    method: "GET",
+    network: "eip155:8453",
+    payTo: "0xabc",
+    declaredInput: { queryParams: { tickers: "NVDA" } },
+  };
+  const retest = {
+    source: SELLER_RETEST_REQUEST_SOURCE,
+    canonicalUrl: "https://ex.example/q?tickers=NVDA",
+    method: "GET",
+    network: "eip155:8453",
+    payTo: "0xabc",
+  };
+  const a = { ...base, declaredSchema: { properties: { output: { properties: { example: { required: ["a"], properties: { a: {} } } } } } } };
+  const b = { ...base, declaredSchema: { properties: { output: { properties: { example: { required: ["b"], properties: { b: {} } } } } } } };
+  assert.equal(pickRetestExampleCatalogDeclaredSchema([a, b], retest), null);
+  assert.ok(pickRetestExampleCatalogDeclaredSchema([a], retest));
+});
+
 test("example query match requires stored queryParams with the same names and values", async () => {
   const { retestExampleQueryMatches } = await import("@/lib/decision/retest-example-query");
   const listing = {
@@ -304,7 +328,7 @@ test("example query candidates SQL orders and caps before json_agg", () => {
 });
 
 test("retest example candidate cap is 500 and overflow discards every candidate", async () => {
-  const { RETEST_EXAMPLE_CANDIDATE_LIMIT, takeRetestExampleCandidates } = await import("@/lib/decision/seller-facts");
+  const { RETEST_EXAMPLE_CANDIDATE_LIMIT, takeRetestExampleCandidates } = await import("@/lib/decision/retest-example-query");
   assert.equal(RETEST_EXAMPLE_CANDIDATE_LIMIT, 500);
   const under = Array.from({ length: 500 }, (_, i) => ({ id: String(i) }));
   assert.equal(takeRetestExampleCandidates(under).length, 500);
@@ -312,7 +336,8 @@ test("retest example candidate cap is 500 and overflow discards every candidate"
   assert.deepEqual(takeRetestExampleCandidates(over), [], "501 candidates must discard all, not keep a prefix");
   const src = readFileSync(join(process.cwd(), "src/lib/decision/seller-facts.ts"), "utf8");
   assert.match(src, /const PURCHASE_SIBLING_LIMIT = 50;/);
-  assert.match(src, /export const RETEST_EXAMPLE_CANDIDATE_LIMIT = 500;/);
+  const retestSrc = readFileSync(join(process.cwd(), "src/lib/decision/retest-example-query.ts"), "utf8");
+  assert.match(retestSrc, /export const RETEST_EXAMPLE_CANDIDATE_LIMIT = 500;/);
 });
 
 test("public copy says the default and does not claim the new path while it is off", () => {

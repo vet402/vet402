@@ -22,7 +22,7 @@ import {
 } from "@/lib/observatory/catalog-sibling-l2";
 import { BODY_HEAD_CHARS, catalogDeclarationHash } from "@/lib/observatory/l2-check";
 
-const NOW = new Date("2027-01-01T13:00:00.000Z");
+const NOW = new Date("2027-01-06T13:00:00.000Z");
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
 const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v), "utf8").digest("hex");
 
@@ -57,6 +57,10 @@ const EXAMPLE_ONLY = { id: "w1", status: "ok", amount: "1", currency: "USDC", cr
 const SIB = "aaaaaaaa-aaaa-4aaa-baaa-aaaaaaaaaaaa";
 
 const passProbe = { probedAt: hoursAgo(1), verdict: "pass" as const, dialect: "v2" as const, failReason: null, priceAmount: "declared", priceAsset: null, payTo: "declared" };
+
+function exampleQuerySiblingPurchase(over: Partial<PurchaseInput> = {}): PurchaseInput {
+  return { ...siblingPurchase(), siblingListing: true, exampleQuerySibling: true, ...over };
+}
 
 function siblingPurchase(over: Partial<PurchaseInput> = {}): PurchaseInput {
   const exHash = sha(EXAMPLE_ONLY);
@@ -98,6 +102,7 @@ function decide(sib: PurchaseInput, over: Partial<SellerFactsInput> = {}) {
     lastSignedAttemptAt: sib.attemptedAt,
     lastDeliveredAt: sib.attemptedAt,
     catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
     siblingDeclaredSchemaByEndpointId: { [SIB]: null },
     ...over,
   };
@@ -282,4 +287,22 @@ test("上限以上の完全 JSON は bodyHead から ALLOW にしない", () => 
 test("body_over_cap の影は match にしない", () => {
   const shadow = catalogSiblingL2Shadow(PACKLENS_CATALOG, PACKLENS_BODY, "application/json", "body_over_cap");
   assert.notEqual(shadow?.status, "match");
+});
+
+test("例クエリ兄弟: shadow match → ALLOW（2027-01-05.1 以降）", () => {
+  const { d, facts } = decide(exampleQuerySiblingPurchase());
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+});
+
+test("例クエリ兄弟: shadow mismatch → WARN", () => {
+  const catHash = catalogDeclarationHash(PACKLENS_CATALOG);
+  const sib = exampleQuerySiblingPurchase({
+    l2Detail: {
+      ...exampleQuerySiblingPurchase().l2Detail!,
+      catalogSibling: { declarationHash: catHash, status: "mismatch", reason: "missing_keys", missing: ["created_at"] },
+    },
+  });
+  const { d } = decide(sib);
+  assert.equal(d.recommendation, "WARN");
 });

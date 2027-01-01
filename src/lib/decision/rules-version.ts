@@ -122,6 +122,11 @@ export const PAY_TO_SANCTIONS_BLOCK_RULES_ROW = { version: "2026-12-31.1", effec
  */
 export const L2_CATALOG_SIBLING_SHADOW_RULES_ROW = { version: "2027-01-01.1", effectiveAtUtc: "2027-01-01T12:00:00.000Z" } as const;
 
+/**
+ * 2027-01-05.1: 宣言した見本のクエリで買った配達も、影または bodyHead が今の目録宣言と match のとき L2 に読む。
+ */
+export const L2_EXAMPLE_QUERY_SIBLING_RULES_ROW = { version: "2027-01-05.1", effectiveAtUtc: "2027-01-05T12:00:00.000Z" } as const;
+
 /** l2ExampleMismatch の材料を decidePayer に渡す前の版の門。発効より前の時刻で計算する答えには渡さない。 */
 export function l2ExampleMismatchAt(material: boolean | undefined, now: Date): boolean {
   return material === true && now.getTime() >= Date.parse(L2_EXAMPLE_KEYS_RULES_ROW.effectiveAtUtc);
@@ -129,6 +134,10 @@ export function l2ExampleMismatchAt(material: boolean | undefined, now: Date): b
 
 export function l2CatalogSiblingShadowAt(now: Date): boolean {
   return now.getTime() >= Date.parse(L2_CATALOG_SIBLING_SHADOW_RULES_ROW.effectiveAtUtc);
+}
+
+export function l2ExampleQuerySiblingL2At(now: Date): boolean {
+  return now.getTime() >= Date.parse(L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.effectiveAtUtc);
 }
 
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
@@ -148,6 +157,7 @@ export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: strin
   NAMED_NETWORK_RULES_ROW,
   PAY_TO_SANCTIONS_BLOCK_RULES_ROW,
   L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
+  L2_EXAMPLE_QUERY_SIBLING_RULES_ROW,
 ];
 
 /** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */

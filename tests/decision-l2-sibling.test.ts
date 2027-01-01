@@ -146,12 +146,95 @@ test("(f) pickL2Delivery: 兄弟 conform のとき観測時刻は兄弟の attem
   assert.equal(facts.l2.observed_at, toIsoUtc(at));
 });
 
-test("(e) exampleQuerySibling は兄弟 L2 に使わない", () => {
+test("(e) exampleQuerySibling は 2027-01-05.1 より前は兄弟 L2 に使わない", () => {
   const sib = { ...l2Row(2, "match"), siblingListing: true, exampleQuerySibling: true, endpointId: SIB };
   assert.equal(
-    pickL2Delivery({ purchases: [sib], declaredSchema: DECL }, null),
+    pickL2Delivery({ purchases: [sib], declaredSchema: DECL, exampleQuerySiblingL2Enabled: false }, null),
     null,
   );
+});
+
+test("(e2) exampleQuerySibling + catalogSibling match + 版有効 → ALLOW", () => {
+  const example = { result: "ok" };
+  const exHash = sha(example);
+  const catHash = sha(DECL);
+  const sib: PurchaseInput = {
+    ...l2Row(2, "match", { declHash: exHash }),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: SIB,
+    l2Detail: {
+      missing: [],
+      declarationHash: exHash,
+      responseHash: "r-ex",
+      reason: null,
+      liveOutputExample: { exampleHash: exHash },
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d, facts, out } = decideInput([sib], {
+    siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+  assert.equal(out.l2FromSibling, true);
+});
+
+test("(e3) exampleQuerySibling は catalogRequiredKeysCovered だけでは ALLOW にしない", () => {
+  const sib = siblingExampleMatch(2, { result: "ok" });
+  const withFlag = { ...sib, exampleQuerySibling: true };
+  const { d } = decideInput([withFlag], {
+    siblingDeclaredSchemaByEndpointId: { [SIB]: DECL },
+    catalogSiblingShadowEnabled: false,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(e4) 発効前の exampleQuerySibling + shadow match でも WARN", () => {
+  const example = { result: "ok" };
+  const catHash = sha(DECL);
+  const sib: PurchaseInput = {
+    ...siblingExampleMatch(2, example),
+    exampleQuerySibling: true,
+    l2Detail: {
+      ...siblingExampleMatch(2, example).l2Detail!,
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d } = decideInput([sib], {
+    siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: false,
+  });
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(e5) 例クエリ兄弟の最新 mismatch は古い match へ降りない", () => {
+  const catHash = sha(DECL);
+  const mk = (h: number, l2Schema: string, status: string): PurchaseInput => ({
+    ...l2Row(h, l2Schema),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: SIB,
+    l2Detail: {
+      missing: l2Schema === "mismatch" ? ["result"] : [],
+      declarationHash: sha(DECL),
+      responseHash: `r${h}`,
+      reason: l2Schema === "mismatch" ? "missing_keys" : null,
+      liveOutputExample: { exampleHash: sha({ result: "ok" }) },
+      catalogSibling: { declarationHash: catHash, status, reason: status === "mismatch" ? "missing_keys" : null, missing: status === "mismatch" ? ["result"] : [] },
+    },
+  });
+  const { d, facts } = decideInput([mk(2, "mismatch", "mismatch"), mk(30, "match", "match")], {
+    siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
 });
 
 const AGENTDATA_CATALOG = {
