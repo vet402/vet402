@@ -1,0 +1,25 @@
+{
+  "name": "@vet402/example-local-spend-rules",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dry-run": "tsx src/dry-run.ts",
+    "test": "node --import tsx --test --test-concurrency=2 test/*.test.ts"
+  },
+  "dependencies": {
+    "@vet402/sdk": "0.16.0",
+    "@x402/core": "2.35.0",
+    "@x402/fetch": "2.35.0",
+    "viem": "^2"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "tsx": "^4.20.3",
+    "typescript": "^7"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
+  }
+}
