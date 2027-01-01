@@ -67,7 +67,7 @@ export function sharedListingPayeeFromScan(matched: boolean, capped: boolean): S
   return false;
 }
 
-type ScanRow = { matched: boolean; capped: boolean };
+type ScanRow = { readable: boolean | null; matched: boolean; capped: boolean };
 
 /**
  * 同じ受取先の兄弟を上限まで読む。等号で引く（IS NOT DISTINCT FROM は payee_id の索引を使えない）。
@@ -81,26 +81,18 @@ export function siblingScanSql(endpointUuid: string, cap: number): SQL {
 
 /** 同じ payTo と価格を分け合う別 URL の active 掲載があるか。null は分からない（件数を出さない側に倒す）。 */
 export async function sharedListingPayeeForEndpoint(db: DbExec, endpointUuid: string): Promise<SharedListingPayeeRead> {
-  const head = rowsOf<{ payee_id: string | null; price_amount: string | null; status: string | null }>(
-    await db.execute(sql`
-      SELECT payee_id, price_amount, status FROM x402_endpoints WHERE id = ${endpointUuid}::uuid LIMIT 1
-    `),
-  )[0];
-  if (!head || head.status !== "active" || !head.payee_id || head.price_amount === null || head.price_amount === undefined) {
-    return null;
-  }
   const cap = SHARED_LISTING_SIBLING_SCAN_CAP + 1;
-  const rows = rowsOf<ScanRow>(
+  const r = rowsOf<ScanRow>(
     await db.execute(sql`
-      WITH m AS (SELECT * FROM x402_endpoints WHERE id = ${endpointUuid}::uuid),
+      WITH m AS (SELECT e.* FROM x402_endpoints e WHERE e.id = ${endpointUuid}::uuid),
       sibs AS (${siblingScanSql(endpointUuid, cap)})
       SELECT
+        (SELECT status = 'active' AND payee_id IS NOT NULL AND price_amount IS NOT NULL FROM m) AS readable,
         EXISTS (SELECT 1 FROM sibs s, m WHERE ${siblingMatchSql("m", "s")}) AS matched,
         (SELECT count(*)::int >= ${cap} FROM sibs) AS capped
     `),
-  );
-  const r = rows[0];
-  if (!r) return null;
+  )[0];
+  if (r?.readable !== true) return null;
   return sharedListingPayeeFromScan(Boolean(r.matched), Boolean(r.capped));
 }
 

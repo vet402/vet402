@@ -74,7 +74,7 @@ import {
 } from "@/lib/find/rank";
 import { othersOf } from "@/lib/answer-summary/others";
 import { othersForPublic, SHARED_LISTING_OTHERS_MESSAGE } from "@/lib/decision/per-listing-settlement-public";
-import { CHECK_CALL_WITH_NOTE, CHECK_CALL_WITH_NOTE_PAY, PAY_NEXT_ACTION, withLowerAmount } from "@/lib/api/check-answer-notes";
+import { CHECK_CALL_WITH_NOTE, CHECK_CALL_WITH_NOTE_PAY, PAY_NEXT_ACTION, withLowerAmount, withoutSharedListingNote } from "@/lib/api/check-answer-notes";
 import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText, namedUnmarked, type CallWith } from "@/lib/find/call-with";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
@@ -2172,7 +2172,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         const { call_with: callWith } = seller;
         const paying = summary.do === "pay";
         const { attachProtectTermsToCheck, protectCheckAttachInputOf } = await import("@/lib/protect-terms/attach");
-        const readable = { ...withSentOfferVerdict(withReadableTerms(seller, url), sentOfferFit(compared, sent), summary.next) };
+        const readable = { ...withSentOfferVerdict(withReadableTerms(withoutSharedListingNote(seller), url), sentOfferFit(compared, sent), summary.next) };
         const answer = await attachProtectTermsToCheck(readable, protectCheckAttachInputOf(seller, parsedNet.pickOpts.network));
         return ok({
           summary,

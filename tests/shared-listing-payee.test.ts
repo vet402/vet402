@@ -177,3 +177,11 @@ test("判定は共有でも変わらない（facts の数は内部のまま）",
 test("共有掲載の説明文", () => {
   assert.match(SHARED_LISTING_OTHERS_MESSAGE, /more than one URL with the same payTo and price/);
 });
+test("共有の文は summary だけが言い、組み立て用の欄は REST と MCP の答えに残らない", async () => {
+  const { withoutOthers, withoutSharedListingNote } = await import("@/lib/api/check-answer-notes");
+  const out = { a: 1, shared_listing_others_note: "x", others_30d: { payments: 1 } };
+  assert.deepEqual(withoutOthers(out), { a: 1 });
+  assert.deepEqual(withoutSharedListingNote(out), { a: 1, others_30d: { payments: 1 } });
+  const { checkSellerOutput } = await import("@/lib/mcp/schemas");
+  assert.equal("shared_listing_others_note" in checkSellerOutput.shape, false);
+});

@@ -62,8 +62,16 @@ const without = (row: object, keys: readonly string[]): object => Object.fromEnt
 
 /** REST の check は summary.record.others_30d が文で言うので、数の欄を外す。MCP の check は数の欄も返す。 */
 export function withoutOthers<T extends object>(out: T): T {
-  if (!("others_30d" in out)) return out;
-  const { others_30d: _others, ...rest } = out as T & { others_30d?: unknown };
+  const noted = withoutSharedListingNote(out);
+  if (!("others_30d" in noted)) return noted;
+  const { others_30d: _others, ...rest } = noted as T & { others_30d?: unknown };
+  return rest as T;
+}
+
+/** 共有の掲載の文は summary.record.others_30d だけが言う。組み立て用の欄は答えに残さない。 */
+export function withoutSharedListingNote<T extends object>(out: T): T {
+  if (!("shared_listing_others_note" in out)) return out;
+  const { shared_listing_others_note: _note, ...rest } = out as T & { shared_listing_others_note?: unknown };
   return rest as T;
 }
 
