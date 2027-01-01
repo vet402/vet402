@@ -567,6 +567,7 @@ if (!TEST_DB) {
       laneSkippedForTime: 0,
       gatewayPostBodyUnknownActive: null,
       gatewayPostBodyUnknownSignSkipped: 0,
+      sampleIdRebuySkipped: 0,
       ...emptyRequiredInputSkipSummary(),
       setupMs: null,
       pinnedActive: 0,
