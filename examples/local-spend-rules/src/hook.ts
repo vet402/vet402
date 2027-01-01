@@ -1,10 +1,10 @@
 // Local spend rules on x402Client.onBeforePaymentCreation (before the scheme signs).
+import { randomBytes } from "node:crypto";
 import type { x402Client } from "@x402/fetch";
 import type { PaymentCreationContext } from "@x402/core/client";
 import {
   createFileSpendLedger,
   ledgerTestnetForNetwork,
-  spendLedgerRequestKey,
   type SpendLedger,
   SpendLedgerRefusal,
 } from "@vet402/sdk";
@@ -17,7 +17,7 @@ export type SpendRulesHookOptions = {
   /** Owner-only JSON rules file (version + rules). */
   rulesFile: string;
   /** Directory for the file spend ledger (not the ledger file itself). */
-  historyFile: string;
+  historyDir: string;
   /** Payer address recorded on each row (same as the wallet that signs). */
   payer: string;
   nowMs?: () => number;
@@ -43,7 +43,7 @@ export type SpendRulesServices = {
 export function createSpendRulesServices(options: SpendRulesHookOptions): SpendRulesServices {
   return {
     ledger: createFileSpendLedger({
-      dir: options.historyFile,
+      dir: options.historyDir,
       rulesPath: options.rulesFile,
       rulesEnforced: true,
       nowMs: options.nowMs,
@@ -54,13 +54,17 @@ export function createSpendRulesServices(options: SpendRulesHookOptions): SpendR
   };
 }
 
+function randomReservationRequestKey(): string {
+  return randomBytes(32).toString("hex");
+}
+
 type ParsedUsdcOk = Extract<ReturnType<typeof parseUsdcPaymentFromRequirements>, { ok: true }>;
 
 async function reserveForPayment(
   services: SpendRulesServices,
   parsed: ParsedUsdcOk,
-  resourceUrl: string,
-): Promise<SpendProbeResult & { rowId?: string; requestKey?: string }> {
+  reservationKey: string,
+): Promise<SpendProbeResult & { rowId?: string }> {
   const loaded = await loadSpendRulesFile(services.rulesFile);
   if (!loaded.ok) {
     if (loaded.code === "spend_rules_unreadable") return { allow: false, reason: "spend rules file unreadable" };
@@ -69,7 +73,6 @@ async function reserveForPayment(
     return { allow: false, reason: loaded.code };
   }
   const nowMs = services.clock();
-  const requestKey = await spendLedgerRequestKey(resourceUrl, false, parsed.network, services.payer);
   const reserve = await services.ledger.reservePayment({
     nowMs,
     amountMicros: parsed.amountMicros,
@@ -80,7 +83,7 @@ async function reserveForPayment(
     asset: parsed.asset,
     host: parsed.host,
     resourceId: parsed.resourceId,
-    requestKey,
+    requestKey: reservationKey,
     named: false,
     jobKeys: [],
     evm: null,
@@ -97,7 +100,7 @@ async function reserveForPayment(
   if (!reserve.ok) {
     return { allow: false, reason: refusalReasonFromLedger(reserve.refusal) };
   }
-  return { allow: true, rowId: reserve.rowId, requestKey };
+  return { allow: true, rowId: reserve.rowId };
 }
 
 /** Probe a payment without signing. A successful probe rolls back its reservation immediately. */
@@ -109,7 +112,7 @@ export async function probeSpendRules(
   if (!parsed.ok) return { allow: false, reason: parsed.reason };
   const url = ctx.paymentRequired.resource?.url;
   if (!url) return { allow: false, reason: "402 response has no resource url" };
-  const reserve = await reserveForPayment(services, parsed, url);
+  const reserve = await reserveForPayment(services, parsed, randomReservationRequestKey());
   if (!reserve.allow) return reserve;
   if (reserve.rowId !== undefined) {
     await services.ledger.finishPayment({ nowMs: services.clock(), rowId: reserve.rowId, outcome: "released" });
@@ -117,53 +120,40 @@ export async function probeSpendRules(
   return { allow: true };
 }
 
-const pendingRows = new WeakMap<SpendRulesServices, Map<string, string>>();
+const pendingRowByContext = new WeakMap<PaymentCreationContext, string>();
 
-function pendingMap(services: SpendRulesServices): Map<string, string> {
-  let map = pendingRows.get(services);
-  if (map === undefined) {
-    map = new Map();
-    pendingRows.set(services, map);
-  }
-  return map;
-}
+/** Created payments count toward caps but do not hold the URL for the next attempt (SDK spend-ledger.ts isSpendRowPending). */
+const CREATED_PAYMENT_OUTCOME = { kind: "hold_unknown" as const, sent: false };
 
 /** Registers spend rules on the client. Aborts with { abort, reason } when a rule blocks. */
 export function withSpendRules(client: x402Client, options: SpendRulesHookOptions): x402Client {
   const services = createSpendRulesServices(options);
-  const pend = pendingMap(services);
 
   client.onBeforePaymentCreation(async (ctx) => {
     const url = ctx.paymentRequired.resource?.url;
     if (!url) return { abort: true, reason: "402 response has no resource url" };
     const parsed = parseUsdcPaymentFromRequirements(ctx.paymentRequired, ctx.selectedRequirements);
     if (!parsed.ok) return { abort: true, reason: parsed.reason };
-    const reserve = await reserveForPayment(services, parsed, url);
+    const reserve = await reserveForPayment(services, parsed, randomReservationRequestKey());
     if (!reserve.allow) return { abort: true, reason: reserve.reason };
-    if (reserve.rowId !== undefined && reserve.requestKey !== undefined) pend.set(reserve.requestKey, reserve.rowId);
+    if (reserve.rowId !== undefined) pendingRowByContext.set(ctx, reserve.rowId);
   });
 
   client.onAfterPaymentCreation(async (ctx) => {
-    const url = ctx.paymentRequired.resource?.url;
-    if (!url) return;
-    const parsed = parseUsdcPaymentFromRequirements(ctx.paymentRequired, ctx.selectedRequirements);
-    if (!parsed.ok) return;
-    const requestKey = await spendLedgerRequestKey(url, false, parsed.network, services.payer);
-    const rowId = pend.get(requestKey);
+    const rowId = pendingRowByContext.get(ctx);
     if (rowId === undefined) return;
-    pend.delete(requestKey);
-    await services.ledger.finishPayment({ nowMs: services.clock(), rowId, outcome: "unknown" });
+    pendingRowByContext.delete(ctx);
+    await services.ledger.finishPayment({
+      nowMs: services.clock(),
+      rowId,
+      outcome: CREATED_PAYMENT_OUTCOME,
+    });
   });
 
   client.onPaymentCreationFailure(async (ctx) => {
-    const url = ctx.paymentRequired.resource?.url;
-    if (!url) return;
-    const parsed = parseUsdcPaymentFromRequirements(ctx.paymentRequired, ctx.selectedRequirements);
-    if (!parsed.ok) return;
-    const requestKey = await spendLedgerRequestKey(url, false, parsed.network, services.payer);
-    const rowId = pend.get(requestKey);
+    const rowId = pendingRowByContext.get(ctx);
     if (rowId === undefined) return;
-    pend.delete(requestKey);
+    pendingRowByContext.delete(ctx);
     await services.ledger.finishPayment({ nowMs: services.clock(), rowId, outcome: "released" });
   });
 

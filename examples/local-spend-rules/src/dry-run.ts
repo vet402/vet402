@@ -1,32 +1,16 @@
 // Read a 402 JSON file or URL and print whether local spend rules would allow signing.
-import { readFileSync } from "node:fs";
 import { x402Client, x402HTTPClient } from "@x402/fetch";
 import { createSpendRulesServices, probeSpendRules } from "./hook.ts";
+import { loadPaymentRequired } from "./dry-run-load.ts";
 
 const args = process.argv.slice(2);
 const rulesFile = process.env.SPEND_RULES_FILE;
-const historyFile = process.env.SPEND_LEDGER_DIR;
+const historyDir = process.env.SPEND_LEDGER_DIR;
 const payer = process.env.SPEND_PAYER ?? `0x${"aa".repeat(20)}`;
 
-if (!args[0] || !rulesFile || !historyFile) {
+if (!args[0] || !rulesFile || !historyDir) {
   console.error("usage: SPEND_RULES_FILE=<path> SPEND_LEDGER_DIR=<dir> npm run dry-run -- <402.json-or-url>");
   process.exit(2);
-}
-
-async function loadPaymentRequired(target: string): Promise<{ paymentRequired: unknown; headers: Headers } | null> {
-  if (target.startsWith("http://") || target.startsWith("https://")) {
-    const res = await fetch(target, { redirect: "error", signal: AbortSignal.timeout(20_000) }).catch(() => null);
-    if (!res || res.status !== 402) return null;
-    const body: unknown = await res.json().catch(() => undefined);
-    return { paymentRequired: body, headers: res.headers };
-  }
-  try {
-    const text = readFileSync(target, "utf8");
-    const body: unknown = JSON.parse(text);
-    return { paymentRequired: body, headers: new Headers() };
-  } catch {
-    return null;
-  }
 }
 
 const loaded = await loadPaymentRequired(args[0]);
@@ -49,7 +33,7 @@ if (selectedRequirements === undefined) {
   process.exit(1);
 }
 
-const services = createSpendRulesServices({ rulesFile, historyFile, payer });
+const services = createSpendRulesServices({ rulesFile, historyDir, payer });
 const verdict = await probeSpendRules(services, { paymentRequired, selectedRequirements });
 console.log(JSON.stringify(verdict));
 process.exit(verdict.allow ? 0 : 1);

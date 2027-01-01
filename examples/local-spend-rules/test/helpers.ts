@@ -42,15 +42,15 @@ export function uniquePaymentRequired(over: Partial<PaymentRequirements> = {}): 
   return makePaymentRequired({ ...over, resourceUrl: `https://seller.example/api/${urlSeq}` });
 }
 
-export function tempSpendHome(): { rulesFile: string; historyFile: string; cleanup: () => void } {
+export function tempSpendHome(): { rulesFile: string; historyDir: string; cleanup: () => void } {
   const base = join(tmpdir(), `local-spend-rules-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const rulesFile = join(base, "rules.json");
-  const historyFile = join(base, "ledger");
+  const historyDir = join(base, "ledger");
   mkdirSync(base, { recursive: true, mode: 0o700 });
-  mkdirSync(historyFile, { recursive: true, mode: 0o700 });
+  mkdirSync(historyDir, { recursive: true, mode: 0o700 });
   return {
     rulesFile,
-    historyFile,
+    historyDir,
     cleanup: () => rmSync(base, { recursive: true, force: true }),
   };
 }

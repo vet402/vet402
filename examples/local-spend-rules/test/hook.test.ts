@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync, chmodSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { x402Client } from "@x402/fetch";
+import { spendLedgerRequestKey, ledgerTestnetForNetwork } from "@vet402/sdk";
 import { withSpendRules, probeSpendRules, createSpendRulesServices } from "../src/hook.ts";
 import {
   clientWithFakeScheme,
@@ -11,7 +15,11 @@ import {
   uniquePaymentRequired,
   PAY_TO,
   PAYER,
+  NETWORK,
+  RESOURCE_URL,
 } from "./helpers.ts";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const BASE_RULES = { maxPerDayUsd: 1, maxPerTxUsd: 0.5, maxCountPerHour: 100 };
 
@@ -20,7 +28,7 @@ test("payment within rules signs", async () => {
   try {
     writeRules(home.rulesFile, { ...BASE_RULES, maxPerTxUsd: 1 });
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await client.createPaymentPayload(makePaymentRequired({ amount: "10000" }));
     assert.deepEqual(signed, ["signed"]);
   } finally {
@@ -33,7 +41,7 @@ test("max_per_tx blocks before signing", async () => {
   try {
     writeRules(home.rulesFile, { maxPerDayUsd: 1, maxPerTxUsd: 0.05 });
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await assert.rejects(client.createPaymentPayload(uniquePaymentRequired({ amount: "100000" })), /max_per_tx/);
     assert.deepEqual(signed, []);
   } finally {
@@ -46,7 +54,7 @@ test("deny_pay_to blocks before signing", async () => {
   try {
     writeRules(home.rulesFile, { ...BASE_RULES, denyPayTo: [PAY_TO] });
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await assert.rejects(client.createPaymentPayload(makePaymentRequired()), /deny_pay_to/);
     assert.deepEqual(signed, []);
   } finally {
@@ -63,7 +71,7 @@ test("host_max_per_day blocks before signing", async () => {
       perHost: { "seller.example": { maxPerDayUsd: 0.01 } },
     });
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await assert.rejects(client.createPaymentPayload(uniquePaymentRequired({ amount: "11000" })), /host_max_per_day/);
     assert.deepEqual(signed, []);
   } finally {
@@ -76,7 +84,7 @@ test("rules_expired blocks before signing", async () => {
   try {
     writeRules(home.rulesFile, { ...BASE_RULES, expiresAt: "2020-01-01T00:00:00.000Z" });
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await assert.rejects(client.createPaymentPayload(makePaymentRequired()), /rules_expired/);
     assert.deepEqual(signed, []);
   } finally {
@@ -89,11 +97,12 @@ test("max_per_day blocks before signing", async () => {
   try {
     writeRules(home.rulesFile, { maxPerDayUsd: 0.015, maxPerTxUsd: 0.01 });
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
-    await client.createPaymentPayload(uniquePaymentRequired({ amount: "10000" }));
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    const sameUrl = makePaymentRequired({ amount: "10000" });
+    await client.createPaymentPayload(sameUrl);
     assert.deepEqual(signed, ["signed"]);
     signed.length = 0;
-    await assert.rejects(client.createPaymentPayload(uniquePaymentRequired({ amount: "10000" })), /max_per_day/);
+    await assert.rejects(client.createPaymentPayload(sameUrl), /max_per_day/);
     assert.deepEqual(signed, []);
   } finally {
     home.cleanup();
@@ -105,10 +114,11 @@ test("max_count_per_hour blocks before signing", async () => {
   try {
     writeRules(home.rulesFile, { maxPerDayUsd: 1, maxPerTxUsd: 0.01, maxCountPerHour: 1 });
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
-    await client.createPaymentPayload(uniquePaymentRequired({ amount: "5000" }));
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    const sameUrl = makePaymentRequired({ amount: "5000" });
+    await client.createPaymentPayload(sameUrl);
     signed.length = 0;
-    await assert.rejects(client.createPaymentPayload(uniquePaymentRequired({ amount: "5000" })), /max_count_per_hour/);
+    await assert.rejects(client.createPaymentPayload(sameUrl), /max_count_per_hour/);
     assert.deepEqual(signed, []);
   } finally {
     home.cleanup();
@@ -120,9 +130,10 @@ test("twenty concurrent payments stay within max_per_day", async () => {
   try {
     writeRules(home.rulesFile, { maxPerDayUsd: 0.07, maxPerTxUsd: 0.01 });
     const { client } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
-  const results = await Promise.allSettled(
-      Array.from({ length: 20 }, () => client.createPaymentPayload(uniquePaymentRequired({ amount: "5000" }))),
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    const sameUrl = makePaymentRequired({ amount: "5000" });
+    const results = await Promise.allSettled(
+      Array.from({ length: 20 }, () => client.createPaymentPayload(sameUrl)),
     );
     const ok = results.filter((r) => r.status === "fulfilled");
     const blocked = results.filter((r) => r.status === "rejected");
@@ -143,7 +154,7 @@ test("unreadable rules file blocks before signing", async () => {
     writeFileSync(home.rulesFile, "not-json", { mode: 0o600 });
     chmodSync(home.rulesFile, 0o600);
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await assert.rejects(client.createPaymentPayload(makePaymentRequired()), /spend rules file unreadable/);
     assert.deepEqual(signed, []);
   } finally {
@@ -156,7 +167,7 @@ test("unknown asset blocks before signing", async () => {
   try {
     writeRules(home.rulesFile, BASE_RULES);
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await assert.rejects(
       client.createPaymentPayload(makePaymentRequired({ asset: "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef" })),
       /asset is not USDC/,
@@ -185,11 +196,11 @@ test("payment creation failure releases the reservation", async () => {
         },
       ],
     });
-    withSpendRules(failingClient, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
-    const samePayment = uniquePaymentRequired({ amount: "10000" });
+    withSpendRules(failingClient, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    const samePayment = makePaymentRequired({ amount: "10000" });
     await assert.rejects(failingClient.createPaymentPayload(samePayment), /scheme failed/);
     const { client, signed } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await client.createPaymentPayload(samePayment);
     assert.deepEqual(signed, ["signed"]);
   } finally {
@@ -197,21 +208,17 @@ test("payment creation failure releases the reservation", async () => {
   }
 });
 
-test("hook does not call vet402.com", async () => {
+test("hook makes no network calls of its own", async () => {
   const home = tempSpendHome();
   const original = globalThis.fetch;
-  let vet402Calls = 0;
-  globalThis.fetch = ((input: RequestInfo | URL) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.includes("vet402.com")) vet402Calls += 1;
-    return original(input);
+  globalThis.fetch = (() => {
+    throw new Error("unexpected fetch in spend rules hook path");
   }) as typeof fetch;
   try {
     writeRules(home.rulesFile, BASE_RULES);
     const { client } = clientWithFakeScheme();
-    withSpendRules(client, { rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     await client.createPaymentPayload(makePaymentRequired());
-    assert.equal(vet402Calls, 0);
   } finally {
     globalThis.fetch = original;
     home.cleanup();
@@ -222,7 +229,7 @@ test("probeSpendRules reports allow without signing", async () => {
   const home = tempSpendHome();
   try {
     writeRules(home.rulesFile, BASE_RULES);
-    const services = createSpendRulesServices({ rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    const services = createSpendRulesServices({ rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     const pr = makePaymentRequired();
     const verdict = await probeSpendRules(services, {
       paymentRequired: pr,
@@ -238,7 +245,7 @@ test("probeSpendRules on 402 JSON path fields", async () => {
   const home = tempSpendHome();
   try {
     writeRules(home.rulesFile, { maxPerDayUsd: 1, maxPerTxUsd: 0.001 });
-    const services = createSpendRulesServices({ rulesFile: home.rulesFile, historyFile: home.historyFile, payer: PAYER });
+    const services = createSpendRulesServices({ rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
     const pr = makePaymentRequired();
     const verdict = await probeSpendRules(services, {
       paymentRequired: pr,
@@ -246,6 +253,201 @@ test("probeSpendRules on 402 JSON path fields", async () => {
     });
     assert.equal(verdict.allow, false);
     if (!verdict.allow) assert.equal(verdict.reason, "max_per_tx");
+  } finally {
+    home.cleanup();
+  }
+});
+
+test("same resource url allows three payments until max_per_day", async () => {
+  const home = tempSpendHome();
+  try {
+    writeRules(home.rulesFile, { maxPerDayUsd: 0.025, maxPerTxUsd: 0.01, maxCountPerHour: 100 });
+    const sameUrl = makePaymentRequired({ amount: "10000" });
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    await client.createPaymentPayload(sameUrl);
+    await client.createPaymentPayload(sameUrl);
+    assert.equal(signed.length, 2);
+    await assert.rejects(client.createPaymentPayload(sameUrl), /max_per_day/);
+    assert.equal(signed.length, 2);
+  } finally {
+    home.cleanup();
+  }
+});
+
+test("ten concurrent same url signs only up to max_per_day", async () => {
+  const home = tempSpendHome();
+  try {
+    writeRules(home.rulesFile, { maxPerDayUsd: 0.05, maxPerTxUsd: 0.01, maxCountPerHour: 100 });
+    const sameUrl = makePaymentRequired({ amount: "10000" });
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => client.createPaymentPayload(sameUrl)),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled");
+    const blocked = results.filter((r) => r.status === "rejected");
+    assert.equal(ok.length, 5);
+    assert.equal(blocked.length, 5);
+    assert.equal(signed.length, 5);
+    assert.ok(blocked.every((r) => String((r as PromiseRejectedResult).reason).includes("max_per_day")));
+  } finally {
+    home.cleanup();
+  }
+});
+
+test("one scheme failure does not release another in-flight reservation", async () => {
+  const home = tempSpendHome();
+  try {
+    writeRules(home.rulesFile, { maxPerDayUsd: 0.02, maxPerTxUsd: 0.01, maxCountPerHour: 100 });
+    const sameUrl = makePaymentRequired({ amount: "10000" });
+    let releaseSlow: () => void;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    const slowSigned: string[] = [];
+    const failingClient = x402Client.fromConfig({
+      spendControls: false,
+      schemes: [
+        {
+          network: NETWORK,
+          client: {
+            scheme: "exact",
+            async createPaymentPayload() {
+              throw new Error("scheme failed");
+            },
+          },
+        },
+      ],
+    });
+    const slowClient = x402Client.fromConfig({
+      spendControls: false,
+      schemes: [
+        {
+          network: NETWORK,
+          client: {
+            scheme: "exact",
+            async createPaymentPayload(x402Version: number) {
+              await slowGate;
+              slowSigned.push("slow");
+              return { x402Version, payload: { fake: true } };
+            },
+          },
+        },
+      ],
+    });
+    withSpendRules(failingClient, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    withSpendRules(slowClient, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    const failing = failingClient.createPaymentPayload(sameUrl);
+    const slow = slowClient.createPaymentPayload(sameUrl);
+    await assert.rejects(failing, /scheme failed/);
+    releaseSlow!();
+    await slow;
+    assert.deepEqual(slowSigned, ["slow"]);
+  } finally {
+    home.cleanup();
+  }
+});
+
+test("orphan reserved row still counts toward max_per_day", async () => {
+  const home = tempSpendHome();
+  try {
+    writeRules(home.rulesFile, { maxPerDayUsd: 0.015, maxPerTxUsd: 0.01, maxCountPerHour: 100 });
+    const services = createSpendRulesServices({ rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    const requestKey = await spendLedgerRequestKey(RESOURCE_URL, false, NETWORK, PAYER);
+    const reserve = await services.ledger.reservePayment({
+      nowMs: Date.now(),
+      amountMicros: "10000",
+      network: NETWORK,
+      testnet: ledgerTestnetForNetwork(NETWORK),
+      payer: PAYER,
+      payTo: PAY_TO,
+      asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      host: "seller.example",
+      resourceId: RESOURCE_URL,
+      requestKey,
+      named: false,
+      jobKeys: [],
+      evm: null,
+      svm: null,
+      tool: "local-spend-rules",
+      intent: {
+        payTo: PAY_TO,
+        host: "seller.example",
+        resourceId: RESOURCE_URL,
+        recommendation: null,
+        deliveryRate: null,
+      },
+    });
+    assert.equal(reserve.ok, true);
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    await assert.rejects(client.createPaymentPayload(makePaymentRequired({ amount: "10000" })), /max_per_day/);
+    assert.deepEqual(signed, []);
+  } finally {
+    home.cleanup();
+  }
+});
+
+test("world-readable rules file blocks before signing", async () => {
+  const home = tempSpendHome();
+  try {
+    writeRules(home.rulesFile, BASE_RULES);
+    chmodSync(home.rulesFile, 0o666);
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    await assert.rejects(client.createPaymentPayload(makePaymentRequired()), /spend rules file invalid/);
+    assert.deepEqual(signed, []);
+  } finally {
+    home.cleanup();
+  }
+});
+
+test("dry-run does not follow redirects on http urls", async () => {
+  const home = tempSpendHome();
+  const original = globalThis.fetch;
+  let redirectMode: RequestRedirect | undefined;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    redirectMode = init?.redirect;
+    const body = makePaymentRequired();
+    return Promise.resolve(
+      new Response(JSON.stringify(body), { status: 402, headers: { "content-type": "application/json" } }),
+    );
+  }) as typeof fetch;
+  try {
+    const { loadPaymentRequired } = await import("../src/dry-run-load.ts");
+    const loaded = await loadPaymentRequired("https://redirect.example/402");
+    assert.equal(redirectMode, "error");
+    assert.ok(loaded);
+  } finally {
+    globalThis.fetch = original;
+    home.cleanup();
+  }
+});
+
+test("two processes sharing a ledger stay within max_per_day", async () => {
+  const home = tempSpendHome();
+  try {
+    writeRules(home.rulesFile, { maxPerDayUsd: 0.03, maxPerTxUsd: 0.01, maxCountPerHour: 100 });
+    const worker = join(__dirname, "parallel-pay-worker.mjs");
+    const baseEnv = {
+      ...process.env,
+      SPEND_RULES_FILE: home.rulesFile,
+      SPEND_LEDGER_DIR: home.historyDir,
+    };
+    const run = () =>
+      new Promise<number>((resolve, reject) => {
+        const child = spawn(process.execPath, [worker], { env: baseEnv, stdio: "inherit" });
+        child.on("error", reject);
+        child.on("close", (code) => resolve(code ?? 1));
+      });
+    const [a, b] = await Promise.all([run(), run()]);
+    assert.equal(a, 0);
+    assert.equal(b, 0);
+    const { client, signed } = clientWithFakeScheme();
+    withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+    await assert.rejects(client.createPaymentPayload(makePaymentRequired({ amount: "10000" })), /max_per_day/);
+    assert.deepEqual(signed, []);
   } finally {
     home.cleanup();
   }
