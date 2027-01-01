@@ -7,7 +7,7 @@ import type { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { asyncFinalMetaPairsSql, asyncMetaDeliveredSql, deliveredPredicate } from "@/lib/observatory/delivery";
 import { l1CountsOf, type PurchaseInput } from "@/lib/decision/seller-facts";
-import { liveOutputNodeSql, purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
+import { liveOutputExampleSql, liveOutputNodeSql, purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
 import { buildRecordSides } from "@/lib/sellers/board";
 import { feedL1WindowClassifyColumnsSql, listingDeclaredSchemaMinSql, toRowFacts } from "@/lib/sellers/reader";
 import { feedListedIn, type FeedListedIn } from "./listed-in";
@@ -108,7 +108,7 @@ export function l1WindowPurchasesFeed90DistinctSql(activeEpSubquery: SQL): SQL {
              pu.payer, pu.pay_to, pu.asset, pu.auth_nonce,
              pu.settlement_verified, pu.raw_response_meta, pu.raw_settlement,
              ${sql.raw(liveOutputNodeSql("pu."))} AS live_output_node,
-             CASE WHEN pu.l2_schema = 'mismatch' THEN pu.challenge_402 #> '{document,extensions,bazaar,info,output,example}' END AS live_output_example,
+             ${sql.raw(liveOutputExampleSql("pu."))} AS live_output_example,
              pu.blind_until,
              ${feedL1WindowClassifyColumnsSql}
       FROM (

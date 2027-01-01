@@ -3662,7 +3662,9 @@
               "invalid_use_bucket",
               "signature_unavailable",
               "not_available",
-              "not_implemented"
+              "not_implemented",
+              "min_delivered_unsupported",
+              "cursor_window_mismatch"
             ],
             "type": "string"
           },
@@ -12677,7 +12679,7 @@
     },
     "/api/v1/delivery/sellers.json": {
       "get": {
-        "description": "Key-less JSON feed of listings vet402 purchased from. By default (`window_days` omitted\nor 30) only active listings with at least one signed purchase attempt in the last 30 days.\nWith `window_days=90`, each row is the latest delivered purchase in the last 90 days per URL,\nmethod and paid chain (`listed` says whether the listing is still active). Older purchases\nsay less about the present. Read `GET /api/v1/check` before you pay.\nDefault window: one row per URL, method and chain vet402 paid on in the window.\nRows sort by url, method and network ascending. Up to 2,000 rows per page; use\nnext_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license\nand rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose\n`network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,\n`operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short\nchecked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the\nvet402 repository, `listed_in` `operator`); each entry names its reason and date, and\nsellers cannot pay or ask to be added.\nAny other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n`last_delivered_tx_30d` on a row can name a purchase copied from the public delivery\nledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a\ntransaction shown here can be missing there.\n",
+        "description": "Key-less JSON feed of listings vet402 purchased from. By default (`window_days` omitted\nor 30) only active listings with at least one signed purchase attempt in the last 30 days.\nWith `window_days=90`, each row is the latest delivered purchase in the last 90 days per URL,\nmethod and paid chain (`listed` says whether the listing is still active). Older purchases\nsay less about the present. `GET /api/v1/check` returns the current record for one URL.\nDefault window: one row per URL, method and chain vet402 paid on in the window.\nRows sort by url, method and network ascending. Up to 2,000 rows per page; use\nnext_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license\nand rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose\n`network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,\n`operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short\nchecked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the\nvet402 repository, `listed_in` `operator`); each entry names its reason and date, and\nsellers cannot pay or ask to be added.\nAny other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n`last_delivered_tx_30d` on a row can name a purchase copied from the public delivery\nledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a\ntransaction shown here can be missing there.\n",
         "operationId": "getDeliverySellersFeed",
         "parameters": [
           {

@@ -2092,7 +2092,7 @@ paths:
         or 30) only active listings with at least one signed purchase attempt in the last 30 days.
         With `window_days=90`, each row is the latest delivered purchase in the last 90 days per URL,
         method and paid chain (`listed` says whether the listing is still active). Older purchases
-        say less about the present. Read `GET /api/v1/check` before you pay.
+        say less about the present. `GET /api/v1/check` returns the current record for one URL.
         Default window: one row per URL, method and chain vet402 paid on in the window.
         Rows sort by url, method and network ascending. Up to 2,000 rows per page; use
         next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license
@@ -15494,6 +15494,8 @@ components:
             - signature_unavailable
             - not_available
             - not_implemented
+            - min_delivered_unsupported
+            - cursor_window_mismatch
         details:
           type: object
           description: Present for `invalid_request` — Zod validation error detail (flattened).

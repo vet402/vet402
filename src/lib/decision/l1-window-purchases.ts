@@ -84,6 +84,11 @@ export function purchaseInputFromL1WindowRow(
   };
 }
 
+/** 不一致の購入だけ、402 が宣言した出力の見本を返す式。 */
+export function liveOutputExampleSql(prefix: string): string {
+  return `CASE WHEN ${prefix}l2_schema = 'mismatch' THEN ${prefix}challenge_402 #> '{document,extensions,bazaar,info,output,example}' END`;
+}
+
 /**
  * 2026-12-30.1: 購入の時の 402 の、出力の見本の schema の節（L2 = mismatch の行だけ）。1 段上の output が参照・組み合わせを
  * 使う、または節が無く schema のどこかに参照・組み合わせがある時は、必須の印を読み切れないので "unreadable" を返す
