@@ -14,7 +14,6 @@
     "disabledReason": null,
     "gatewayPostBodyUnknownActive": null,
     "gatewayPostBodyUnknownSignSkipped": 0,
-    "sampleIdRebuySkipped": 0,
     "haltReason": null,
     "halted": false,
     "index402Discovery": {
@@ -66,6 +65,7 @@
     "requiredInputSignSkippedByHost": {},
     "requiredInputSignSkips": [],
     "retestCandidates": 0,
+    "sampleIdRebuySkipped": 0,
     "sellerCapped": 0,
     "sellerRequestCandidates": 0,
     "sellerRequestSkips": [],
