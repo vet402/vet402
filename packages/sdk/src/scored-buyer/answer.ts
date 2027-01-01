@@ -51,9 +51,10 @@ export function answerOf(input: {
   now_ms: number;
   fetched_at_ms: number;
 }): AnswerResult {
+  if (!isObject(input as unknown)) return { status: "incomplete" };
   const { question, rows, complete, now_ms, fetched_at_ms } = input;
   // Input that cannot be read never fixes an answer.
-  if (!isObject(question) || !isValidSafeInt(question.start_ms) || !isValidSafeInt(question.end_ms) || !readableRows(rows)) {
+  if (!isObject(question) || !isValidSafeInt(question.start_ms) || !isValidSafeInt(question.end_ms)) {
     return { status: "incomplete" };
   }
   const endGrace = question.end_ms + PENDING_AFTER_END_MS;
@@ -65,6 +66,7 @@ export function answerOf(input: {
   if (now_ms > question.start_ms + TOO_LATE_AFTER_START_MS) {
     return { status: "unscored", reason: "too_late" };
   }
+  if (!readableRows(rows)) return { status: "incomplete" };
 
   const win = windowRows(rows, question);
   if (hasConflict(win)) return { status: "unscored", reason: "conflict" };

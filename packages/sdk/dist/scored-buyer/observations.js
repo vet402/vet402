@@ -59,8 +59,9 @@ export function nwsObservations(pages, station) {
             if (typeof temp.qualityControl !== "string" || !ALLOWED_QC.has(temp.qualityControl))
                 continue;
             const value_dc = celsiusToDc(temp.value);
+            // No such air temperature has been measured on Earth, so the report is not usable.
             if (!isValidSafeInt(value_dc, -900, 600))
-                return { ok: false };
+                continue;
             rawRows.push({ t_ms, value_dc });
         }
     }

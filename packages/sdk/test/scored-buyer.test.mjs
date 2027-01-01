@@ -308,9 +308,9 @@ test("T4 two reports at one time: the same value is one row, another value keeps
   assert.equal(nwsObservations(page(obs(AT, 1), obs(AT, 2), obs(AT, 1)), "KORD").rows.length, 2);
 });
 
-test("T4 a temperature outside -90 to 60 degrees fails the whole read", () => {
-  for (const v of [60, -90]) assert.equal(nwsObservations(page(obs(AT, v)), "KORD").ok, true);
-  for (const v of [60.1, -90.1, 1e20]) assert.deepEqual(nwsObservations(page(obs(AT, v)), "KORD"), { ok: false });
+test("T4 a temperature outside -90 to 60 degrees drops that row", () => {
+  for (const v of [60, -90]) assert.equal(nwsObservations(page(obs(AT, v)), "KORD").rows.length, 1);
+  for (const v of [60.1, -90.1, 1e20]) assert.deepEqual(nwsObservations(page(obs(AT, v)), "KORD"), { ok: true, rows: [] });
 });
 
 // ---- T5 ----
@@ -500,6 +500,16 @@ test("T11 input that cannot be read is refused, and nothing throws", () => {
     assert.deepEqual([r.picks.map((p) => p.error_dc), r.baseline_error_dc], [[null, null], null]);
     assert.equal(scoreForecast(baseForecast(), scored(1), scored(value_dc)).baseline_error_dc, null);
   }
+  const broken = rows.map((r, i) => (i === 12 ? { ...r, value_dc: NaN } : r));
+  assert.deepEqual(ask({ rows: broken, now_ms: READY - 1, fetched_at_ms: READY - 1 }), { status: "pending" });
+  assert.deepEqual(ask({ rows: broken, now_ms: Q.start_ms + 6 * 24 * H + 1 }), { status: "unscored", reason: "too_late" });
+  for (const bad of [null, undefined]) {
+    assert.deepEqual(answerOf(bad), { status: "incomplete" });
+    assert.deepEqual(scoreForecast(bad, scored(1), null), { picks: [], baseline_error_dc: null });
+    assert.deepEqual(scoreForecast({ picks: [bad] }, scored(1), null), { picks: [], baseline_error_dc: null });
+    assert.deepEqual(scoreForecast(baseForecast(), bad, bad).picks.map((p) => p.error_dc), [null, null]);
+  }
+  assert.deepEqual(scoreForecast({ picks: [{ shop: SHOP_A, value_dc: NaN }] }, scored(1), null).picks, [{ shop: SHOP_A, error_dc: null }]);
   // eslint-disable-next-line no-sparse-arrays
   const holes = [{ day: 1, diff: 1 }, , { day: 2, diff: 1 }];
   for (const bad of [null, undefined, {}, 1]) {

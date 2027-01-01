@@ -59,7 +59,8 @@ export function nwsObservations(
       if (typeof temp.value !== "number" || !Number.isFinite(temp.value)) return { ok: false };
       if (typeof temp.qualityControl !== "string" || !ALLOWED_QC.has(temp.qualityControl)) continue;
       const value_dc = celsiusToDc(temp.value);
-      if (!isValidSafeInt(value_dc, -900, 600)) return { ok: false };
+      // No such air temperature has been measured on Earth, so the report is not usable.
+      if (!isValidSafeInt(value_dc, -900, 600)) continue;
 
       rawRows.push({ t_ms, value_dc });
     }
