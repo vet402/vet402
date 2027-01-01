@@ -54,8 +54,8 @@ const MAY_BE_BEFORE_RE = new RegExp(String.raw `[${PLAIN}\p{Ps}\p{Pi}]$`, "u");
 const MAY_BE_AFTER_RE = new RegExp(String.raw `^[${PLAIN}\p{Pe}\p{Pf}.．%％‰°℃℉\-–—]`, "u");
 // Fine on their own, and part of a number between digits: 1,2 1:2 1/2 1'2 1_2 1e2 1*2.
 const JOINS = String.raw `[.．,，:：/／'’_^*eE]`;
-// One letter between two numbers is read as one number (5x3, 5e3, 5点3), except in 5月3日, 5時3分 and the like.
-const LETTER_BETWEEN = String.raw `(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])\p{L}|[点割])`;
+// One letter between two numbers is read as one number (5x3, 5e3, 5点3), except a unit or "and" from this list (5月3日, 5時3分, 5と3).
+const LETTER_BETWEEN = String.raw `(?![年月日時分秒人個件円回本枚台階歳とや년월일시분초명개])\p{L}`;
 const JOINED_BEFORE_RE = new RegExp(
 // ー is a letter in コーヒー and a minus sign on its own.
 String.raw `(?:\p{N}(?:${JOINS}|${LETTER_BETWEEN})?|(?<![ぁ-んァ-ヶｦ-ﾟーｰ])[ーｰ]|[\u02b0-\u02ff]|(?:\bminus|\bnegative|マイナス)\s*)$`, "iu");
