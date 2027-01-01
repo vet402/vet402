@@ -287,8 +287,11 @@ export default async function PrivacyPage() {
               <code>vet402-solana-agent-kit/</code>,{" "}
               <code>vet402-crewai/</code>,{" "}
               <code>vet402-copilot/</code>,{" "}
-              <code>vet402-cline/</code> or{" "}
-              <code>vet402-goat/</code>{" "}
+              <code>vet402-cline/</code>,{" "}
+              <code>vet402-goat/</code>,{" "}
+              <code>vet402-agents/</code>,{" "}
+              <code>vet402-openhands/</code> or{" "}
+              <code>vet402-qwen-code/</code>{" "}
               followed by a version number for the tools vet402 publishes,{" "}
               <code>innovation-lab-vet402-check/</code>,{" "}
               <code>olas-mech-vet402-check/</code>,{" "}

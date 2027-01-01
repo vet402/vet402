@@ -40,9 +40,9 @@ const APPROVED: readonly string[] = [
   "When someone asks vet402 to check a payment (/api/v1/payment-proof, the after-payment check, the check_payment_proof MCP tool, a purchase receipt or a SafePay report sent to vet402, or a check of an ERC-8004 feedback that names a payment), vet402's servers send the transaction hash in that request or feedback to the RPC service vet402 uses for that network: the providers listed above for Base, Arbitrum One, Avalanche C-Chain, Solana and Stellar, the BNB Chain public dataseed (bsc-dataseed.bnbchain.org) for BNB Chain, and the RPC set in vet402's configuration for Celo, Arc, Tempo and XRPL.",
 ];
 
-test("privacy revision date is 2026-12-31 on this branch", () => {
-  assert.equal(LEGAL_PRIVACY_REVISION_DAY, "2026-12-31");
-  assert.equal(LEGAL_PRIVACY_DISPLAY, "December 31, 2026");
+test("privacy revision date is 2027-01-01 on this branch", () => {
+  assert.equal(LEGAL_PRIVACY_REVISION_DAY, "2027-01-01");
+  assert.equal(LEGAL_PRIVACY_DISPLAY, "January 1, 2027");
 });
 
 test("approved privacy usage text is on the page (whitespace-normalized)", () => {
