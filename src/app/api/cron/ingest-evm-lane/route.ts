@@ -5,6 +5,7 @@ import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { getDb } from "@/lib/db/client";
 import {
   fetchPublicRobinhoodRoots,
+  LOG_TAG_EVM_LANE_INGEST_INVALID_NEWEST,
   LOG_TAG_EVM_LANE_INGEST_LAG,
   robinhoodIngestStillLagging,
   runEvmLaneRobinhoodIngest,
@@ -74,12 +75,21 @@ export async function handleIngestEvmLaneCron(
         { status: 500 },
       );
     }
+    if (result.newestInvalidDay !== null) {
+      logServerErrorSafe(
+        LOG_TAG_EVM_LANE_INGEST_INVALID_NEWEST,
+        new Error(
+          `newest invalid record day ${result.newestInvalidDay} is ahead of valid latest ${result.publicLatestDay ?? "none"}`,
+        ),
+      );
+    }
     return NextResponse.json({
       ok: true,
       ...result.ingest,
       leavesWithoutRecord: result.leavesWithoutRecord,
       publicLatestDay: result.publicLatestDay,
       dbLatestDay: result.dbLatestDay,
+      ...(result.newestInvalidDay !== null ? { newestInvalidDay: result.newestInvalidDay } : {}),
     });
   } catch (error) {
     return cronFailure("ingest-evm-lane", error);

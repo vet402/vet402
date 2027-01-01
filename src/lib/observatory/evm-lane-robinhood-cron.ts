@@ -9,16 +9,19 @@ import { EXTERNAL_LEDGER_FETCH_TIMEOUT_MS, VET402_DELIVERY_ROBINHOOD_ROOTS_URL }
 import { timeoutSignal } from "@/lib/util/timeout-signal";
 import {
   EVM_LANE_ROOTS_KIND,
+  evmLaneRecordInstantMs,
   type EvmLaneIngestResult,
   type EvmLaneRootLeaf,
   type EvmLaneRootsFile,
   ingestEvmLaneRobinhood,
   ROBINHOOD_CAIP2,
+  validateEvmLanePurchaseRecord,
 } from "./evm-lane-ingest";
 
 export const EVM_LANE_ROBINHOOD_ROOTS_MAX_BYTES = 4 * 1024 * 1024;
 
 export const LOG_TAG_EVM_LANE_INGEST_LAG = "observatory.evm-lane-ingest.lag";
+export const LOG_TAG_EVM_LANE_INGEST_INVALID_NEWEST = "observatory.evm-lane-ingest.invalid_newest";
 
 export type RobinhoodRootsFetchError =
   | "fetch_failed"
@@ -47,7 +50,16 @@ export function parseRobinhoodRootsBody(body: unknown): { ok: true; roots: EvmLa
   if (b.kind !== EVM_LANE_ROOTS_KIND) return { ok: false, error: "roots_shape" };
   if (b.lane !== "robinhood") return { ok: false, error: "roots_shape" };
   if (b.chain !== ROBINHOOD_CAIP2) return { ok: false, error: "roots_shape" };
-  if (!Array.isArray(b.days)) return { ok: false, error: "roots_shape" };
+  if (!Array.isArray(b.days) || b.days.length === 0) return { ok: false, error: "roots_shape" };
+  for (const day of b.days) {
+    if (typeof day !== "object" || day === null || Array.isArray(day)) return { ok: false, error: "roots_shape" };
+    const d = day as Record<string, unknown>;
+    if (typeof d.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d.day)) return { ok: false, error: "roots_shape" };
+    if (!Array.isArray(d.leaves)) return { ok: false, error: "roots_shape" };
+    for (const leaf of d.leaves) {
+      if (typeof leaf !== "object" || leaf === null || Array.isArray(leaf)) return { ok: false, error: "roots_shape" };
+    }
+  }
   return { ok: true, roots: body as EvmLaneRootsFile };
 }
 
@@ -93,19 +105,44 @@ export function countLeavesWithoutRecord(roots: EvmLaneRootsFile): number {
   return n;
 }
 
-/** 公開 roots で record がある最も新しい日（YYYY-MM-DD, UTC 暦日）。 */
+/** 妥当な record の `at` から見た UTC 暦日の最大（親の day 欄は使わない）。 */
 export function latestPublishedRecordDay(roots: EvmLaneRootsFile): string | null {
   let max: string | null = null;
   for (const day of roots.days ?? []) {
-    if (typeof day.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day.day)) continue;
     for (const leaf of day.leaves ?? []) {
-      if (leaf.record) {
-        if (!max || day.day > max) max = day.day;
-        break;
-      }
+      if (!leaf.record) continue;
+      const v = validateEvmLanePurchaseRecord(leaf.record);
+      if (!v.ok) continue;
+      const utcDay = new Date(evmLaneRecordInstantMs(v.record.at)!).toISOString().slice(0, 10);
+      if (!max || utcDay > max) max = utcDay;
     }
   }
   return max;
+}
+
+/** 妥当でない record が、妥当な最新 UTC 日より新しい暦日にあるときだけ、その最大暦日。 */
+export function newestInvalidRecordDay(roots: EvmLaneRootsFile): string | null {
+  const validMax = latestPublishedRecordDay(roots);
+  if (validMax === null) return null;
+  let maxInvalid: string | null = null;
+  for (const day of roots.days ?? []) {
+    const parentDay = typeof day.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day.day) ? day.day : null;
+    for (const leaf of day.leaves ?? []) {
+      if (!leaf.record) continue;
+      const v = validateEvmLanePurchaseRecord(leaf.record);
+      if (v.ok) continue;
+      const ms =
+        typeof leaf.record === "object" &&
+        leaf.record !== null &&
+        typeof (leaf.record as { at?: unknown }).at === "string"
+          ? evmLaneRecordInstantMs((leaf.record as { at: string }).at)
+          : null;
+      const utcDay = ms !== null ? new Date(ms).toISOString().slice(0, 10) : parentDay;
+      if (!utcDay || utcDay <= validMax) continue;
+      if (!maxInvalid || utcDay > maxInvalid) maxInvalid = utcDay;
+    }
+  }
+  return maxInvalid;
 }
 
 export async function maxRobinhoodPurchaseDayUtc(
@@ -130,6 +167,7 @@ export type EvmLaneRobinhoodIngestRunResult = {
   leavesWithoutRecord: number;
   publicLatestDay: string | null;
   dbLatestDay: string | null;
+  newestInvalidDay: string | null;
 };
 
 export async function runEvmLaneRobinhoodIngest(
@@ -140,7 +178,8 @@ export async function runEvmLaneRobinhoodIngest(
   const leavesWithoutRecord = countLeavesWithoutRecord(roots);
   const publicLatestDay = latestPublishedRecordDay(roots);
   const dbLatestDay = await maxRobinhoodPurchaseDayUtc(db);
-  return { ok: true, ingest, leavesWithoutRecord, publicLatestDay, dbLatestDay };
+  const newestInvalidDay = newestInvalidRecordDay(roots);
+  return { ok: true, ingest, leavesWithoutRecord, publicLatestDay, dbLatestDay, newestInvalidDay };
 }
 
 export function leavesWithRecordFromRoots(roots: EvmLaneRootsFile): EvmLaneRootLeaf[] {

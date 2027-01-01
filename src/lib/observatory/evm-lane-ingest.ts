@@ -13,7 +13,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { canonicalUrl, endpointHash, payeeId, resourceId } from "@/lib/ids/canonical";
+import * as schema from "@/lib/db/schema";
 import { x402Endpoints, x402L1Purchases } from "@/lib/db/schema";
 import { isImportableResourceUrl, normalizeResourceKey } from "./catalog-source";
 import { chainLabel, toCaip2 } from "./chains";
@@ -159,6 +161,14 @@ export type EvmLaneIngestResult = {
 
 const EVM_LANE_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 const EVM_LANE_TX_RE = /^0x[0-9a-fA-F]{64}$/;
+const EVM_LANE_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+
+/** Strict ISO-8601 `Z` instant for lane records (`at`). */
+export function evmLaneRecordInstantMs(at: string): number | null {
+  if (!EVM_LANE_AT_RE.test(at)) return null;
+  const ms = Date.parse(at);
+  return Number.isNaN(ms) ? null : ms;
+}
 
 /** 1 件の vet402-evm-purchase record の形（URL・method・payTo・asset・額・tx・時刻）。 */
 export function validateEvmLanePurchaseRecord(
@@ -174,7 +184,7 @@ export function validateEvmLanePurchaseRecord(
   if (typeof r.payTo !== "string" || !EVM_LANE_ADDR_RE.test(r.payTo)) return { ok: false };
   if (typeof r.asset !== "string" || !EVM_LANE_ADDR_RE.test(r.asset)) return { ok: false };
   if (typeof r.amountAtomic !== "string" || !/^[1-9]\d*$/.test(r.amountAtomic)) return { ok: false };
-  if (typeof r.at !== "string" || Number.isNaN(Date.parse(r.at))) return { ok: false };
+  if (typeof r.at !== "string" || evmLaneRecordInstantMs(r.at) === null) return { ok: false };
   if (typeof r.payer !== "string" || !EVM_LANE_ADDR_RE.test(r.payer)) return { ok: false };
   if (r.settlementTx !== null && (typeof r.settlementTx !== "string" || !EVM_LANE_TX_RE.test(r.settlementTx))) {
     return { ok: false };
@@ -184,35 +194,44 @@ export function validateEvmLanePurchaseRecord(
   return { ok: true, record: rec as EvmLanePurchaseRecord };
 }
 
-function latestRecordAtByResourceKey(rows: EvmLaneIngestRow[]): Map<string, string> {
-  const out = new Map<string, string>();
+type EvmLaneDb = NonNullable<ReturnType<typeof import("@/lib/db/client").getDb>>;
+
+/** Per resource URL, pick the valid record with the strictly greatest instant (ties keep the first seen). */
+export function listingWinnerByResourceKey(rows: EvmLaneIngestRow[]): Map<string, EvmLanePurchaseRecord> {
+  const scratch = new Map<string, { ms: number; record: EvmLanePurchaseRecord }>();
   for (const { record: rec } of rows) {
     const key = normalizeResourceKey(rec.resource);
-    const prev = out.get(key);
-    if (!prev || rec.at > prev) out.set(key, rec.at);
+    const ms = evmLaneRecordInstantMs(rec.at)!;
+    const prev = scratch.get(key);
+    if (!prev || ms > prev.ms) scratch.set(key, { ms, record: rec });
   }
-  return out;
+  return new Map([...scratch.entries()].map(([key, winner]) => [key, winner.record]));
 }
 
-async function maxAttemptedAtForEvmLaneResourceKey(
-  db: NonNullable<ReturnType<typeof import("@/lib/db/client").getDb>>,
-  resourceKey: string,
-): Promise<string | null> {
-  const raw = await db.execute(sql`
-    SELECT max(p.attempted_at)::text AS max_at
-    FROM x402_l1_purchases p
-    INNER JOIN x402_endpoints e ON e.id = p.endpoint_id
-    WHERE e.resource_key = ${resourceKey} AND e.source = ${EVM_LANE_ENDPOINT_SOURCE}
+async function withEvmLaneWriteTransaction(db: EvmLaneDb, run: (tx: EvmLaneDb) => Promise<void>): Promise<void> {
+  if (typeof (db as { batch?: unknown }).batch === "function") {
+    await run(db);
+    return;
+  }
+  await (db as PostgresJsDatabase<typeof schema>).transaction(async (tx) => {
+    await run(tx as unknown as EvmLaneDb);
+  });
+}
+
+async function evmLaneEndpointIdForKey(db: EvmLaneDb, resourceKey: string): Promise<string | null> {
+  const existing = await db.execute(sql`
+    SELECT id::text FROM x402_endpoints
+    WHERE resource_key = ${resourceKey} AND source = ${EVM_LANE_ENDPOINT_SOURCE}
+    LIMIT 1
   `);
-  const row = (Array.isArray(raw) ? raw[0] : (raw as unknown as { rows?: { max_at: string | null }[] }).rows?.[0]) as
-    | { max_at: string | null }
+  const row = (Array.isArray(existing) ? existing[0] : (existing as unknown as { rows?: { id: string }[] }).rows?.[0]) as
+    | { id: string }
     | undefined;
-  const maxAt = row?.max_at;
-  return typeof maxAt === "string" && maxAt.length > 0 ? maxAt : null;
+  return row?.id ?? null;
 }
 
-async function ensureEvmLaneEndpointId(
-  db: NonNullable<ReturnType<typeof import("@/lib/db/client").getDb>>,
+async function upsertListingWinner(
+  db: EvmLaneDb,
   rec: EvmLanePurchaseRecord,
   accepts: { scheme: string; network: string; amount: string; asset: string; payTo: string }[],
   listingFields: {
@@ -225,55 +244,10 @@ async function ensureEvmLaneEndpointId(
     ehash: string;
     pid: string;
   },
-  updateListing: boolean,
-): Promise<string> {
+): Promise<void> {
   const { resourceKey, resourceUrl, method, network, ids, rid, ehash, pid } = listingFields;
-  if (updateListing) {
-    const ep = await db
-      .insert(x402Endpoints)
-      .values({
-        resourceKey,
-        resourceUrl,
-        source: EVM_LANE_ENDPOINT_SOURCE,
-        method,
-        network,
-        payTo: rec.payTo,
-        priceAmount: rec.amountAtomic,
-        priceAsset: rec.asset,
-        rawAccepts: accepts,
-        status: "active",
-        delistedAt: null,
-        canonicalUrl: ids?.url ?? null,
-        resourceId: rid,
-        endpointHash: ehash,
-        payeeId: pid,
-      })
-      .onConflictDoUpdate({
-        target: [x402Endpoints.resourceKey, x402Endpoints.source],
-        set: {
-          resourceUrl,
-          method,
-          network,
-          payTo: rec.payTo,
-          priceAmount: rec.amountAtomic,
-          priceAsset: rec.asset,
-          rawAccepts: accepts,
-          status: "active",
-          delistedAt: null,
-          lastSeenAt: sql`now()`,
-          canonicalUrl: ids?.url ?? null,
-          resourceId: rid,
-          endpointHash: ehash,
-          payeeId: pid,
-        },
-      })
-      .returning();
-    const endpointId = ep[0]?.id;
-    if (!endpointId) throw new Error("evm-lane-ingest: endpoint insert returned no id");
-    return endpointId;
-  }
-
-  const inserted = await db
+  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"evm-lane:" + resourceKey}, 0))`);
+  await db
     .insert(x402Endpoints)
     .values({
       resourceKey,
@@ -292,22 +266,30 @@ async function ensureEvmLaneEndpointId(
       endpointHash: ehash,
       payeeId: pid,
     })
-    .onConflictDoNothing({
+    .onConflictDoUpdate({
       target: [x402Endpoints.resourceKey, x402Endpoints.source],
-    })
-    .returning();
-  const fromInsert = inserted[0]?.id;
-  if (fromInsert) return fromInsert;
-  const existing = await db.execute(sql`
-    SELECT id::text FROM x402_endpoints
-    WHERE resource_key = ${resourceKey} AND source = ${EVM_LANE_ENDPOINT_SOURCE}
-    LIMIT 1
-  `);
-  const row = (Array.isArray(existing) ? existing[0] : (existing as unknown as { rows?: { id: string }[] }).rows?.[0]) as
-    | { id: string }
-    | undefined;
-  if (!row?.id) throw new Error("evm-lane-ingest: endpoint missing after conflict");
-  return row.id;
+      set: {
+        resourceUrl,
+        method,
+        network,
+        payTo: rec.payTo,
+        priceAmount: rec.amountAtomic,
+        priceAsset: rec.asset,
+        rawAccepts: accepts,
+        status: "active",
+        delistedAt: null,
+        lastSeenAt: sql`now()`,
+        canonicalUrl: ids?.url ?? null,
+        resourceId: rid,
+        endpointHash: ehash,
+        payeeId: pid,
+      },
+      setWhere: sql`(
+        SELECT COALESCE(max(p.attempted_at), '-infinity'::timestamptz)
+        FROM x402_l1_purchases p
+        WHERE p.endpoint_id = ${x402Endpoints.id}
+      ) < ${rec.at}::timestamptz`,
+    });
 }
 
 export async function ingestEvmLaneRobinhood(
@@ -328,105 +310,120 @@ export async function ingestEvmLaneRobinhood(
     }
     rows.push({ ...row, record: v.record });
   }
-  rows.sort((a, b) => a.record.at.localeCompare(b.record.at));
-  const latestAtByKey = latestRecordAtByResourceKey(rows);
+  rows.sort((a, b) => evmLaneRecordInstantMs(a.record.at)! - evmLaneRecordInstantMs(b.record.at)!);
+  const winners = listingWinnerByResourceKey(rows);
   let inserted = 0;
   let skipped = 0;
 
-  for (const { record: rec, verdict, status } of rows) {
-    const network = toCaip2(rec.chain) ?? ROBINHOOD_CAIP2;
-    const resourceUrl = rec.resource;
-    const method = rec.method === "POST" ? "POST" : "GET";
-    const resourceKey = normalizeResourceKey(resourceUrl);
-    const ids = canonicalUrl(resourceUrl);
-    const rid = resourceId(method, resourceUrl);
-    const ehash = endpointHash(resourceUrl);
-    const pid = payeeId(network, rec.payTo);
-    const accepts = [
-      {
-        scheme: "exact",
+  const acceptFor = (rec: EvmLanePurchaseRecord, network: string) => [
+    {
+      scheme: "exact" as const,
+      network,
+      amount: rec.amountAtomic,
+      asset: rec.asset,
+      payTo: rec.payTo,
+    },
+  ];
+
+  await withEvmLaneWriteTransaction(db, async (tx) => {
+    for (const [resourceKey, rec] of winners) {
+      const network = toCaip2(rec.chain) ?? ROBINHOOD_CAIP2;
+      const resourceUrl = rec.resource;
+      const method = rec.method === "POST" ? "POST" : "GET";
+      const ids = canonicalUrl(resourceUrl);
+      const rid = resourceId(method, resourceUrl);
+      const ehash = endpointHash(resourceUrl);
+      const pid = payeeId(network, rec.payTo);
+      await upsertListingWinner(tx, rec, acceptFor(rec, network), {
+        resourceKey,
+        resourceUrl,
+        method,
         network,
-        amount: rec.amountAtomic,
-        asset: rec.asset,
-        payTo: rec.payTo,
-      },
-    ];
-
-    const isBatchLatest = latestAtByKey.get(resourceKey) === rec.at;
-    const dbLatestAt = await maxAttemptedAtForEvmLaneResourceKey(db, resourceKey);
-    const updateListing =
-      isBatchLatest && (dbLatestAt === null || Date.parse(rec.at) >= Date.parse(dbLatestAt));
-    const endpointId = await ensureEvmLaneEndpointId(
-      db,
-      rec,
-      accepts,
-      { resourceKey, resourceUrl, method, network, ids, rid, ehash, pid },
-      updateListing,
-    );
-
-    const { http, payload } = deliveredFlags(status, rec.httpStatus);
-    const spent = status === "settled" ? rec.amountAtomic : "0";
-    const tx = rec.settlementTx;
-    /** chain check で見つけた tx。売り手レシートではないので lateSettlement で vet402_index にする。 */
-    const lateSettlement =
-      tx && rec.chainCheck
-        ? { source: "chain_read" as const, txHash: tx, linkedAt: rec.at, matchedBy: "evm_lane_public_record" as const }
-        : undefined;
-    const dedupeKey =
-      tx ??
-      createHash("sha256")
-        .update(`${network}\n${resourceKey}\n${rec.at}\n${rec.payTo}`)
-        .digest("hex");
-
-    const existing = tx
-      ? await db.execute(sql`
-          SELECT id::text FROM x402_l1_purchases
-          WHERE network = ${network} AND lower(tx_hash) = lower(${tx})
-          LIMIT 1
-        `)
-      : await db.execute(sql`
-          SELECT id::text FROM x402_l1_purchases
-          WHERE network = ${network} AND endpoint_id = ${endpointId}::uuid
-            AND attempted_at = ${rec.at}::timestamptz AND tx_hash IS NULL
-          LIMIT 1
-        `);
-    const exists = (Array.isArray(existing) ? existing : (existing as { rows?: unknown[] }).rows ?? []).length > 0;
-    if (exists) {
-      skipped++;
-      continue;
+        ids,
+        rid,
+        ehash,
+        pid,
+      });
     }
 
-    await db.insert(x402L1Purchases).values({
-      endpointId,
-      attemptedAt: new Date(rec.at),
-      status,
-      network,
-      asset: rec.asset.toLowerCase(),
-      payTo: rec.payTo.toLowerCase(),
-      amountUnits: rec.amountAtomic,
-      spentUnits: spent,
-      payer: rec.payer.toLowerCase(),
-      txHash: tx,
-      authNonce: null,
-      httpStatusPaid: http,
-      latencyMs: null,
-      payloadNonEmpty: payload,
-      contentTypeMatch: null,
-      l2Schema: "no_declaration",
-      rawResponseMeta: {
-        evmLane: rec.lane,
-        evmLaneIngest: true,
-        verdictStatus: verdict?.status ?? null,
-        chainCheck: rec.chainCheck ?? null,
-        dedupeKey,
-        ...(lateSettlement ? { lateSettlement } : {}),
-      },
-      settlementVerified: status === "settled" && rec.chainCheck === "transfer_found" ? true : status === "settled" ? true : null,
-      settlementVerifiedAt: status === "settled" ? new Date(rec.at) : null,
-      settlementVerifyReason: status === "settled" ? "evm_lane_public_record" : verdict?.rule ?? null,
-    });
-    inserted++;
-  }
+    for (const { record: rec, verdict, status } of rows) {
+      const network = toCaip2(rec.chain) ?? ROBINHOOD_CAIP2;
+      const resourceKey = normalizeResourceKey(rec.resource);
+      const endpointId = await evmLaneEndpointIdForKey(tx, resourceKey);
+      if (!endpointId) {
+        invalidSkipped++;
+        continue;
+      }
+
+      const { http, payload } = deliveredFlags(status, rec.httpStatus);
+      const spent = status === "settled" ? rec.amountAtomic : "0";
+      const txHash = rec.settlementTx;
+      /** chain check で見つけた tx。売り手レシートではないので lateSettlement で vet402_index にする。 */
+      const lateSettlement =
+        txHash && rec.chainCheck
+          ? { source: "chain_read" as const, txHash, linkedAt: rec.at, matchedBy: "evm_lane_public_record" as const }
+          : undefined;
+      const dedupeKey =
+        txHash ??
+        createHash("sha256")
+          .update(`${network}\n${resourceKey}\n${rec.at}\n${rec.payTo}`)
+          .digest("hex");
+
+      const existing = txHash
+        ? await tx.execute(sql`
+            SELECT id::text FROM x402_l1_purchases
+            WHERE network = ${network} AND lower(tx_hash) = lower(${txHash})
+            LIMIT 1
+          `)
+        : await tx.execute(sql`
+            SELECT id::text FROM x402_l1_purchases
+            WHERE network = ${network} AND endpoint_id = ${endpointId}::uuid
+              AND attempted_at = ${rec.at}::timestamptz AND tx_hash IS NULL
+            LIMIT 1
+          `);
+      const exists = (Array.isArray(existing) ? existing : (existing as { rows?: unknown[] }).rows ?? []).length > 0;
+      if (exists) {
+        skipped++;
+        continue;
+      }
+
+      try {
+        await tx.insert(x402L1Purchases).values({
+          endpointId,
+          attemptedAt: new Date(rec.at),
+          status,
+          network,
+          asset: rec.asset.toLowerCase(),
+          payTo: rec.payTo.toLowerCase(),
+          amountUnits: rec.amountAtomic,
+          spentUnits: spent,
+          payer: rec.payer.toLowerCase(),
+          txHash,
+          authNonce: null,
+          httpStatusPaid: http,
+          latencyMs: null,
+          payloadNonEmpty: payload,
+          contentTypeMatch: null,
+          l2Schema: "no_declaration",
+          rawResponseMeta: {
+            evmLane: rec.lane,
+            evmLaneIngest: true,
+            verdictStatus: verdict?.status ?? null,
+            chainCheck: rec.chainCheck ?? null,
+            dedupeKey,
+            ...(lateSettlement ? { lateSettlement } : {}),
+          },
+          settlementVerified:
+            status === "settled" && rec.chainCheck === "transfer_found" ? true : status === "settled" ? true : null,
+          settlementVerifiedAt: status === "settled" ? new Date(rec.at) : null,
+          settlementVerifyReason: status === "settled" ? "evm_lane_public_record" : (verdict?.rule ?? null),
+        });
+        inserted++;
+      } catch {
+        invalidSkipped++;
+      }
+    }
+  });
 
   return { scanned: rows.length, inserted, skipped, invalidSkipped };
 }

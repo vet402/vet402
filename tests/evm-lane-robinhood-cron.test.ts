@@ -13,7 +13,12 @@ import {
   parseRobinhoodRootsBody,
   robinhoodIngestStillLagging,
 } from "@/lib/observatory/evm-lane-robinhood-cron";
-import { loadEvmLaneRootsJson, validateEvmLanePurchaseRecord } from "@/lib/observatory/evm-lane-ingest";
+import {
+  EVM_LANE_ROOTS_KIND,
+  evmLaneRecordInstantMs,
+  loadEvmLaneRootsJson,
+  validateEvmLanePurchaseRecord,
+} from "@/lib/observatory/evm-lane-ingest";
 import { handleIngestEvmLaneCron } from "@/app/api/cron/ingest-evm-lane/route";
 
 const FIXTURE = join(import.meta.dirname, "fixtures/evm-lane/robinhood-roots.json");
@@ -31,6 +36,19 @@ test("parseRobinhoodRootsBody accepts fixture and rejects wrong kind", () => {
   assert.equal(ok.ok, true);
   const bad = parseRobinhoodRootsBody({ kind: "nope", lane: "robinhood", chain: "eip155:4663", days: [] });
   assert.equal(bad.ok, false);
+  assert.deepEqual(parseRobinhoodRootsBody({ kind: EVM_LANE_ROOTS_KIND, lane: "robinhood", chain: "eip155:4663", days: [] }), {
+    ok: false,
+    error: "roots_shape",
+  });
+  assert.deepEqual(
+    parseRobinhoodRootsBody({
+      kind: "vet402-evm-roots",
+      lane: "robinhood",
+      chain: "eip155:4663",
+      days: [{ day: "12-29-2026", leaves: [] }],
+    }),
+    { ok: false, error: "roots_shape" },
+  );
 });
 
 test("fetchPublicRobinhoodRoots: failure shapes (redirect, http, too large, invalid json, roots shape)", async () => {
@@ -74,6 +92,51 @@ test("fetchPublicRobinhoodRoots: failure shapes (redirect, http, too large, inva
     fetchImpl: async () => jsonResponse(200, JSON.parse(readFileSync(FIXTURE, "utf8"))),
   });
   assert.equal(ok.ok, true);
+
+  const notHttps = await fetchPublicRobinhoodRoots({ url: "http://insecure.example/roots.json" });
+  assert.deepEqual(notHttps, { ok: false, error: "not_https" });
+
+  const timeout = await fetchPublicRobinhoodRoots({
+    url: "https://example.com/roots.json",
+    timeoutMs: 1,
+    fetchImpl: async (_url, init) => {
+      await new Promise((r) => setTimeout(r, 50));
+      const signal = init?.signal;
+      if (signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      return jsonResponse(200, JSON.parse(readFileSync(FIXTURE, "utf8")));
+    },
+  });
+  assert.equal(timeout.ok, false);
+  if (!timeout.ok) assert.equal(timeout.error, "timeout");
+
+  const fetchFailed = await fetchPublicRobinhoodRoots({
+    url: "https://example.com/roots.json",
+    fetchImpl: async () => {
+      throw new Error("socket reset");
+    },
+  });
+  assert.equal(fetchFailed.ok, false);
+  if (!fetchFailed.ok) assert.equal(fetchFailed.error, "fetch_failed");
+
+  const readFailed = await fetchPublicRobinhoodRoots({
+    url: "https://example.com/roots.json",
+    fetchImpl: async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new Error("stream broke"));
+          },
+        }),
+        { status: 200 },
+      ),
+  });
+  assert.equal(readFailed.ok, false);
+  if (!readFailed.ok) assert.equal(readFailed.error, "read_failed");
+});
+
+test("evmLaneRecordInstantMs accepts strict Z and rejects Postgres-style timestamp text", () => {
+  assert.equal(evmLaneRecordInstantMs("2026-09-01T00:00:00.000Z"), Date.parse("2026-09-01T00:00:00.000Z"));
+  assert.equal(evmLaneRecordInstantMs("2026-09-01 00:00:00+00"), null);
 });
 
 test("validateEvmLanePurchaseRecord rejects broken amount and accepts fixture row", () => {
