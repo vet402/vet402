@@ -16,6 +16,9 @@ import { ABSOLUTE_URL_ERROR, INPUT_TEXT } from "./text";
 import { listRequired } from "./required-args";
 import { FIND_LIMIT_MAX } from "@/lib/find/rank";
 import { mandateV1Schema, verifyMandateReasonCodeSchema } from "@/lib/mandate/types";
+import { RETURNED_REASON_KEYS } from "@/lib/protect-orders/reason-codes";
+import { protectTermsDisplayEnabled } from "@/lib/protect-terms/config";
+import { protectOutcomesPublicEnabled } from "@/lib/protect-orders/config";
 
 /** Public protect.reason_code list: spec §3.3(e) eight values plus decision-table SPEC_GAP values. */
 export { SAFE_PAY_PROTECT_REASON_CODES };
@@ -954,6 +957,19 @@ const listedTermsSchema = z
 /** ほかの財布の支払い。find の行と check の答えが同じ形で返す。 */
 const others30dOut = z.object({ payments: z.number().int(), wallets: z.number().int() }).strict().describe(OTHERS_NOTE);
 
+const protectTermsPublicSchema = z
+  .object({
+    other_payments_covered: z.literal(false),
+    network: z.string(),
+    order_min_usdc: z.string(),
+    order_max_usdc: z.string(),
+    required_keys: z.array(z.string()),
+    payer_can_reclaim_after_seconds_max: z.literal(3600),
+    as_of: z.string(),
+    about: z.string(),
+  })
+  .strict();
+
 export const checkSellerOutput = z
   .object({
     summary: answerSummarySchema.optional(),
@@ -1089,6 +1105,15 @@ export const checkSellerOutput = z
       .describe(
         "Since 2026-12-09. How to watch seller hosts for payTo or verdict changes with a free API key (does not change recommendation).",
       ),
+    ...(protectTermsDisplayEnabled()
+      ? {
+          protect_terms: protectTermsPublicSchema
+            .optional()
+            .describe(
+              "When present, vet402 read current Protect return terms for this listing from a recent 402 and the signed seller-terms snapshot. Covers only orders paid with the vet402 Protect buyer tool.",
+            ),
+        }
+      : {}),
   })
   .strict();
 
@@ -1125,6 +1150,20 @@ const sellerAttestationSignatureEnvelope = z
     issued_at: iso,
     expires_at: iso,
     signature: z.string(),
+  })
+  .strict();
+
+const protectOrdersPublicSchema = z
+  .object({
+    window_days: z.literal(30),
+    environment: z.literal("mainnet"),
+    released: z.number().int().min(0),
+    returned: z.number().int().min(0),
+    payers: z.number().int().min(0).nullable(),
+    returned_reasons: z.partialRecord(z.enum(RETURNED_REASON_KEYS), z.number().int().min(0)),
+    last_decided_at: iso,
+    payer_identity: z.literal("unverified"),
+    about: z.string(),
   })
   .strict();
 
@@ -1303,6 +1342,15 @@ export const checkEndpointOutput = z
     seller_attestation: sellerAttestationV1.nullable().optional(),
     /** Present when the API is on but signing could not produce seller_attestation (same message as REST 503 body). */
     seller_attestation_unavailable: z.literal("signing_unavailable").optional(),
+    ...(protectOutcomesPublicEnabled()
+      ? {
+          protect_orders: protectOrdersPublicSchema
+            .optional()
+            .describe(
+              "Protect order outcomes for this seller host in the last 30 days (paid with the vet402 Protect buyer tool). Omitted when there is nothing to show.",
+            ),
+        }
+      : {}),
   })
   .strict();
 
@@ -1323,6 +1371,16 @@ const sellerTextFields = {
   text_source: z.literal("seller"),
 };
 
+/** The five Protect fields of a find row, in the schema only when the switch is on. */
+const protectTermsRowOut = protectTermsDisplayEnabled()
+  ? {
+      protect_terms: protectTermsPublicSchema
+        .pick({ other_payments_covered: true, network: true, order_min_usdc: true, order_max_usdc: true, required_keys: true })
+        .optional()
+        .describe("Protect return terms for this row. Covers only orders paid with the vet402 Protect buyer tool. check_x402_seller has the full terms."),
+    }
+  : {};
+
 export const findSellersOutput = z
   .object({
     query: z.string(),
@@ -1334,7 +1392,7 @@ export const findSellersOutput = z
     words_not_used_note: z.string().optional(),
     no_match: z
       .object({
-        reason: z.enum(["no_use_read", "no_delivered_seller", "none_within_filters", "blocked_by_check"]),
+        reason: z.enum(["no_use_read", "no_delivered_seller", "none_within_filters", "blocked_by_check", ...(protectTermsDisplayEnabled() ? (["none_with_protect_terms"] as const) : [])]),
         message: z.string(),
         closest_jobs: z.array(z.string()),
       })
@@ -1381,6 +1439,7 @@ export const findSellersOutput = z
             .optional()
             .describe("The check_x402_seller verdict for this row. newest_delivery_network is the chain of its newest delivery. Rows with WARN come after rows with ALLOW. With pay_network, rows that delivered on that network come first."),
           others_30d: others30dOut.optional(),
+          ...protectTermsRowOut,
           call_with: callWithOut
             .optional()
             .describe("How to call this seller. Example values show the shape, so put in your own. Left out on lower rows when the answer would be too long. check_x402_seller returns it for one URL."),
@@ -1397,6 +1456,7 @@ export const findSellersOutput = z
           price_usd: z.number().nullable(),
           network: z.string().nullable(),
           record_url: z.string(),
+          ...protectTermsRowOut,
         })
         .strict(),
     ),

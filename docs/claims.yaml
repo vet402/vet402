@@ -3380,3 +3380,24 @@ claims:
     check: null
     why_unverifiable: "読む人への指示で、vet402 の主張ではない。scripts/settle-watch-refresh.ts が同じ読み方で全部の行を読み、total_rows と合わなければ止まる"
     verified_at: 2026-12-30
+  - id: histor_post_three_purchases
+    surface: src/lib/answers/histor.ts
+    quote: "All three settled on Base, and all three returned an answer."
+    means: "histor-check の購入 3 件（2026-10-24・10-30・11-06 UTC）が Base で settled した、という過去の 3 件の話で、今後の約束ではない。文は加えて、その 3 件は答えが返ったとも言う。2027-01-01 に確かめたのは settled と、支払いを付けた呼び出しの http_status_paid が 200 であることまでで、応答の中身を読んだことはその実測に含まれない"
+    check: null
+    why_unverifiable: "日付の決まった過去の購入で、記録の頁 /observatory/e/9b20da03-8a1d-4d72-905a-2ae5bd9b54c4 に 1 件ずつ出る。2027-01-01 に台帳を読み、3 件とも settled、支払いを付けた呼び出しの http_status_paid が 200 だったことを確かめた。応答の中身は読んでいない"
+    verified_at: 2027-01-01
+  - id: histor_post_eight_transfers
+    surface: src/lib/answers/histor.ts
+    quote: "All eight were there as USDC transfers on Base, each within three seconds of the time vet402 recorded."
+    means: "HISTOR の作者が、自分の受取の財布と vet402 の購入 8 件を照らした結果"
+    check: null
+    why_unverifiable: "照らしたのは相手で、出典は公開の GitHub（alexar76/histor の issue 14）。vet402 の台帳の 8 件は 2027-01-01 に読み、件数・期間・決済が合う"
+    verified_at: 2027-01-01
+  - id: histor_post_no_record_answer
+    surface: src/lib/answers/histor.ts
+    quote: "If vet402 has never bought from that URL, the answer says so."
+    means: "記録の無い URL には not_in_catalog と「vet402 has no record of this URL」が返る"
+    check: null
+    why_unverifiable: "読み方の案内。記録の無い URL の答えは tests の check の契約の試験が固定する"
+    verified_at: 2027-01-01
