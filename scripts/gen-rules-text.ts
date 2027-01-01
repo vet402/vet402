@@ -22,6 +22,7 @@ import {
 } from "../src/lib/decision/rules-text";
 import { FIXED_REASON_CODES, REASON_CODES } from "../src/lib/decision/reason-codes";
 import { L2_STATUSES } from "../src/lib/decision/types";
+import { decisionRulesVersionSchedule } from "../src/lib/decision/rules-version";
 
 const ROOT = join(__dirname, "..");
 export const LLMS_FULL_PROSE = "public/llms-full-prose.txt";
@@ -36,9 +37,13 @@ function markdownCodes(text: string): string {
   return text.replace(/\b((?:l0|l1|l2)_[a-z0-9_<>*]+|rules_version|degraded: true|mismatch_kind missing_keys)\b/g, "`$1`");
 }
 
-/** 静的な面へ書き出す時点の公開規則（発効日前は prior、以後は現行）。 */
+/** 静的な面へ書き出す時点の公開規則（コードに載った最遅の発効が未来でも、その版で揃える。壁時計が発効前だと試験と本番の正典がずれる）。 */
 function staticPublishAt(): Date {
-  return new Date();
+  const floor = decisionRulesVersionSchedule().reduce(
+    (m, row) => Math.max(m, Date.parse(row.effectiveAtUtc)),
+    0,
+  );
+  return new Date(Math.max(Date.now(), floor));
 }
 
 export function renderLlms(src: string, at: Date = staticPublishAt()): string {

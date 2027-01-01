@@ -2,19 +2,21 @@
 
 ## Problem
 
-Seller remeasure purchases attach to `seller_retest_request` rows with no catalog declaration. Catalog listings on the same URL read sibling purchases for L2. When the purchase matched only the live 402 output example, sibling catalog was null, so required catalog keys were never verified and listings stayed at `l2_not_checked` (WARN).
+Seller remeasure purchases attach to `seller_retest_request` rows with no catalog declaration. Catalog listings on the same URL read sibling purchases for L2. When the purchase matched only the live 402 output example, the sibling catalog was empty, so required catalog keys stayed unchecked and the listing stayed at `l2_not_checked` (WARN).
 
 ## Change
 
-At purchase time, when an active catalog listing exists with the same `resource_key`, HTTP method, network, and `pay_to` (excluding remeasure rows) and that catalog marks required output keys, vet402 records a shadow L2 check on the full paid body in `raw_response_meta.l2.catalogSibling` without changing primary `l2_schema`.
+At purchase time, when the paid row names no required output keys, vet402 looks up one other active catalog row with the same resource, HTTP method, network, and `payTo`. Seller remeasure rows are excluded. When that catalog names required output keys, vet402 compares the full paid body with it and stores `declarationHash`, `status`, and missing key names at `raw_response_meta.l2.catalogSibling`. The primary `l2_schema` field stays as it was. `status` is `match`, `mismatch`, or `not_checked`. If the lookup or the comparison fails or exceeds a short read budget, the purchase row is still saved and `status` is `not_checked` with reason `catalog_read_failed`.
 
-At decision time, since rules 2027-01-01.1, sibling L2 reads `l2_conform` when `catalogSibling` shows match against this listing's current catalog declaration hash, or when a stored `bodyHead` is complete JSON that matches now. Shadow mismatch does not count as conform. Purchases without shadow or without a readable head behave as before.
+At decision time, since rules 2027-01-01.1, a sibling purchase supports `l2_conform` only when the comparison found every required key and `declarationHash` equals this listing's current catalog declaration hash. A missing key or a comparison that could not run does not support `l2_conform`. When no comparison was stored, or the stored hash differs from the current hash, a stored `bodyHead` is read only when it is complete JSON shorter than the stored head cap. A head at the cap stays unchecked. A listing that already has its own delivery does not use a sibling purchase for this reading.
 
 ## Rules version
 
-`2027-01-01.1` (`L2_CATALOG_SIBLING_SHADOW_RULES_ROW`).
+`2027-01-01.1` (`L2_CATALOG_SIBLING_SHADOW_RULES_ROW`). Effective at `2027-01-01T12:00:00.000Z`.
 
 ## Tests
 
 - `tests/twin-shape-l2.test.ts`
 - `tests/decision-l2-sibling.test.ts` (case i updated)
+- `tests/catalog-sibling-shadow.pg.test.ts`
+- `tests/twin-shape-retest-bodyhead.pg.test.ts`

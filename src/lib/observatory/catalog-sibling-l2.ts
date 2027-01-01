@@ -5,6 +5,7 @@
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { SELLER_RETEST_REQUEST_SOURCE } from "@/lib/observatory/seller-retest-requests";
+import { withDeadline } from "@/lib/util/deadline";
 import {
   BODY_HEAD_CHARS,
   catalogDeclaresOutput,
@@ -13,14 +14,24 @@ import {
   checkL2Detailed,
   declaredOutputOf,
   looksLikeJson,
+  paidRowL2NamedNoRequiredOutputKeys,
   type L2Reason,
 } from "@/lib/observatory/l2-check";
+
+export const CATALOG_SIBLING_SCHEMA_READ_TIMEOUT_MS = 3_000;
 
 export type CatalogSiblingL2Record = {
   declarationHash: string | null;
   status: string;
   reason: L2Reason | null;
   missing: string[];
+};
+
+const CATALOG_READ_FAILED_SIBLING: CatalogSiblingL2Record = {
+  declarationHash: null,
+  status: "not_checked",
+  reason: "catalog_read_failed",
+  missing: [],
 };
 
 function rowsOf(raw: unknown): Record<string, unknown>[] {
@@ -119,6 +130,20 @@ export function catalogSiblingShadowMatchForCatalog(
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
+/** loadCatalogSiblingDeclaredSchema の LATERAL 内の一致条件（変異・断片試験が同じ文字列を見る）。 */
+export const CATALOG_SIBLING_SIBLING_WHERE_SQL = `s2.id <> e.id
+          AND s2.resource_key = e.resource_key
+          AND e.resource_key IS NOT NULL
+          AND lower(coalesce(s2.method, 'GET')) = lower(coalesce(e.method, 'GET'))
+          AND s2.network IS NOT DISTINCT FROM e.network
+          AND e.network IS NOT NULL
+          AND e.pay_to IS NOT NULL
+          AND (CASE WHEN s2.pay_to ~* '^0x' THEN lower(s2.pay_to) ELSE s2.pay_to END)
+            = (CASE WHEN e.pay_to ~* '^0x' THEN lower(e.pay_to) ELSE e.pay_to END)
+          AND s2.status = 'active'
+          AND s2.source IS DISTINCT FROM 'seller_retest_request'
+          AND s2.declared_schema IS NOT NULL`;
+
 /** 同じ resource_key・method・network・pay_to の active な目録掲載（自分・測り直し行を除く）の宣言。 */
 export async function loadCatalogSiblingDeclaredSchema(db: Db, endpointId: string): Promise<unknown | null> {
   const rows = rowsOf(
@@ -152,6 +177,12 @@ export async function loadCatalogSiblingDeclaredSchema(db: Db, endpointId: strin
   return catalogSiblingL2WorthRecording(schema) ? schema : null;
 }
 
+export type AttachCatalogSiblingPaidContext = {
+  declaredSchema: unknown;
+  liveOutputExample?: Record<string, unknown> | null;
+  liveOutputSchema?: unknown;
+};
+
 export async function attachCatalogSiblingL2ToDetail(
   db: Db,
   endpointId: string,
@@ -159,11 +190,30 @@ export async function attachCatalogSiblingL2ToDetail(
   contentType: string | null,
   bodyIncomplete: string | null | undefined,
   l2Detail: Record<string, unknown> | null | undefined,
+  paidContext?: AttachCatalogSiblingPaidContext | null,
 ): Promise<Record<string, unknown> | null | undefined> {
   if (!l2Detail) return l2Detail;
-  const schema = await loadCatalogSiblingDeclaredSchema(db, endpointId);
-  if (schema === null) return l2Detail;
-  const shadow = catalogSiblingL2Shadow(schema, paidBody, contentType, bodyIncomplete);
-  if (!shadow) return l2Detail;
-  return { ...l2Detail, catalogSibling: shadow };
+  if (
+    paidContext &&
+    !paidRowL2NamedNoRequiredOutputKeys(paidContext.declaredSchema, paidContext.liveOutputExample, paidContext.liveOutputSchema)
+  ) {
+    return l2Detail;
+  }
+  try {
+    const schema = await withDeadline(
+      loadCatalogSiblingDeclaredSchema(db, endpointId),
+      CATALOG_SIBLING_SCHEMA_READ_TIMEOUT_MS,
+      "catalog_sibling_schema",
+    );
+    if (schema === null) return l2Detail;
+    const shadow = catalogSiblingL2Shadow(schema, paidBody, contentType, bodyIncomplete) ?? {
+      declarationHash: catalogDeclarationHash(schema),
+      status: "not_checked",
+      reason: null,
+      missing: [],
+    };
+    return { ...l2Detail, catalogSibling: shadow };
+  } catch {
+    return { ...l2Detail, catalogSibling: CATALOG_READ_FAILED_SIBLING };
+  }
 }

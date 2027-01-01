@@ -9,18 +9,20 @@ import {
   l1NotCountedOf,
   l1TimelineOf,
   l0UnverifiedCauseOf,
+  sellerFactsFallbackOpts,
   type PurchaseInput,
   type SellerFactsInput,
 } from "@/lib/decision/seller-facts";
 import { decidePayer } from "@/lib/decision/rules";
 import {
+  attachCatalogSiblingL2ToDetail,
   bodyHeadCompleteJson,
   catalogSiblingL2Shadow,
   catalogSiblingShadowMatchForCatalog,
 } from "@/lib/observatory/catalog-sibling-l2";
-import { catalogDeclarationHash } from "@/lib/observatory/l2-check";
+import { BODY_HEAD_CHARS, catalogDeclarationHash } from "@/lib/observatory/l2-check";
 
-const NOW = new Date("2027-01-02T12:00:00Z");
+const NOW = new Date("2027-01-01T13:00:00.000Z");
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
 const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v), "utf8").digest("hex");
 
@@ -206,11 +208,78 @@ test("catalogSiblingShadowMatchForCatalog: ハッシュ一致の match のみ tr
     true,
   );
   assert.equal(
-    catalogSiblingShadowMatchForCatalog(
-      PACKLENS_CATALOG,
-      { catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] } },
-      { shadowEnabled: true },
-    ),
-    true,
+    catalogSiblingShadowMatchForCatalog(PACKLENS_CATALOG, { catalogSibling: { declarationHash: catHash, status: "mismatch", reason: "missing_keys", missing: ["x"] } }, { shadowEnabled: true }),
+    false,
   );
+});
+
+test("sides が読めない再読込は兄弟を外し decisionAt は残す", () => {
+  const decisionAt = new Date("2027-01-02T06:30:00.000Z");
+  const next = sellerFactsFallbackOpts({ includeSiblingPurchases: true, decisionAt });
+  assert.equal(next.includeSiblingPurchases, false);
+  assert.equal(next.decisionAt, decisionAt);
+});
+
+test("目録の読み取りが失敗しても detail が返り、catalogSibling は not_checked", async () => {
+  const db = { execute: async () => { throw new Error("neon timeout"); } };
+  const out = await attachCatalogSiblingL2ToDetail(
+    db as never,
+    "aaaaaaaa-aaaa-4aaa-baaa-aaaaaaaaaaaa",
+    PACKLENS_BODY,
+    "application/json",
+    null,
+    { declarationHash: "abc", status: "match", responseHash: "r", missing: [] },
+    { declaredSchema: null, liveOutputExample: EXAMPLE_ONLY, liveOutputSchema: null },
+  );
+  assert.equal(out?.declarationHash, "abc");
+  assert.deepEqual(out?.catalogSibling, {
+    declarationHash: null,
+    status: "not_checked",
+    reason: "catalog_read_failed",
+    missing: [],
+  });
+});
+
+test("必須キー created_at が無い本文は shadow mismatch で ALLOW にしない", () => {
+  const body = JSON.stringify({ id: "w1", status: "ok", amount: "1", currency: "USDC" });
+  const shadow = catalogSiblingL2Shadow(PACKLENS_CATALOG, body, "application/json", null);
+  assert.equal(shadow?.status, "mismatch");
+  assert.ok(shadow?.missing.includes("created_at"));
+  const catHash = catalogDeclarationHash(PACKLENS_CATALOG);
+  const sib = siblingPurchase({
+    l2Detail: {
+      ...siblingPurchase().l2Detail!,
+      catalogSibling: {
+        declarationHash: catHash!,
+        status: shadow!.status,
+        reason: shadow!.reason,
+        missing: shadow!.missing,
+      },
+    },
+  });
+  const { d } = decide(sib);
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("上限以上の完全 JSON は bodyHead から ALLOW にしない", () => {
+  const body = JSON.stringify({
+    id: "w1",
+    status: "ok",
+    amount: "1",
+    currency: "USDC",
+    created_at: "2026-12-30T00:00:00Z",
+    pad: "x".repeat(BODY_HEAD_CHARS),
+  });
+  assert.ok(body.length >= BODY_HEAD_CHARS);
+  assert.equal(JSON.parse(body).id, "w1");
+  assert.equal(bodyHeadCompleteJson(body), null);
+  const base = siblingPurchase();
+  const { catalogSibling: _drop, ...l2NoShadow } = base.l2Detail!;
+  const { d } = decide(siblingPurchase({ bodyHead: body, l2Detail: l2NoShadow }));
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("body_over_cap の影は match にしない", () => {
+  const shadow = catalogSiblingL2Shadow(PACKLENS_CATALOG, PACKLENS_BODY, "application/json", "body_over_cap");
+  assert.notEqual(shadow?.status, "match");
 });

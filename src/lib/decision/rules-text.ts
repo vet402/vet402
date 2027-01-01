@@ -89,7 +89,7 @@ export const L2_SIBLING_DELIVERY_RULE_TEXT =
 
 /** 2027-01-01.1 で足す 1 文。発効より前の版の文には入れない。 */
 export const L2_CATALOG_SIBLING_SHADOW_RULE_TEXT =
-  `Since rules ${L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version}, when a purchase checked the body against an output example in the live 402 but this catalog marks required output keys, vet402 also records a shadow check against the active catalog listing with the same resource_key, HTTP method, network and pay_to (excluding seller remeasure rows). L2 reads l2_conform when that shadow record shows match against this catalog's declaration hash, or when a stored body head is complete JSON and matches this catalog now. A shadow mismatch on the sibling does not count as conform. Rows without a shadow or without a readable body head stay as before. `;
+  `Since rules ${L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version}, when the row vet402 paid through names no required output keys, vet402 also compares the full paid body with the required output keys of the active catalog listing that has the same resource, HTTP method, network and payTo. That listing reads l2_conform from the purchase only when the comparison found every required key and its declaration is still the one that was compared. A comparison that found a key missing, or that could not run, does not support l2_conform. The purchase is recorded in every case. When no comparison was stored, or the declaration has changed since, vet402 compares the stored start of the body with the current declaration, and only when that start is the complete JSON body. `;
 
 /** 2026-12-24.2 で足す 1 文。発効より前の版の文には入れない。 */
 export const L0_SIBLING_PROBE_RULE_TEXT =

@@ -42,7 +42,9 @@ export type L2NotCheckedReason =
   | "legacy_body_cut"
   | "legacy_no_evidence"
   /** 2026-12-09 監査 4 回目: 202 の後に取りに行った結果が、包みを 1 段開いても宣言と合わない（売り手を BLOCK しない）。 */
-  | "async_result_shape_unverified";
+  | "async_result_shape_unverified"
+  /** 2027-01-01.1: 兄弟目録の読み取りが失敗・遅延した（購入は保存・影は not_checked）。 */
+  | "catalog_read_failed";
 /**
  * L2 の判定が何で決まったか（raw_response_meta.l2.reason・2026-09-29 から）。これより前の行には無い。
  *   not_json_content_type  必須キーを宣言しているのに Content-Type が JSON でない（mismatch）
@@ -608,6 +610,36 @@ export function declaredOutputOf(
   return { requiredKeys: r.requiredKeys, exampleProps: r.exampleProps };
 }
 
+/** 購入の行が照合に使った宣言に必須の出力キーが無い（兄弟目録への影の対象）。 */
+export function paidRowL2NamedNoRequiredOutputKeys(
+  declaredSchema: unknown,
+  liveOutputExample?: Record<string, unknown> | null,
+  liveOutputSchema?: unknown,
+): boolean {
+  return declaredOutputOf(declaredSchema, liveOutputExample, liveOutputSchema).requiredKeys.length === 0;
+}
+
+/** 判定・台帳が bodyHead を読む SQL 節（購入行の別名）。mismatch と測り直し出品の match/no_declaration だけ。 */
+export function purchaseBodyHeadSelectSql(pAlias: string): string {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(pAlias)) {
+    throw new Error(`purchaseBodyHeadSelectSql: bad alias ${JSON.stringify(pAlias)}`);
+  }
+  const a = pAlias;
+  return `CASE WHEN (
+    ${a}.l2_schema = 'mismatch'
+    OR (
+      ${a}.status = 'settled'
+      AND ${a}.l2_schema IN ('match', 'no_declaration')
+      AND EXISTS (
+        SELECT 1 FROM x402_endpoints ep_bh
+        WHERE ep_bh.id = ${a}.endpoint_id
+          AND ep_bh.source = 'seller_retest_request'
+      )
+    )
+  ) AND jsonb_typeof(${a}.raw_response_meta) = 'object'
+  THEN left(${a}.raw_response_meta->>'bodyHead', ${BODY_HEAD_CHARS}) END`;
+}
+
 /** 宣言の出どころ（本文・Content-Type を見ない版。見本を当てられる応答かは checkL2Detailed の declarationSource が見る）。 */
 export function l2DeclarationSource(
   declaredSchema: unknown,
@@ -898,7 +930,7 @@ export function l2ReadingColumnsSql(alias: string): string {
   const m = `${alias}.raw_response_meta`;
   return [
     `CASE WHEN jsonb_typeof(${m}) = 'object' THEN ${m}->'l2' END AS l2_detail`,
-    `CASE WHEN ${alias}.l2_schema = 'mismatch' AND jsonb_typeof(${m}) = 'object' THEN left(${m}->>'bodyHead', 500) END AS l2_body_head`,
+    `${purchaseBodyHeadSelectSql(alias)} AS l2_body_head`,
     `CASE WHEN jsonb_typeof(${m}) = 'object' THEN left(${m}->>'contentType', 60) END AS l2_content_type`,
   ].join(", ");
 }

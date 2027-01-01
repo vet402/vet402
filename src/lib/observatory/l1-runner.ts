@@ -7058,6 +7058,11 @@ async function purchaseOne(input: {
           contentType,
           paidBodyRead.incomplete,
           l2Detail as Record<string, unknown>,
+          {
+            declaredSchema: candidate.declaredSchema,
+            liveOutputExample,
+            liveOutputSchema,
+          },
         )) as typeof l2Detail;
       }
     }
