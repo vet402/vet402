@@ -182,7 +182,7 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
             locator: "https://issuer.example/mandate-revocations.json",
           },
           issued_at: "2026-01-01T00:00:00.000Z",
-          expires_at: "2027-01-01T00:00:00.000Z",
+          expires_at: "2099-01-01T00:00:00.000Z",
         },
         account,
       );
@@ -209,7 +209,7 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
       const mandate = await buildMinimalExactMandate({
         amountBase: 1n,
         issuedAt: "not-a-datetime",
-        expiresAt: "2027-01-01T00:00:00.000Z",
+        expiresAt: "2099-01-01T00:00:00.000Z",
       });
       return verifyMandate(
         { mandate, requested_amount_base: "1", target_origin: "https://seller.example" },
@@ -282,7 +282,7 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
           requires_refundability: true,
           revocation_source: { kind: "onchain_erc7710", locator: "0xabc" },
           issued_at: "2026-01-01T00:00:00.000Z",
-          expires_at: "2027-01-01T00:00:00.000Z",
+          expires_at: "2099-01-01T00:00:00.000Z",
         },
         issuer,
       );
@@ -369,7 +369,7 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
             locator: "https://issuer.example/mandate-revocations.json",
           },
           issued_at: "2026-01-01T00:00:00.000Z",
-          expires_at: "2027-01-01T00:00:00.000Z",
+          expires_at: "2099-01-01T00:00:00.000Z",
         },
         issuer,
       );
@@ -448,7 +448,7 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
             locator: "https://issuer.example/mandate-revocations.json",
           },
           issued_at: "2026-01-01T00:00:00.000Z",
-          expires_at: "2027-01-01T00:00:00.000Z",
+          expires_at: "2099-01-01T00:00:00.000Z",
         },
         issuer,
       );

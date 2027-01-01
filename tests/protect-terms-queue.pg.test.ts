@@ -1,5 +1,6 @@
-import { test } from "node:test";
+import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
+import { PROTECT_TERMS_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { PRIORITY_CLASS, PROTECT_TERMS_PRIORITY_CLASS } from "@/lib/observatory/reprobe-priority-const";
 import { selectReprobePriority } from "@/lib/observatory/reprobe-priority";
@@ -11,6 +12,12 @@ if (!TEST_DB) {
 } else {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
+
+  let unlock = async () => {};
+  before(async () => {
+    unlock = await holdPgFileLock(TEST_DB, PROTECT_TERMS_PG_LOCK);
+  });
+  after(() => unlock());
 
   async function applySql(file: string) {
     const { spawnSync } = await import("node:child_process");

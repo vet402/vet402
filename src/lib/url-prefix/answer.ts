@@ -19,7 +19,34 @@ import { otherMethodNextStep } from "@/lib/resolve/related-listings";
 import { SITE_URL } from "@/lib/site-url";
 import { URL_PREFIX_DROPPED_NOTE, URL_PREFIX_FULL_URL_NEXT, URL_PREFIX_NO_RECORD_DROPPED } from "@/lib/url-prefix/answer-refusal";
 import { lastDeliveredLabel, verdictCardDataFromCheck, type VerdictCardData } from "@/lib/verdict/card-data";
+import { protectTermsT1 } from "@/lib/protect-terms/copy";
 import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
+
+type CheckWithProtect = CheckJson & {
+  protect_terms?: {
+    order_min_usdc: string;
+    order_max_usdc: string;
+    required_keys: string[];
+    payer_can_reclaim_after_seconds_max: number;
+    as_of: string;
+    network: string;
+  };
+};
+
+function protectLineOf(check: CheckWithProtect): string | null {
+  const pt = check.protect_terms;
+  if (!pt) return null;
+  const asOfMs = Date.parse(pt.as_of);
+  if (!Number.isFinite(asOfMs)) return null;
+  return protectTermsT1({
+    network: pt.network,
+    orderMinUsdc: pt.order_min_usdc,
+    orderMaxUsdc: pt.order_max_usdc,
+    requiredKeys: [...pt.required_keys],
+    payerCanReclaimAfterSecondsMax: pt.payer_can_reclaim_after_seconds_max,
+    asOfMs,
+  });
+}
 
 /** 住所の形でない値（空白や文を含むもの）は出さない。 */
 const ADDRESS_RE = /^[A-Za-z0-9:._-]{1,128}$/;
@@ -122,6 +149,7 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
         ? check.other_methods?.length ? otherMethodCheckNext(check.other_methods, NO_RECORD_STEP) : `${otherMethod ? `${otherMethod} ` : ""}${NO_RECORD_STEP} Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
         : NO_RECORD_STEP;
   const match = d.terms && ADDRESS_RE.test(d.terms.payTo) ? matchLine(check.verified_terms) : null;
+  const protectLine = dropped ? null : protectLineOf(check as CheckWithProtect);
   const lines = [
     verdictLine(check, dropped),
     // 掲載の method。別の method で払うと別の出品になる。同じ URL の別の method は、掲載のある時の check の答えに欄が無いので言えない。
@@ -129,6 +157,7 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
     `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredOn(check, d)}`,
     paidTestsLine(d, check.delivery?.settled_not_delivered ?? 0),
     priceLine(d, check),
+    ...(protectLine ? [protectLine] : []),
     ...(match ? [match] : []),
     `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${withLowerAmount(next)}${twinSentence(check.other_network_delivery?.note ?? "")}`,
     `Record: ${check.record_url ?? "none yet"}`,

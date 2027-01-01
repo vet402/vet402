@@ -1,16 +1,16 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { TableScroll } from "@/components/site/TableScroll";
 import { inlineParts, type AnswerBlock } from "@/lib/answers/types";
 
 /** 文の中のコードとリンク。リンクは行の高さを変えずに、押せる範囲だけを 44px に広げる。 */
 function Inline({ text }: { text: string }) {
-  return inlineParts(text).map((p, i) =>
+  return inlineParts(text).map((p, i): ReactNode =>
     p.kind === "code" ? (
       <code key={i}>{p.text}</code>
-    ) : p.kind === "url" ? (
-      <a key={i} href={p.text.replace(/^https:\/\/vet402\.com(?=\/)/, "")} className="doc-link relative py-4">
-        {p.text}
+    ) : p.kind === "url" || p.kind === "link" ? (
+      <a key={i} href={(p.kind === "link" ? p.href : p.text).replace(/^https:\/\/vet402\.com(?=\/)/, "")} className="doc-link relative py-4">
+        {p.kind === "link" ? <Inline text={p.text} /> : p.text}
       </a>
     ) : (
       <Fragment key={i}>{p.text}</Fragment>
