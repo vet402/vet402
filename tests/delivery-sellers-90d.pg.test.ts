@@ -4,20 +4,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
-const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://takeshi@localhost:5432/cur_list90";
+const TEST_DB = process.env.TEST_DATABASE_URL;
 const FEED_90_SCALE_EPS = 6_700;
 const PURCHASES_PER_EP = 22;
 const FEED_90_SCALE_PURCHASES = FEED_90_SCALE_EPS * PURCHASES_PER_EP;
 
-if (!process.env.TEST_DATABASE_URL) {
-  process.env.TEST_DATABASE_URL = TEST_DB;
+if (TEST_DB) {
+  assertTestDatabaseIsNotProduction(TEST_DB);
+  process.env.DATABASE_URL = TEST_DB;
 }
-
-assertTestDatabaseIsNotProduction(TEST_DB);
-process.env.DATABASE_URL = TEST_DB;
 process.env.PROXY_HEADER_SOURCE = "generic";
 
-test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async () => {
+test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", { skip: !TEST_DB }, async () => {
   const schema = await import("@/lib/db/schema");
   const { getDb } = await import("@/lib/db/client");
   const { sql } = await import("drizzle-orm");
@@ -263,10 +261,10 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
   await db.execute(sql`VACUUM ANALYZE x402_endpoints`);
   await db.execute(sql`VACUUM ANALYZE x402_l1_purchases`);
 
-  const { l1WindowPurchasesFeed90DistinctSql } = await import("@/lib/decision/l1-window-purchases");
+  const { l1WindowPurchasesFeed90DistinctSql } = await import("@/lib/delivery/sellers-feed-90d");
   const explain = await db.execute(sql`
     EXPLAIN (FORMAT TEXT)
-    SELECT 1 FROM (${l1WindowPurchasesFeed90DistinctSql(sql`SELECT id FROM x402_endpoints`, 90)}) AS feed90 LIMIT 1`);
+    SELECT 1 FROM (${l1WindowPurchasesFeed90DistinctSql(sql`SELECT id FROM x402_endpoints`)}) AS feed90 LIMIT 1`);
   const explainText = JSON.stringify(explain);
   console.log("scale90_explain_snip", explainText.slice(0, 400));
   assert.ok(/Unique|Distinct/i.test(explainText), "EXPLAIN should show DISTINCT ON plan");
