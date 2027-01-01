@@ -25,8 +25,7 @@ export function listingNetworksEquivalent(a: string | null, b: string | null): b
 
 function siblingMatchSql(mainAlias: string, sibAlias: string): SQL {
   return sql`
-    ${sql.raw(sibAlias)}.payee_id IS NOT DISTINCT FROM ${sql.raw(mainAlias)}.payee_id
-    AND ${sql.raw(mainAlias)}.payee_id IS NOT NULL
+    ${sql.raw(sibAlias)}.payee_id = ${sql.raw(mainAlias)}.payee_id
     AND ${sql.raw(mainAlias)}.status = 'active'
     AND ${sql.raw(sibAlias)}.status = 'active'
     AND ${sql.raw(sibAlias)}.id <> ${sql.raw(mainAlias)}.id
@@ -70,6 +69,16 @@ export function sharedListingPayeeFromScan(matched: boolean, capped: boolean): S
 
 type ScanRow = { matched: boolean; capped: boolean };
 
+/**
+ * 同じ受取先の兄弟を上限まで読む。等号で引く（IS NOT DISTINCT FROM は payee_id の索引を使えない）。
+ * 1 つの受取先に数万件の掲載があるので、上限を外さない。
+ */
+export function siblingScanSql(endpointUuid: string, cap: number): SQL {
+  return sql`SELECT s.* FROM x402_endpoints m JOIN x402_endpoints s ON s.payee_id = m.payee_id
+        WHERE m.id = ${endpointUuid}::uuid AND s.status = 'active' AND s.id <> m.id
+        LIMIT ${cap}`;
+}
+
 /** 同じ payTo と価格を分け合う別 URL の active 掲載があるか。null は分からない（件数を出さない側に倒す）。 */
 export async function sharedListingPayeeForEndpoint(db: DbExec, endpointUuid: string): Promise<SharedListingPayeeRead> {
   const head = rowsOf<{ payee_id: string | null; price_amount: string | null; status: string | null }>(
@@ -84,13 +93,7 @@ export async function sharedListingPayeeForEndpoint(db: DbExec, endpointUuid: st
   const rows = rowsOf<ScanRow>(
     await db.execute(sql`
       WITH m AS (SELECT * FROM x402_endpoints WHERE id = ${endpointUuid}::uuid),
-      sibs AS (
-        SELECT s.* FROM x402_endpoints s, m
-        WHERE s.payee_id IS NOT DISTINCT FROM m.payee_id
-          AND s.status = 'active'
-          AND s.id <> m.id
-        LIMIT ${cap}
-      )
+      sibs AS (${siblingScanSql(endpointUuid, cap)})
       SELECT
         EXISTS (SELECT 1 FROM sibs s, m WHERE ${siblingMatchSql("m", "s")}) AS matched,
         (SELECT count(*)::int >= ${cap} FROM sibs) AS capped

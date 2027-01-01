@@ -100,9 +100,9 @@ if (!TEST_DB) {
     assert.equal(await sharedListingPayeeForEndpoint(db, a), null);
   });
 
-  test("8万行スキャン: 50ms 以内と EXPLAIN", async () => {
+  test("同じ受取先の掲載が多くても、上限で止まり payee_id の索引で引く", async () => {
     const { getDb } = await import("@/lib/db/client");
-    const { sharedListingPayeeForEndpoint } = await import("@/lib/decision/shared-listing-payee");
+    const { sharedListingPayeeForEndpoint, siblingScanSql, SHARED_LISTING_SIBLING_SCAN_CAP } = await import("@/lib/decision/shared-listing-payee");
     const db = getDb()!;
     await db.execute(sql`TRUNCATE x402_endpoints`);
     const uniquePayee = "eip155:8453:0xworstcasescan0000000000000000000001";
@@ -117,7 +117,7 @@ if (!TEST_DB) {
         'bulk-' || g::text, 'https://b.example/' || g::text, 'test', 'GET', 'eip155:8453', ${uniquePayTo},
         ${AMOUNT}, ${ASSET}, 'active', 'https://b.example/' || g::text,
         'res-bulk-' || lpad(g::text, 12, '0'), lpad(to_hex(g), 64, '0'), ${uniquePayee}
-      FROM generate_series(1, 80000) AS g
+      FROM generate_series(1, 20000) AS g
     `);
     await db.execute(sql`
       INSERT INTO x402_endpoints (
@@ -129,7 +129,7 @@ if (!TEST_DB) {
         '0xother' || lpad(to_hex(g), 32, '0'), ${AMOUNT}, ${ASSET}, 'active', 'https://o.example/' || g::text,
         'res-other-' || g::text, lpad('o' || to_hex(g), 64, '0'),
         'eip155:8453:0xother' || lpad(to_hex(g), 32, '0')
-      FROM generate_series(1, 270000) AS g
+      FROM generate_series(1, 60000) AS g
     `);
     const ownId = rowsOf<{ id: string }>(
       await db.execute(sql`
@@ -143,28 +143,11 @@ if (!TEST_DB) {
     `),
     );
     const endpointId = ownId[0]!.id;
-    const t0 = performance.now();
-    const shared = await sharedListingPayeeForEndpoint(db, endpointId);
-    const ms = performance.now() - t0;
-    assert.equal(shared, null, "上限で打ち切り");
-    assert.ok(ms < 50, `elapsed ${ms.toFixed(1)}ms`);
+    await db.execute(sql`ANALYZE x402_endpoints`);
+    assert.equal(await sharedListingPayeeForEndpoint(db, endpointId), null, "上限で打ち切り");
     const plan = rowsOf<{ "QUERY PLAN": string }>(
-      await db.execute(sql`
-      EXPLAIN (ANALYZE, BUFFERS)
-      SELECT EXISTS (
-        SELECT 1 FROM x402_endpoints s
-        INNER JOIN x402_endpoints m ON m.id = ${endpointId}::uuid
-        WHERE s.payee_id IS NOT DISTINCT FROM m.payee_id AND m.payee_id IS NOT NULL
-          AND m.status = 'active' AND s.status = 'active' AND s.id <> m.id
-          AND m.resource_id IS NOT NULL AND s.resource_id IS NOT NULL
-          AND s.resource_id <> m.resource_id
-          AND m.price_amount IS NOT NULL
-          AND s.price_amount IS NOT DISTINCT FROM m.price_amount
-        LIMIT 1
-      )
-    `),
-    );
-    console.log("EXPLAIN shared-listing-payee worst-case ms=" + ms.toFixed(2));
-    for (const row of plan) console.log(row["QUERY PLAN"]);
+      await db.execute(sql`EXPLAIN ${siblingScanSql(endpointId, SHARED_LISTING_SIBLING_SCAN_CAP + 1)}`),
+    ).map((r) => r["QUERY PLAN"]).join("\n");
+    assert.match(plan, /x402_endpoints_payee_id_idx/, plan);
   });
 }

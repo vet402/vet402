@@ -1524,7 +1524,11 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
              attempted_ts DESC, id DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
   `);
   const settlements30dP = getSettlementWindowData({ endpointId: endpointUuid });
-  const sharedListingPayeeP = sharedListingPayeeForEndpoint(db, endpointUuid);
+  const sharedListingPayeeP = sharedListingPayeeForEndpoint(db, endpointUuid).catch((e: unknown) => {
+    // 共有か分からないだけ。件数を出さず、答えは返す
+    logServerErrorSafe("decision.shared_listing_payee", e);
+    return null;
+  });
 
   const [
     probeRowsRaw,
