@@ -123,9 +123,9 @@ export const PAY_TO_SANCTIONS_BLOCK_RULES_ROW = { version: "2026-12-31.1", effec
 export const L2_CATALOG_SIBLING_SHADOW_RULES_ROW = { version: "2027-01-01.1", effectiveAtUtc: "2027-01-01T03:00:00.000Z" } as const;
 
 /**
- * 2027-01-05.1: 宣言した見本のクエリで買った配達も、影または bodyHead が今の目録宣言と match のとき L2 に読む。
+ * 2027-01-02.1: 宣言した見本のクエリで買った配達も、影または bodyHead が今の目録宣言と match のとき L2 に読む。
  */
-export const L2_EXAMPLE_QUERY_SIBLING_RULES_ROW = { version: "2027-01-05.1", effectiveAtUtc: "2027-01-05T12:00:00.000Z" } as const;
+export const L2_EXAMPLE_QUERY_SIBLING_RULES_ROW = { version: "2027-01-02.1", effectiveAtUtc: "2027-01-02T00:00:00.000Z" } as const;
 
 /** l2ExampleMismatch の材料を decidePayer に渡す前の版の門。発効より前の時刻で計算する答えには渡さない。 */
 export function l2ExampleMismatchAt(material: boolean | undefined, now: Date): boolean {

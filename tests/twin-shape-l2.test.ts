@@ -294,7 +294,7 @@ test("body_over_cap の影は match にしない", () => {
   assert.notEqual(shadow?.status, "match");
 });
 
-test("例クエリ兄弟: shadow match → ALLOW（2027-01-05.1 以降）", () => {
+test("例クエリ兄弟: shadow match → ALLOW（2027-01-02.1 以降）", () => {
   const { d, facts } = decide(exampleQuerySiblingPurchase());
   assert.equal(facts.l2.status, "conform");
   assert.equal(d.recommendation, "ALLOW");

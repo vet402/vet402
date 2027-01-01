@@ -92,7 +92,7 @@ export const L2_SIBLING_DELIVERY_RULE_TEXT =
 export const L2_CATALOG_SIBLING_SHADOW_RULE_TEXT =
   `Since rules ${L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version}, when the row vet402 paid through names no required output keys, vet402 also compares the full paid body with the required output keys of the active catalog listing that has the same resource, HTTP method, network and payTo. That listing reads l2_conform from the purchase only when the comparison found every required key and its declaration is still the one that was compared. A comparison that found a key missing, or that could not run, does not support l2_conform. The purchase is recorded in every case. When no comparison was stored, or the declaration has changed since, vet402 compares the stored start of the body with the current declaration, and only when that start is the complete JSON body. `;
 
-/** 2027-01-05.1 で足す 1 文。発効より前の版の文には入れない。 */
+/** 2027-01-02.1 で足す 1 文。発効より前の版の文には入れない。 */
 export const L2_EXAMPLE_QUERY_SIBLING_RULE_TEXT =
   `Since rules ${L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.version}, a delivered purchase made with the listing's own declared example query also counts for the content check when its body has every output key the listing requires. `;
 

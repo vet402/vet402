@@ -150,7 +150,7 @@ test("(f) pickL2Delivery: 兄弟 conform のとき観測時刻は兄弟の attem
   assert.equal(facts.l2.observed_at, toIsoUtc(at));
 });
 
-test("(e) exampleQuerySibling は 2027-01-05.1 より前は兄弟 L2 に使わない", () => {
+test("(e) exampleQuerySibling は 2027-01-02.1 より前は兄弟 L2 に使わない", () => {
   const sib = { ...l2Row(2, "match"), siblingListing: true, exampleQuerySibling: true, endpointId: SIB };
   assert.equal(
     pickL2Delivery({ purchases: [sib], declaredSchema: DECL, exampleQuerySiblingL2Enabled: false }, null),
@@ -516,6 +516,52 @@ test("(e6) 照合できない見本の最新行は通常兄弟へ戻す（影な
   const exHash = sha(exampleOnly);
   const newestExample: PurchaseInput = {
     ...l2Row(2, "match", { declHash: exHash }),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: EXAMPLE_EP,
+    payTo: "0xabc",
+    bodyHead: "x".repeat(400),
+    l2Detail: {
+      missing: [],
+      declarationHash: exHash,
+      responseHash: "r-new",
+      reason: null,
+      liveOutputExample: { exampleHash: exHash },
+    },
+  };
+  const olderRegular: PurchaseInput = {
+    ...l2Row(8, "match"),
+    siblingListing: true,
+    endpointId: REGULAR_EP,
+    payTo: "0xabc",
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(DECL),
+      responseHash: "r-old",
+      reason: null,
+      liveOutputExample: { exampleHash: sha({ result: "ok" }) },
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d, facts, out } = decideInput([newestExample, olderRegular], {
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL, [EXAMPLE_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
+  });
+  assert.equal(d.recommendation, "ALLOW");
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(out.l2FromSibling, true);
+  assert.equal(out.l2SourceDelivery?.endpointId, REGULAR_EP);
+});
+
+test("(e6i) 比べた記録の無い mismatch の見本は、見本が無いのと同じ（通常兄弟へ戻す）", () => {
+  const catHash = sha(DECL);
+  const exampleOnly = { result: "ok" };
+  const exHash = sha(exampleOnly);
+  const newestExample: PurchaseInput = {
+    ...l2Row(2, "mismatch", { declHash: exHash }),
     siblingListing: true,
     exampleQuerySibling: true,
     endpointId: EXAMPLE_EP,

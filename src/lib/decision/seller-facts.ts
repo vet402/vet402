@@ -334,7 +334,7 @@ export type SellerFactsInput = {
    * loadSellerFacts が判定用に includeSiblingPurchases で、この出品自身の届いた行が 1 つも無いときだけ読む。
    */
   lastSiblingL2DeliveryOutsideWindow?: PurchaseInput | null;
-  /** 2027-01-05.1: 窓外の例クエリ兄弟 L2 用の最後の配達（通常兄弟とは別枠）。 */
+  /** 2027-01-02.1: 窓外の例クエリ兄弟 L2 用の最後の配達（通常兄弟とは別枠）。 */
   lastExampleQueryL2Outside?: PurchaseInput | null;
   /** 2026-12-24: 兄弟行 endpoint id → declared_schema（L2 兄弟フォールバックの必須キー照合）。 */
   siblingDeclaredSchemaByEndpointId?: Readonly<Record<string, unknown | null>>;
@@ -346,7 +346,7 @@ export type SellerFactsInput = {
   listingPayTo?: string | null;
   /** 2027-01-01.1: 兄弟購入の catalogSibling / bodyHead 読み直し（decide の now で門）。 */
   catalogSiblingShadowEnabled?: boolean;
-  /** 2027-01-05.1: 例クエリの兄弟購入を L2 に読む（decide の now で門）。 */
+  /** 2027-01-02.1: 例クエリの兄弟購入を L2 に読む（decide の now で門）。 */
   exampleQuerySiblingL2Enabled?: boolean;
 };
 
@@ -420,7 +420,7 @@ function l2ReadableSigned(p: PurchaseInput): boolean {
   return isL2ReadableDelivery(p) && !isInconclusive(p);
 }
 
-/** 2026-12-24: 例クエリの兄弟行は L2 兄弟フォールバックに使わない（2027-01-05.1 より前・影無し）。 */
+/** 2026-12-24: 例クエリの兄弟行は L2 兄弟フォールバックに使わない（2027-01-02.1 より前・影無し）。 */
 export function isSiblingL2FallbackCandidate(p: PurchaseInput): boolean {
   return p.siblingListing === true && p.exampleQuerySibling !== true;
 }
@@ -457,10 +457,8 @@ function exampleQueryL2Use(p: PurchaseInput, shadowMatch: boolean | null, curren
   const cs = (
     p.l2Detail as { catalogSibling?: { status?: string; declarationHash?: string | null } } | null | undefined
   )?.catalogSibling;
-  if (currentHash != null && cs?.declarationHash != null && cs.declarationHash !== currentHash) return "skip";
-  if (cs?.status === "mismatch") return "block";
-  if (p.l2Schema === "mismatch" && cs == null) return "block";
-  if (shadowMatch === false && currentHash != null && cs?.declarationHash === currentHash) return "block";
+  // 答えを下げてよいのは、今の宣言と比べて必須キーが欠けていた時だけ。比べていない記録は、見本が無いのと同じ扱い
+  if (currentHash != null && cs?.status === "mismatch" && cs.declarationHash === currentHash) return "block";
   return "skip";
 }
 

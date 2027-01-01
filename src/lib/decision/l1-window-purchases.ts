@@ -234,7 +234,7 @@ export type L1PurchaseEndpointScope = {
   exampleQuerySiblingIds: readonly string[];
   listingNetwork: string | null;
   listingPayTo: string | null;
-  /** 2027-01-05.1: 窓外 L2 で例クエリ兄弟の配達も読む */
+  /** 2027-01-02.1: 窓外 L2 で例クエリ兄弟の配達も読む */
   l2ExampleQuerySibling?: boolean;
 };
 
