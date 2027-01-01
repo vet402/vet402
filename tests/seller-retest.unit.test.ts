@@ -170,6 +170,9 @@ test("blockscout celo request is on the seller retest list and Base requests sta
     "x402-weather-2026-12-30-celo-markets",
     "bazaar-rank-2026-12-30-celo-weather",
     "agent402-2026-12-30-celo-climate",
+    "sipiteno-2027-01-01-fx-rate",
+    "sipiteno-2027-01-01-x402-jokes",
+    "sipiteno-2027-01-01-x402-define",
   ].sort());
   for (const row of SELLER_RETEST_REQUESTS.filter((r) => m3CeloIds.includes(r.id))) {
     // Celo の M3 の1回は 1 セント（10000）まで。全体の上限 MAX_PER_PURCHASE_UNITS（$1）とは別の、この表だけの線。
@@ -795,7 +798,8 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("rowlens-") ||
       r.id.startsWith("lordevo-") ||
       r.id.startsWith("boternity-") ||
-      r.id.startsWith("clawfetch-2027-01-01-"),
+      r.id.startsWith("clawfetch-2027-01-01-") ||
+      r.id.startsWith("sipiteno-2027-01-01-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1192,6 +1196,9 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "clawfetch-2027-01-01-domains-check",
       "clawfetch-2027-01-01-domains-suggest",
       "clawfetch-2027-01-01-extractors",
+      "sipiteno-2027-01-01-fx-rate",
+      "sipiteno-2027-01-01-x402-jokes",
+      "sipiteno-2027-01-01-x402-define",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -2104,4 +2111,37 @@ test("2027-01-01: ClawFetch の 9 本は売り手のメールの順・本文・�
     assert.equal(gate.expectedPayTo, "0xc2afB91833f4dE19542A025872C6085cC29185eB");
     assert.equal(gate.maxAmountUnits, BigInt(r.amountUnits!));
   }
+});
+
+test("2027-01-01: sipiteno の 3 本は Celo USDC 2000 ずつで、受取先は 402 のまま", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
+  const { publicRetestRequestsForHost } = await import("@/lib/observatory/seller-retest-public");
+  const { getAddress } = await import("viem");
+  const payTo = "0xD9F5d6c343cD83e1B35D5ae4039A1213cB9c3ef2";
+  assert.equal(getAddress(payTo), payTo);
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.sellerDomain === "sipiteno.com");
+  assert.deepEqual(
+    rows,
+    ["fx-rate", "x402-jokes", "x402-define"].map((name) => ({
+      id: `sipiteno-2027-01-01-${name}`,
+      requestedBy: "vet402",
+      requestedOn: "2027-01-01",
+      sellerDomain: "sipiteno.com",
+      url: `https://sipiteno.com/api/x402/${name}`,
+      method: "GET",
+      network: "eip155:42220",
+      payTo,
+      expiresOn: "2027-02-01",
+      amountUnits: "2000",
+    })),
+  );
+  for (const r of rows) {
+    const gate = sellerRequestGateOf(r);
+    assert.equal(gate.requestedBy, "vet402");
+    assert.equal(gate.expectedPayTo, payTo);
+    assert.equal(gate.network, "eip155:42220");
+    assert.equal(gate.maxAmountUnits, 2_000n);
+  }
+  assert.deepEqual(publicRetestRequestsForHost("sipiteno.com"), []);
 });
