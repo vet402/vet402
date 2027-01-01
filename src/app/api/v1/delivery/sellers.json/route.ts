@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
   }
   if (parsed.cursor) {
     const cur = decodeFeedCursor(parsed.cursor);
-    if (!feedCursorMatchesWindow(cur, windowDays)) {
+    if (cur !== "invalid" && !feedCursorMatchesWindow(cur, windowDays)) {
       return signedJson(
         request,
         errorBody({ error: "cursor_window_mismatch", message: "cursor belongs to a different window_days value" }),

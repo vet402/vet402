@@ -40,6 +40,21 @@ function rateLimitFakeDb() {
   };
 }
 
+test("parseDeliverySellersQuery: window_days=90 → windowDays 90", async () => {
+  const { parseDeliverySellersQuery } = await import("@/lib/delivery/sellers-feed-query");
+  const q = parseDeliverySellersQuery(new URLSearchParams("window_days=90"));
+  assert.ok(typeof q !== "string");
+  assert.equal(q.windowDays, 90);
+});
+
+test("invalid cursor {} is invalid_query, not cursor_window_mismatch", async () => {
+  for (const q of ["?cursor=%7B%7D", "?window_days=30&cursor=%7B%7D"]) {
+    const { res, json } = await get(q);
+    assert.equal(res.status, 400, q);
+    assert.equal(json?.error, "invalid_query", q);
+  }
+});
+
 test("window_days invalid values → 400", async () => {
   for (const q of ["?window_days=7", "?window_days=60", "?window_days=90.0", "?window_days=", "?window_days=30&window_days=90"]) {
     const { res, json } = await get(q);
@@ -56,10 +71,57 @@ test("window_days=90 with min_delivered → 400 min_delivered_unsupported", asyn
 
 test("cursor from 30d used with window_days=90 → 400", async () => {
   const { encodeFeedCursor } = await import("@/lib/delivery/sellers-feed-query");
-  const cur = encodeFeedCursor({ url: "https://a.example/", method: "GET", network: "eip155:8453", endpoint_id: "x", window_days: 30 });
+  const cur = encodeFeedCursor({ url: "https://a.example/", method: "GET", network: "eip155:8453", endpoint_id: "x" });
   const { res, json } = await get(`?window_days=90&cursor=${encodeURIComponent(cur)}`);
   assert.equal(res.status, 400);
   assert.equal(json?.error, "cursor_window_mismatch");
+});
+
+test("30d paginate next_cursor has no window_days key", async () => {
+  const sellersFeed = await import("@/lib/delivery/sellers-feed");
+  const { decodeFeedCursor } = await import("@/lib/delivery/sellers-feed-query");
+  const base = {
+    url: "https://page.example/",
+    method: "GET",
+    network: "eip155:8453",
+    endpoint_id: "a",
+    listed_in: "bazaar",
+    price_usd: 0.01,
+    bazaar_payers_30d: null,
+    paid_attempts_30d: 1,
+    delivered_30d: 1,
+    settled_not_delivered_30d: 0,
+    last_attempt_at_30d: "2026-01-01T00:00:00.000Z",
+    last_delivered_at_30d: "2026-01-01T00:00:00.000Z",
+    last_delivered_network_30d: "eip155:8453",
+    last_delivered_pay_to_30d: "0x1111111111111111111111111111111111111111",
+    last_delivered_tx_30d: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    record_url: "https://vet402.com/observatory/e/a",
+    host: "page.example",
+    policy_allows: [],
+    listing_network: "eip155:8453",
+    window_purchase_networks: ["eip155:8453"],
+  } satisfies import("@/lib/delivery/sellers-feed").DeliveryFeedRow;
+  const { next_cursor } = sellersFeed.paginateDeliveryFeedRows(
+    [base, { ...base, url: "https://page2.example/", endpoint_id: "b" }],
+    null,
+    1,
+  );
+  assert.ok(next_cursor);
+  const payload = JSON.parse(Buffer.from(next_cursor!, "base64url").toString("utf8")) as Record<string, unknown>;
+  assert.ok(!Object.hasOwn(payload, "window_days"));
+});
+
+test("encodeFeedCursor: 30d cursor payload has no window_days key", async () => {
+  const { encodeFeedCursor } = await import("@/lib/delivery/sellers-feed-query");
+  const cur = encodeFeedCursor({
+    url: "https://cursor-30.example/",
+    method: "GET",
+    network: "eip155:8453",
+    endpoint_id: "ep-1",
+  });
+  const payload = JSON.parse(Buffer.from(cur, "base64url").toString("utf8")) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(payload).sort(), ["endpoint_id", "method", "network", "url"]);
 });
 
 test("HEAD on window_days=90 succeeds", async () => {

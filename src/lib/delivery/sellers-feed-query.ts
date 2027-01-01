@@ -42,7 +42,20 @@ export function compareFeedRows(
 }
 
 export function encodeFeedCursor(c: FeedCursor): string {
-  return Buffer.from(JSON.stringify(c), "utf8").toString("base64url");
+  const body: {
+    url: string;
+    method: string;
+    network: string | null;
+    endpoint_id: string;
+    window_days?: 90;
+  } = {
+    url: c.url,
+    method: c.method,
+    network: c.network,
+    endpoint_id: c.endpoint_id,
+  };
+  if (c.window_days === 90) body.window_days = 90;
+  return Buffer.from(JSON.stringify(body), "utf8").toString("base64url");
 }
 
 export function decodeFeedCursor(raw: string): FeedCursor | "invalid" {
@@ -78,7 +91,7 @@ export function parseDeliverySellersQuery(params: URLSearchParams): DeliverySell
       if (sawWindowDays) return "invalid";
       sawWindowDays = true;
       if (value === "30") windowDays = 30;
-      else if (value === "90") windowDays = 30;
+      else if (value === "90") windowDays = 90;
       else return "invalid";
     } else if (name === "network") {
       if (network !== null) return "invalid";

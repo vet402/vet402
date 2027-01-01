@@ -413,3 +413,52 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL, windowDays: 
     WHERE w.rn <= ${L1_WINDOW_PURCHASE_LIMIT}
   `;
 }
+
+/** 90 日フィード用: endpoint × 払った網ごとに窓内の最後の届いた購入 1 行（200 行上限なし）。 */
+export function l1WindowPurchasesFeed90DistinctSql(activeEpSubquery: SQL, windowDays: number): SQL {
+  const windowInterval = sql`(${windowDays} * interval '1 day')`;
+  return sql`
+    SELECT w.endpoint_id::text AS endpoint_id,
+           w.attempted_at::text AS attempted_at, w.status, w.latency_ms, w.http_status_paid, w.payload_non_empty,
+           w.l2_schema, w.tx_hash, w.network,
+           to_char(w.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at_utc,
+           CASE WHEN jsonb_typeof(w.raw_response_meta) = 'object' THEN left(w.raw_response_meta->>'contentType', 60) END AS content_type,
+           w.raw_response_meta->'l2' AS l2_detail, w.live_output_node, w.live_output_example,
+           CASE WHEN w.l2_schema = 'mismatch' AND jsonb_typeof(w.raw_response_meta) = 'object' THEN left(w.raw_response_meta->>'bodyHead', 500) END AS body_head,
+           CASE WHEN jsonb_typeof(w.raw_response_meta) = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
+             'requestBody', CASE WHEN w.raw_response_meta ? 'requestBody' THEN
+               CASE WHEN jsonb_typeof(w.raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(w.raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,
+             'requestQuery', w.raw_response_meta->'requestQuery',
+             'bodyHead', CASE WHEN w.status = 'settled' AND w.http_status_paid IN (400, 422) THEN left(w.raw_response_meta->>'bodyHead', 500) END,
+             'resourceFromOtherRequest', w.meta_min->'resourceFromOtherRequest',
+             'asyncDelivered', CASE WHEN ${sql.raw(asyncMetaDeliveredSql("w"))} THEN 'true'::jsonb END,
+             ${sql.raw(asyncFinalMetaPairsSql("w"))})) END AS request_meta,
+           w.amount_units, w.payer, w.pay_to, w.asset,
+           (w.auth_nonce IS NOT NULL AND w.auth_nonce <> '') AS has_nonce,
+           CASE WHEN w.status = 'settle_failed' AND w.tx_hash IS NOT NULL THEN
+             (w.settlement_verified IS TRUE OR EXISTS (SELECT 1 FROM settlements s WHERE s.tx_hash IN (w.tx_hash, lower(w.tx_hash))))
+           END AS settlement_confirmed,
+           w.method, w.schema_min, w.declared_input, w.meta_min, w.unpaid_status, w.selection, w.settlement_verify_reason,
+           w.settlement_verified_at, w.listing_max_timeout, w.declares_headers, w.path_template, w.challenge_min,
+           w.declared_amount, w.declared_pay_to, w.has_auth_nonce, w.paid_content_type, w.receipt_present, w.receipt_success,
+           w.receipt_error_reason, w.example_input
+    FROM (
+      SELECT DISTINCT ON (pu.endpoint_id, pu.network)
+             pu.endpoint_id, pu.attempted_at, pu.status, pu.latency_ms, pu.http_status_paid, pu.payload_non_empty,
+             pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units,
+             pu.payer, pu.pay_to, pu.asset, pu.auth_nonce,
+             pu.settlement_verified, pu.raw_response_meta, pu.raw_settlement,
+             ${sql.raw(liveOutputNodeSql("pu."))} AS live_output_node,
+             CASE WHEN pu.l2_schema = 'mismatch' THEN pu.challenge_402 #> '{document,extensions,bazaar,info,output,example}' END AS live_output_example,
+             pu.blind_until,
+             ${feedL1WindowClassifyColumnsSql}
+      FROM x402_l1_purchases pu
+      INNER JOIN (${activeEpSubquery}) ep ON ep.id = pu.endpoint_id
+      INNER JOIN x402_endpoints e ON e.id = pu.endpoint_id
+      WHERE pu.attempted_at > now() - ${windowInterval}
+        AND ${sql.raw(deliveredPredicate("pu"))}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
+      ORDER BY pu.endpoint_id, pu.network, pu.attempted_at DESC, pu.tx_hash DESC
+    ) w
+  `;
+}

@@ -6,8 +6,8 @@ import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
-import { l1CountsOf, SIGNED_STATUSES, type PurchaseInput } from "@/lib/decision/seller-facts";
-import { l1WindowPurchasesFeedJoinSql, purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
+import { l1CountsOf, type PurchaseInput } from "@/lib/decision/seller-facts";
+import { l1WindowPurchasesFeed90DistinctSql, purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
 import { buildRecordSides } from "@/lib/sellers/board";
 import { listingDeclaredSchemaMinSql, toRowFacts } from "@/lib/sellers/reader";
 import { feedListedIn, type FeedListedIn } from "./listed-in";
@@ -73,10 +73,6 @@ export type DeliveryFeed90Snapshot = {
   rows: DeliveryFeed90Row[];
 };
 
-const SIGNED_LIST = sql.join(
-  [...SIGNED_STATUSES].map((s) => sql`${s}`),
-  sql`, `,
-);
 const WINDOW_INTERVAL_90 = sql`(${DELIVERY_FEED_90_WINDOW_DAYS} * interval '1 day')`;
 
 function rowsOf(raw: unknown): Record<string, unknown>[] {
@@ -150,19 +146,19 @@ export async function loadFeed90WindowRows(db: Db): Promise<{ flat: Record<strin
     SELECT e.id, e.resource_url, coalesce(e.method, 'GET') AS method, e.network, e.status, e.source,
            e.declared_input, ${listingDeclaredSchemaMinSql} AS declared_schema_min, e.id::text AS endpoint_id
     FROM x402_endpoints e
-    WHERE EXISTS (
-      SELECT 1 FROM x402_l1_purchases pu
-      WHERE pu.endpoint_id = e.id
-        AND pu.attempted_at > now() - ${WINDOW_INTERVAL_90}
-        AND pu.status IN (${SIGNED_LIST})
-        AND pu.http_status_paid = 200
-        AND true
-    )
+    WHERE (e.status = 'active' OR e.status = 'delisted')
+      AND EXISTS (
+        SELECT 1 FROM x402_l1_purchases pu
+        WHERE pu.endpoint_id = e.id
+          AND pu.attempted_at > now() - ${WINDOW_INTERVAL_90}
+          AND ${sql.raw(deliveredPredicate("pu"))}
+          AND ${sql.raw(publicPurchaseVisible("pu"))}
+      )
   `;
   const t0 = performance.now();
   const raw = await db.execute(sql`
     WITH active AS (${epSub}),
-    purchases AS (${l1WindowPurchasesFeedJoinSql(sql`SELECT id FROM active`, DELIVERY_FEED_90_WINDOW_DAYS)})
+    purchases AS (${l1WindowPurchasesFeed90DistinctSql(sql`SELECT id FROM active`, DELIVERY_FEED_90_WINDOW_DAYS)})
     SELECT a.resource_url, a.method, a.network, a.status, a.source, a.declared_schema_min, a.declared_input, a.endpoint_id,
            p.attempted_at, p.status, p.latency_ms, p.http_status_paid, p.payload_non_empty, p.l2_schema, p.tx_hash,
            p.network AS purchase_network, p.attempted_at_utc, p.content_type, p.l2_detail, p.live_output_node, p.live_output_example, p.body_head, p.request_meta,
@@ -207,8 +203,15 @@ export async function readDeliverySellersFeed90Snapshot(db: Db): Promise<Deliver
       if (chainKey === null) continue;
       const chainRows = purchaseRowsForFeedChain(pRows, chainKey);
       const counts = l1CountsOf(purchaseInputsForFeedChain(pRows, chainKey, sides, meta), countInput(meta));
-      void counts.last_delivered_at;
+      if (counts.last_delivered_at == null) continue;
       const fromPurchase = lastDeliveredPurchaseOf(chainRows, counts.last_delivered_at);
+      if (
+        fromPurchase.last_delivered_tx_30d == null ||
+        fromPurchase.last_delivered_pay_to_30d == null ||
+        fromPurchase.last_delivered_network_30d == null
+      ) {
+        continue;
+      }
       rows.push({
         endpoint_id: endpointId,
         url: resourceUrl,

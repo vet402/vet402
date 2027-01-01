@@ -444,7 +444,7 @@ export function paginateDeliveryFeedRows(
   const last = page[page.length - 1];
   const next =
     start + pageSize < filtered.length && last
-      ? encodeFeedCursor({ url: last.url, method: last.method, network: last.network, endpoint_id: last.endpoint_id, window_days: 30 })
+      ? encodeFeedCursor({ url: last.url, method: last.method, network: last.network, endpoint_id: last.endpoint_id })
       : null;
   return { page, next_cursor: next };
 }

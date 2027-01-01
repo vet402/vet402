@@ -12722,7 +12722,7 @@
             }
           },
           {
-            "description": "Rolling window in UTC days. 30 or omitted is the delivery-rate feed. 90 returns only last-delivered fields and omits rate counts; `min_delivered` is rejected.",
+            "description": "Rolling window in UTC days. 30 or omitted is the delivery-rate feed. 90 returns only last-delivered fields and omits rate counts. min_delivered is rejected on that window.",
             "in": "query",
             "name": "window_days",
             "schema": {

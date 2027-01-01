@@ -843,7 +843,7 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
   {
     method: "GET",
     path: "/api/v1/delivery/sellers.json",
-    note: "Delivery feed: one row per URL, method and chain vet402 paid on in the last 30 days (default). Optional window_days=90 returns the latest delivered purchase per URL, method and paid chain in 90 days; older purchases say less about the present, so read GET /api/v1/check before you pay. Key-less, 30/min, process cache 300 seconds. CC-BY-4.0. Filters: network, min_delivered (0 to 100000, not with window_days=90), listed_in (bazaar | circle | mpp | operator), cursor, window_days (30 or 90). See /docs/mcp#feed.",
+    note: "Delivery feed: one row per URL, method and chain vet402 paid on in the last 30 days (default). Optional window_days=90 returns the latest delivered purchase per URL, method and paid chain in 90 days. Older purchases say less about the present. Read GET /api/v1/check before you pay. Key-less, 30/min, process cache 300 seconds. CC-BY-4.0. Filters: network, min_delivered (0 to 100000, rejected when window_days is 90), listed_in (bazaar | circle | mpp | operator), cursor, window_days (30 or 90). See /docs/mcp#feed.",
     response: `{
   "as_of": "2026-10-28T12:00:00Z",
   "window_days": 30,

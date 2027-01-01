@@ -9,6 +9,38 @@ const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://takeshi@localhost:5
 
 const MUTATIONS = [
   {
+    name: "parser maps window_days 90 to 30",
+    file: "src/lib/delivery/sellers-feed-query.ts",
+    find: 'else if (value === "90") windowDays = 90;',
+    replace: 'else if (value === "90") windowDays = 30;',
+    cmd: ["npx", "tsx", "--test", "--test-force-exit", "--test-concurrency=1", "tests/delivery-sellers-90d.test.ts"],
+    envDb: false,
+  },
+  {
+    name: "DISTINCT ON removed in 90d purchases",
+    file: "src/lib/decision/l1-window-purchases.ts",
+    find: "SELECT DISTINCT ON (pu.endpoint_id, pu.network)",
+    replace: "SELECT",
+    cmd: ["npx", "tsx", "--test", "--test-force-exit", "--test-concurrency=1", "--test-name-pattern", "90d feed:", "tests/delivery-sellers-90d.pg.test.ts"],
+    envDb: true,
+  },
+  {
+    name: "delivered predicate AND true in 90d EXISTS",
+    file: "src/lib/delivery/sellers-feed-90d.ts",
+    find: 'AND ${sql.raw(deliveredPredicate("pu"))}',
+    replace: "AND true",
+    cmd: ["npx", "tsx", "--test", "--test-force-exit", "--test-concurrency=1", "--test-name-pattern", "90d feed:", "tests/delivery-sellers-90d.pg.test.ts"],
+    envDb: true,
+  },
+  {
+    name: "encodeFeedCursor always adds window_days",
+    file: "src/lib/delivery/sellers-feed-query.ts",
+    find: "if (c.window_days === 90) body.window_days = 90;",
+    replace: "body.window_days = c.window_days ?? 30;",
+    cmd: ["npx", "tsx", "--test", "--test-force-exit", "--test-concurrency=1", "--test-name-pattern", "30d paginate next_cursor", "tests/delivery-sellers-90d.test.ts"],
+    envDb: false,
+  },
+  {
     name: "window_days constant 90",
     file: "src/lib/delivery/sellers-feed-90d.ts",
     find: "export const DELIVERY_FEED_90_WINDOW_DAYS = 90;",
@@ -63,6 +95,7 @@ for (const m of MUTATIONS) {
   const restore = patch(m);
   try {
     const env = { ...process.env, DATABASE_URL: "" };
+    delete env.NODE_TEST_CONTEXT;
     if (m.envDb) env.TEST_DATABASE_URL = TEST_DB;
     const r = spawnSync(m.cmd[0], m.cmd.slice(1), { cwd: ROOT, env, encoding: "utf8", timeout: 110_000 });
     const killed = r.status !== 0;

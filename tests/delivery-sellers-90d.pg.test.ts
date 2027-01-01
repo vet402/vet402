@@ -35,6 +35,7 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
   const db = getDb()!;
 
   await db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases`);
+  await db.execute(sql`DELETE FROM ip_rate_limits WHERE bucket_key = 'export-inflight:global'`);
 
   const payTo = "0x7777777777777777777777777777777777777777";
   const payer = "0x8888888888888888888888888888888888888888";
@@ -69,7 +70,15 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
   let txSeq = 0;
   const mkPurchase = async (
     endpointId: string,
-    o: { status: string; http?: number | null; payload?: boolean | null; at: Date; network?: string; blindUntil?: Date | null },
+    o: {
+      status: string;
+      http?: number | null;
+      payload?: boolean | null;
+      at: Date;
+      network?: string;
+      blindUntil?: Date | null;
+      settlementVerified?: boolean | null;
+    },
   ) => {
     const tx = `0x${(++txSeq).toString(16).padStart(64, "0")}`;
     await db.insert(schema.x402L1Purchases).values({
@@ -86,7 +95,9 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
       amountUnits: "7000",
       spentUnits: "7000",
       blindUntil: o.blindUntil ?? null,
+      ...(o.settlementVerified !== undefined ? { settlementVerified: o.settlementVerified } : {}),
     });
+    return { tx, network: o.network ?? "eip155:8453", at: o.at };
   };
 
   const boundaryUrl = "https://feed-90-boundary.example/api";
@@ -117,16 +128,56 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
 
   const fallbackUrl = "https://feed-90-fallback.example/api";
   const fallbackId = await mkEp(fallbackUrl, {});
-  await mkPurchase(fallbackId, { status: "settled", http: 200, payload: true, at: daysAgo(20) });
-  await mkPurchase(fallbackId, { status: "settled", http: 500, payload: true, at: daysAgo(1) });
+  const fallbackDelivered = await mkPurchase(fallbackId, { status: "settled", http: 200, payload: true, at: daysAgo(20) });
+  await mkPurchase(fallbackId, { status: "settled", http: 500, payload: true, at: daysAgo(1), network: "eip155:5042" });
 
+  const onlyOutsideUrl = "https://feed-90-outside-window.example/api";
+  const onlyOutsideId = await mkEp(onlyOutsideUrl, {});
+  await mkPurchase(onlyOutsideId, { status: "settled", http: 200, payload: true, at: new Date(now - (90 * 86_400_000 + 60_000)) });
+
+  const onlyInsideEdgeUrl = "https://feed-90-inside-edge.example/api";
+  const onlyInsideEdgeId = await mkEp(onlyInsideEdgeUrl, {});
+  const insideEdge = await mkPurchase(onlyInsideEdgeId, {
+    status: "settled",
+    http: 200,
+    payload: true,
+    at: new Date(now - (89 * 86_400_000 + 23 * 3_600_000)),
+  });
+
+  const notDeliveredUrl = "https://feed-90-not-delivered.example/api";
+  const notDeliveredId = await mkEp(notDeliveredUrl, {});
+  await mkPurchase(notDeliveredId, {
+    status: "settled",
+    http: 200,
+    payload: false,
+    settlementVerified: false,
+    at: daysAgo(5),
+  });
+
+  const tieTimeUrl = "https://feed-90-tie-time.example/api";
+  const tieTimeId = await mkEp(tieTimeUrl, {});
+  const tieAt = daysAgo(30);
+  const tieA = await mkPurchase(tieTimeId, { status: "settled", http: 200, payload: true, at: tieAt });
+  const tieB = await mkPurchase(tieTimeId, { status: "settled", http: 200, payload: true, at: tieAt });
+
+  const hiddenStatusUrl = "https://feed-90-hidden-status.example/api";
+  const hiddenStatusId = await mkEp(hiddenStatusUrl, { status: "withdrawn" });
+  await mkPurchase(hiddenStatusId, { status: "settled", http: 200, payload: true, at: daysAgo(4) });
+
+  const distinctOnUrl = "https://feed-90-distinct-on.example/api";
+  const distinctOnId = await mkEp(distinctOnUrl, {});
+  const oldDelivered = await mkPurchase(distinctOnId, { status: "settled", http: 200, payload: true, at: daysAgo(89) });
+  for (let i = 0; i < 201; i++) {
+    await mkPurchase(distinctOnId, { status: "settled", http: 500, payload: false, at: new Date(now - i * 3_600_000) });
+  }
+
+  const { toIsoUtc } = await import("@/lib/util/iso-utc");
   const body90 = await readDeliverySellersFeed90(db, { windowDays: 90, network: null, minDelivered: null, listedIn: null, cursor: null });
   assert.equal(body90.window_days, 90);
   assert.ok(!("rate_formula" in body90));
 
   const boundary = body90.rows.find((r) => r.url === boundaryUrl);
   assert.ok(boundary, "inside 89d23h row");
-  const { toIsoUtc } = await import("@/lib/util/iso-utc");
   assert.equal(boundary!.last_delivered_at, toIsoUtc(hoursAgo(40).toISOString()), "newest delivered in window");
 
   const delisted = body90.rows.find((r) => r.url === delistedUrl);
@@ -137,11 +188,36 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
 
   assert.equal(body90.rows.filter((r) => r.url === multiNetUrl).length, 2, "two paid chains");
 
-  const fallback = body90.rows.find((r) => r.url === fallbackUrl);
+  const fallback = body90.rows.find((r) => r.url === fallbackUrl && r.network === "eip155:8453");
   assert.ok(fallback);
-  assert.equal(fallback!.last_delivered_at!.slice(0, 10), daysAgo(20).toISOString().slice(0, 10));
+  assert.equal(fallback!.last_delivered_at, toIsoUtc(fallbackDelivered.at.toISOString()));
+  assert.equal(fallback!.last_delivered_tx, fallbackDelivered.tx);
+  assert.equal(fallback!.last_delivered_pay_to, payTo);
+  assert.equal(fallback!.last_delivered_network, fallbackDelivered.network);
+  assert.ok(!body90.rows.some((r) => r.url === fallbackUrl && r.network === "eip155:5042"), "http 500 chain omitted");
 
-  assert.equal(body90.rows.length, 5, "fixture row count before scale seed");
+  assert.ok(!body90.rows.some((r) => r.url === onlyOutsideUrl), "purchase before 90d window omitted");
+  const insideEdgeRow = body90.rows.find((r) => r.url === onlyInsideEdgeUrl);
+  assert.ok(insideEdgeRow);
+  assert.equal(insideEdgeRow!.last_delivered_tx, insideEdge.tx);
+
+  assert.ok(!body90.rows.some((r) => r.url === notDeliveredUrl), "unsettled empty payload omitted");
+
+  const tieRow = body90.rows.find((r) => r.url === tieTimeUrl);
+  assert.ok(tieRow);
+  assert.ok(
+    (tieRow!.last_delivered_tx === tieA.tx && tieRow!.last_delivered_pay_to === payTo) ||
+      (tieRow!.last_delivered_tx === tieB.tx && tieRow!.last_delivered_pay_to === payTo),
+    "four fields from one purchase",
+  );
+
+  assert.ok(!body90.rows.some((r) => r.url === hiddenStatusUrl), "withdrawn listing hidden like 30d feed");
+
+  const distinctRow = body90.rows.find((r) => r.url === distinctOnUrl);
+  assert.ok(distinctRow);
+  assert.equal(distinctRow!.last_delivered_tx, oldDelivered.tx, "201 newer failures do not drop older delivery");
+
+  assert.equal(body90.rows.length, 8, "fixture row count before scale seed");
   assert.ok(body90.rows.every((r) => r.last_delivered_at !== null), "only delivered rows");
   for (const row of body90.rows) {
     assert.deepEqual(Object.keys(row).sort(), [...DELIVERY_FEED_90_PUBLIC_ROW_KEYS].sort());
@@ -152,7 +228,7 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
   for (const r30 of body30.rows) {
     if (r30.last_delivered_at_30d === null) continue;
     const r90 = body90.rows.find((r) => r.url === r30.url && r.method === r30.method && r.network === r30.network);
-    if (!r90) continue;
+    assert.ok(r90, `90d row for delivered 30d row ${r30.url}`);
     assert.equal(r90.last_delivered_at, r30.last_delivered_at_30d, r30.url);
     assert.equal(r90.last_delivered_network, r30.last_delivered_network_30d, r30.url);
     assert.equal(r90.last_delivered_pay_to, r30.last_delivered_pay_to_30d, r30.url);
@@ -160,7 +236,8 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
   }
 
   resetDeliveryFeedCacheForTest();
-  await Promise.all([getDeliveryFeedSnapshotCached(db), getDeliveryFeed90SnapshotCached(db)]);
+  await getDeliveryFeedSnapshotCached(db);
+  await getDeliveryFeed90SnapshotCached(db);
   assert.equal(deliveryFeedDbReadCount(), 1);
   assert.equal(deliveryFeed90DbReadCount(), 1);
   resetDeliveryFeedCacheForTest();
@@ -169,6 +246,7 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
   assert.equal(deliveryFeed90DbReadCount(), 1, "90d process cache reuses snapshot");
 
   await db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases`);
+  await db.execute(sql`DELETE FROM ip_rate_limits WHERE bucket_key = 'export-inflight:global'`);
   await db.execute(sql`
     INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, status, canonical_url, last_seen_at)
     SELECT 'host' || n, 'https://scale90-' || n || '.example/p', ${CATALOG_SOURCE}, 'GET', 'eip155:8453', ${payTo}, '1000', 'active',
@@ -185,20 +263,20 @@ test("90d feed: boundary, delisted, alignment with 30d, blind, cache key", async
   await db.execute(sql`VACUUM ANALYZE x402_endpoints`);
   await db.execute(sql`VACUUM ANALYZE x402_l1_purchases`);
 
+  const { l1WindowPurchasesFeed90DistinctSql } = await import("@/lib/decision/l1-window-purchases");
   const explain = await db.execute(sql`
     EXPLAIN (FORMAT TEXT)
-    SELECT 1 FROM x402_l1_purchases pu
-    WHERE pu.attempted_at > now() - interval '90 days'
-      AND pu.status IN ('settled','settle_failed')
-    LIMIT 1`);
-  console.log("scale90_explain_snip", JSON.stringify(explain).slice(0, 300));
+    SELECT 1 FROM (${l1WindowPurchasesFeed90DistinctSql(sql`SELECT id FROM x402_endpoints`, 90)}) AS feed90 LIMIT 1`);
+  const explainText = JSON.stringify(explain);
+  console.log("scale90_explain_snip", explainText.slice(0, 400));
+  assert.ok(/Unique|Distinct/i.test(explainText), "EXPLAIN should show DISTINCT ON plan");
 
   const { readDeliverySellersFeed90Snapshot } = await import("@/lib/delivery/sellers-feed-90d");
   const t0 = performance.now();
   const snap = await readDeliverySellersFeed90Snapshot(db);
   const snapshotMs = performance.now() - t0;
   console.log("scale90_snapshot_ms", snapshotMs, "rows", snap.rows.length, "purchases", FEED_90_SCALE_PURCHASES);
-  assert.ok(snapshotMs < 15_000, `90d snapshot ${snapshotMs}ms`);
+  assert.ok(snapshotMs < 1_000, `90d snapshot ${snapshotMs}ms`);
 
   let cursor: string | null = null;
   const seen = new Set<string>();
