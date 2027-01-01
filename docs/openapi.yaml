@@ -13280,7 +13280,7 @@ components:
         pay_to_hosts:
           type: object
           description: >-
-            Hosts with an active listing that pays this recipient. Does not change the recommendation.
+            Host count for active listings of this recipient. Does not change the recommendation.
           required: [hosts, as_of]
           properties:
             hosts: { type: integer, minimum: 2 }

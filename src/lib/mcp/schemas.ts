@@ -1045,7 +1045,7 @@ export const checkSellerOutput = z
       .strict()
       .optional()
       .describe(
-        "Hosts with an active listing that pays this recipient. Does not change the recommendation.",
+        "Host count for active listings of this recipient. Does not change the recommendation.",
       ),
     spending_halted: z.boolean().nullable(),
     freshness: z.object({ l0: z.string().nullable(), l1: z.string().nullable(), l2: z.string().nullable() }).strict().nullable(),
