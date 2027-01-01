@@ -257,7 +257,10 @@ import {
 } from "./arc-gateway";
 import {
   assertPaymentIdentifierBuildable,
+  assertPaymentIdentifierPreSignReachable,
+  attachPaymentIdentifierWhenRequired,
   evmV2PaymentSignatureResource,
+  l1PaymentIdentifierMaterialProbes,
   paymentIdentifierFromChallenge,
   paymentIdentifierRequiredOnChallenge,
   paymentShapeMetaForEvmSignedHeader,
@@ -6551,8 +6554,6 @@ async function purchaseOne(input: {
   const challengeForPaymentHeader = { bodyText: firstBody, headers: first.headers };
   const evmSeller402Resource =
     challenge.x402Version === 2 ? gatewaySellerResource(challengeForPaymentHeader) : null;
-  const evmNeedsPaymentIdentifier =
-    challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
   let evmPaymentShapeMeta: Record<string, unknown> | null = null;
   const evmPaymentPath =
     !(mppSelection && mppSelection.accept) &&
@@ -6561,6 +6562,11 @@ async function purchaseOne(input: {
     !isStellar &&
     !isHedera &&
     !isArcGateway;
+  const challengeNeedsPaymentIdentifier =
+    challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
+  const evmNeedsPaymentIdentifier = evmPaymentPath && challengeNeedsPaymentIdentifier;
+  const altChainPaymentIdentifier =
+    challengeNeedsPaymentIdentifier && (isSolana || isXrpl || isStellar || isHedera);
   // Identifier check uses the nonce that will be signed. nowSec and validBefore
   // are taken after funds commit, immediately before signing.
   let evmPaymentNonce: string | null = null;
@@ -6568,6 +6574,32 @@ async function purchaseOne(input: {
     evmPaymentNonce = `0x${randomBytes(32).toString("hex")}`;
     try {
       assertPaymentIdentifierBuildable(evmPaymentNonce.replace(/^0x/i, ""), challengeForPaymentHeader);
+    } catch (error) {
+      await releaseUnsignedReservation(db, reservation.rowId, {
+        status: "request_error",
+        rawResponseMeta: tagMeta({
+          phase: "pre_sign",
+          reason: "payment_identifier_unbuildable",
+          error: redactForLog(error),
+        }),
+      });
+      invalidateDecisionCache(candidate.id);
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: "payment_identifier_unbuildable" };
+    }
+  }
+  if (altChainPaymentIdentifier) {
+    const altChain = isSolana
+      ? "solana"
+      : isXrpl
+        ? "xrpl"
+        : isStellar
+          ? "stellar"
+          : "hedera";
+    try {
+      assertPaymentIdentifierPreSignReachable(
+        challengeForPaymentHeader,
+        l1PaymentIdentifierMaterialProbes(altChain),
+      );
     } catch (error) {
       await releaseUnsignedReservation(db, reservation.rowId, {
         status: "request_error",
@@ -6856,12 +6888,19 @@ async function purchaseOne(input: {
         ...evmHeaderExtras,
       });
     }
-    if ((evmPaymentPath || isArcGateway) && header) {
+    header = attachPaymentIdentifierWhenRequired(header, {
+      required: altChainPaymentIdentifier,
+      uniqueMaterial: authNonce,
+      challenge: challengeForPaymentHeader,
+      solanaMemoSha256Fallback: isSolana,
+    });
+    if ((evmPaymentPath || isArcGateway || altChainPaymentIdentifier) && header) {
       evmPaymentShapeMeta = paymentShapeMetaForEvmSignedHeader({
         challengeForPaymentHeader,
         header,
         candidateResourceUrl: candidate.resourceUrl,
-        paymentIdentifierRequired: challenge.x402Version === 2 && evmNeedsPaymentIdentifier,
+        paymentIdentifierRequired:
+          challengeNeedsPaymentIdentifier && (evmPaymentPath || altChainPaymentIdentifier),
         challengeAcceptAmount: accept.amount,
         omitPaymentIdentifierSent: isArcGateway,
       });
