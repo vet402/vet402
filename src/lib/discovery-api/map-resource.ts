@@ -5,6 +5,7 @@ import { declaredCallOf, type DeclaredCall } from "@/lib/find/declared-call";
 /** Same cap as GET /api/v1/find free seller_description (find-handler FREE_DESCRIPTION_CHARS). */
 const FIND_FREE_DESCRIPTION_CHARS = 240;
 import { catalogAcceptsOf, resourceHasPayTo } from "./accepts";
+import type { DescriptionFillSource } from "./description-fill";
 import type { DiscoveryResource, PaymentRequirements, Vet402DiscoveryExtension } from "./x402-types";
 import { DISCOVERY_X402_VERSION } from "./x402-types";
 
@@ -20,6 +21,8 @@ export type CatalogDiscoveryRow = {
   resourceUrl: string;
   method: string | null;
   description: string | null;
+  /** Set when description was filled at read time (not stored in the catalog). */
+  descriptionFillSource?: DescriptionFillSource;
   rawAccepts: unknown;
   declaredSchema: unknown;
   declaredInput: unknown;
@@ -103,6 +106,7 @@ export function mapCatalogRowToDiscovery(
   if (vet402.last_delivered_at !== undefined) vet.last_delivered_at = vet402.last_delivered_at;
   if (vet402.last_delivered_l2_schema !== undefined) vet.last_delivered_l2_schema = vet402.last_delivered_l2_schema;
   if (vet402.record_url) vet.record_url = vet402.record_url;
+  if (row.descriptionFillSource) vet.description_source = row.descriptionFillSource;
   if (Object.keys(vet).length > 0) extensions.vet402 = vet;
 
   if (filters.extensions && !Object.hasOwn(extensions, filters.extensions)) return null;

@@ -35,6 +35,7 @@ import { PATH_TEMPLATE_REASON, isPathTemplate } from "./path-template";
 import { MPP_DIRECTORY_SOURCE, TEMPO_MAINNET_CAIP2, mppChallengeToAccept, parseMppChallengesFromHeaders } from "./mpp-payer";
 import { OPERATOR_SOURCE, operatorExampleBody } from "./operator-listings";
 import { PAY_SKILLS_SOURCE, paySkillsExampleBody } from "./pay-skills-listings";
+import { resourceDescriptionFrom402 } from "./l0-resource-description";
 import { parseSellerJson } from "./json-depth";
 import { PROTECT_EXTENSION, protectMarkOf, type ProtectMark } from "@/lib/protect-terms/l0-mark";
 
@@ -446,6 +447,8 @@ export async function probeEndpoint(
     ...(operatorExample !== null ? { requestBody: "operator_example" } : {}),
     ...(options.recheck ? { route: "recheck_same_egress" } : {}),
   };
+  const resourceDescription = response.status === 402 ? resourceDescriptionFrom402({ bodyText, headers: response.headers }) : undefined;
+  if (resourceDescription !== undefined) meta.resourceDescription = resourceDescription;
 
   if (response.status === 429) {
     // レート制限は「判定不能」であって「機械が払える 402 ではない」ではない（§6.1）。

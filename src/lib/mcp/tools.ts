@@ -23,8 +23,9 @@ import { withNetworkUnmatchedNext } from "@/lib/answer-summary/network-unmatched
 import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
 import { byCloseness, isCloseListing, isTemplateListing, otherMethodNextStep, readCloseListings, RELATED_LISTINGS_MAX, relatedDeliveredOnHost, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { listedPriceOf, listedTermsOf } from "@/lib/answer-summary/listed-terms";
+import { celoAcceptMaterial, isCeloNamedNetwork, type CeloAcceptMaterial } from "@/lib/answer/celo-accept-verdict";
 import { withNetworkCap } from "@/lib/answer-summary/network-cap";
-import { evidenceAgeOnNetwork, recordNetworkOf, scopeToNetwork, twinHold } from "@/lib/decision/network-terms";
+import { evidenceAgeOnNetwork, recordNetworkOf, scopeOnDeclared, scopeToNetwork, twinHold } from "@/lib/decision/network-terms";
 import { notDeliveredOf } from "@/lib/answer-summary/attempts";
 import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
@@ -816,7 +817,9 @@ export async function checkSellerBundle(
   } else {
     resolved = await deps.resolve(input.url, resolveOpts);
   }
-  const resource = resolved.resource;
+  let resource = resolved.resource;
+  let celoAcceptMaterialRow: CeloAcceptMaterial | null = null;
+  const readCeloMaterial = deps.celoAcceptMaterial ?? celoAcceptMaterial;
   // 名乗った網に掲載中が無いとき、別の網の判定を主にしない。兄弟は same_resource_listings に残す。
   if (!pinned && input.network && !resource) {
     const broadOpts = method ? { method } : {};
@@ -825,6 +828,11 @@ export async function checkSellerBundle(
       : await deps.resolve(input.url, broadOpts);
     const anchor = broad.resource;
     if (anchor?.resource_id) {
+      const celoPlan = await readCeloMaterial(anchor, input.network, now);
+      if (celoPlan) {
+        celoAcceptMaterialRow = celoPlan;
+        resource = celoPlan.anchor;
+      } else {
       const sameResourcePack = await sameResourceListingsForCheck(deps, {
         resource_id: anchor.resource_id,
         observatory_id: "00000000-0000-0000-0000-000000000000",
@@ -881,7 +889,12 @@ export async function checkSellerBundle(
         sameResourcePack.siblingWallets,
         [],
       );
+      }
     }
+  }
+  // 出品の id で別の網の掲載を指し、Celo を名指した問いも、その 402 の、関門を通る Celo の条件の受取先を全部確かめる。
+  if (resource && !celoAcceptMaterialRow && isCeloNamedNetwork(input.network)) {
+    celoAcceptMaterialRow = await readCeloMaterial(resource, input.network!, now);
   }
   const decideReq = {
     role: "payer" as const,
@@ -1018,7 +1031,8 @@ export async function checkSellerBundle(
   const newest = input.network || pinned ? null : recordNetworkOf(decision);
   const twin = newest && listingNetwork && canonicalNetworkId(listingNetwork) !== newest ? twinHold(decision, listingNetwork, await (await sameResource).twins(newest)) : null;
   const askedNetwork = input.network ?? (pinned || twin ? listingNetwork : undefined);
-  const scope = scopeToNetwork(decision, askedNetwork, twin);
+  const ownScope = scopeToNetwork(decision, askedNetwork, twin);
+  const scope = celoAcceptMaterialRow ? scopeOnDeclared(ownScope, celoAcceptMaterialRow.declaredPayTos) : ownScope;
   const vt = scope.terms;
   const sellerRegistration = trustLayerStructuredNextActionEnabled()
     ? (deps.sellerProtectRegistrationForRequest ??
@@ -1044,7 +1058,13 @@ export async function checkSellerBundle(
   const listedTerms = vt ? null : listedTermsOf((await details)?.get(resource.observatory_id)?.terms, askedNetwork);
   // 目録の別の網の受取先は decide が見ていないので、答えに載せる前に同じ名簿で見る。
   const known = new Set((decision.pay_to_flags ?? []).map((f) => f.pay_to));
-  const payToFlags = [...(decision.pay_to_flags ?? []), ...payToFlagsOf([listedTerms?.pay_to]).filter((f) => !known.has(f.pay_to))];
+  const declaredForFlags = celoAcceptMaterialRow?.declaredPayTos ?? [];
+  const payToFlags = [
+    ...(decision.pay_to_flags ?? []),
+    ...payToFlagsOf([listedTerms?.pay_to, ...declaredForFlags].filter((p): p is string => typeof p === "string" && p.length > 0)).filter(
+      (f) => !known.has(f.pay_to),
+    ),
+  ];
   const flagged = payToSanctionsBlocked(payToFlags);
   const sanctions = withPayToSanctionsBlock({
     recommendation: decision.recommendation,
@@ -1211,9 +1231,9 @@ export async function checkSellerBundle(
     ? await relatedAfterDecision(deps, await relatedDeliveredOnHost(deps, resource.canonical_url))
     : { related: [], siblingWallets: [] };
   withRelatedListings(out, [...(await sameResource).related, ...onHost.related.slice(0, 1)].slice(0, RELATED_LISTINGS_MAX));
-  emitUsageNetwork(deps, usageNetworkFromSellerVerdict(decision.verified_terms, purchases, listingNetwork));
+  emitUsageNetwork(deps, celoAcceptMaterialRow ? input.network : usageNetworkFromSellerVerdict(decision.verified_terms, purchases, listingNetwork));
   const { listWalletsForCatalogSeller } = await import("@/lib/decision/manual-list-enforce");
-  const listWallets = listWalletsForCatalogSeller(resource, decision, out);
+  const listWallets = [...listWalletsForCatalogSeller(resource, decision, out), ...(celoAcceptMaterialRow?.declaredPayTos ?? [])];
   const siblingWallets = [...(await sameResource).siblingWallets, ...onHost.siblingWallets];
   const alternativeListWallets = altBundle.alternativeListWallets;
   let withProtect = out as unknown as CheckSellerOutput;
@@ -1262,6 +1282,8 @@ export async function checkSellerBundle(
   );
   let answer = callWith ? ({ ...withProtect, call_with: { ...callWith, note: CALL_WITH_NOTE } } as unknown as CheckSellerOutput) : withProtect;
   answer = applyPayToSanctionsToSellerAnswer(answer);
+  const { withPayToHostsOnCheckSeller } = await import("@/lib/observatory/payto-hosts");
+  answer = withPayToHostsOnCheckSeller(answer);
   return pack(withWatchHint(answer), listWallets, siblingWallets, alternativeListWallets);
 }
 

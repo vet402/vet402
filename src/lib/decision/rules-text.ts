@@ -28,6 +28,7 @@ import {
   L2_SIBLING_DELIVERY_RULES_ROW,
   L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
   L2_EXAMPLE_QUERY_SIBLING_RULES_ROW,
+  CELO_ACCEPT_VERDICT_RULES_ROW,
   rulesVersionAt,
   type Integrity13Release,
 } from "./rules-version";
@@ -132,6 +133,10 @@ export const NAMED_NETWORK_RULE_TEXT =
 export const PAY_TO_SANCTIONS_BLOCK_RULE_TEXT =
   `Since rules ${PAY_TO_SANCTIONS_BLOCK_RULES_ROW.version}, when pay_to_flags is not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list. Delivery counts and the other reason_codes stay. `;
 
+/** 2027-01-05.1 で足す文。発効より前の版の文には入れない。 */
+export const CELO_ACCEPT_VERDICT_RULE_TEXT =
+  `Since rules ${CELO_ACCEPT_VERDICT_RULES_ROW.version}, when you name Celo (eip155:42220) and vet402 has no Celo listing of this URL and method, current or delisted, it answers from the current listing on another network if that listing is fresh enough for a Celo purchase and its 402 has a USDC payment on Celo that passes the gate vet402 uses for its own Celo purchases. Every recipient that passes that gate is checked against the public sanctions list, the global list and the caller's own list, and a BLOCK stays. ALLOW needs a delivered purchase on Celo in the last ${L1_FRESH_DAYS} days to one of those recipients. Without one an ALLOW is given as WARN with network_not_delivered, unless the request passes allow_without_l1=true. `;
+
 function rulesCoreText(rulesVersion: string): string {
   return (
   `Rules ${rulesVersion} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
@@ -151,6 +156,7 @@ function rulesCoreText(rulesVersion: string): string {
   (ruleRowIn(rulesVersion, LISTED_PAYTO_RULES_ROW) ? LISTED_PAYTO_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, NAMED_NETWORK_RULES_ROW) ? NAMED_NETWORK_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, PAY_TO_SANCTIONS_BLOCK_RULES_ROW) ? PAY_TO_SANCTIONS_BLOCK_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, CELO_ACCEPT_VERDICT_RULES_ROW) ? CELO_ACCEPT_VERDICT_RULE_TEXT : "") +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
   `When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than ${LATE_LINK_PENDING_MINUTES} minutes ago), ` +
   "l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. " +

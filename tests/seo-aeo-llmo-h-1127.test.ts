@@ -12,7 +12,7 @@ import { GET as getErc8004Md } from "@/app/erc-8004.md/route";
 import { GET as getMethodologyMd } from "@/app/observatory/methodology.md/route";
 import { METHODOLOGY_H2, METHODOLOGY_TITLE } from "@/lib/observatory/methodology-copy";
 import { CHECK_SELLER } from "@/components/site/x402-answers";
-import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
+import { CHECK_SELLER_BEFORE_SIGN_TITLE, CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
 import { FRESHNESS_LEAD, freshnessLines } from "@/lib/observatory/freshness";
 
 const ROOT = join(process.cwd());
@@ -105,7 +105,8 @@ test("metadata lists text/markdown alternates on pillar pages", () => {
 test("check-a-seller .md h2 titles match the page", async () => {
   const md = headingsFromMd(await (await getCheckSellerMd()).text());
   const expected = [
-    "Steps in detail",
+    CHECK_SELLER_BEFORE_SIGN_TITLE,
+    "The same check by hand",
     CHECK_SELLER_SECTIONS.read402.title,
     CHECK_SELLER_SECTIONS.checkByUrl.title,
     CHECK_SELLER_SECTIONS.optionalChecks.title,

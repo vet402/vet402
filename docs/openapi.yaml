@@ -1857,6 +1857,7 @@ paths:
         x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as
         `GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built
         from the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.
+        Empty catalog descriptions may be filled at read time; see `extensions.vet402.description_source` on `/discovery/resources`.
         Key-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names
         are ignored and listed in `ignored_query` on success. `network` keeps the
         listings you can pay on that chain with that chain's first payable asset, or the default
@@ -1916,6 +1917,9 @@ paths:
         Unknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:
         read each seller's live 402 before you pay.
         `metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.
+        When the catalog row has no seller description, vet402 may fill `description` from another
+        active row with the same `resource` URL or from a recent L0 402 read; then `extensions.vet402.description_source`
+        is `same_url_listing` or `seller_402`.
         When `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed
         verdict set are removed before filters and pagination, so `pagination.total` matches
         rows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`
@@ -3419,7 +3423,7 @@ paths:
         `keyless_daily_limit` has no `summary`. It is the price of one vet402 check, and the 402 of the seller is separate.
         Counts against the same per-IP rate limit as `GET /api/v1/resolve`.
         Without an API key, the first 1,000 calls per IP each UTC day are free on `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`, counted together. The /check page and the MCP tools except check_x402_seller have a separate count of 100. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
-        After that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.
+        After that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing that answers for the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.
         Responses are not shared
         across callers (`Cache-Control: private, no-store`) because
         `RateLimit-Remaining` is per IP.
@@ -3435,6 +3439,8 @@ paths:
         **active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,
         then `id`). If that chain has no active listing, `recommendation` is null,
         `network_unmatched` is true, and the other listings are in `same_resource_listings`.
+        From 2027-01-05, a question naming Celo can get a verdict from a listing on another
+        chain whose 402 accepts USDC on Celo (rules 2027-01-05.1).
         When `network` is omitted, the primary prefers an **active** listing on the SDK
         default chain (Base, `eip155:8453`) before the same pick order across all siblings.
         A pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,
@@ -3562,7 +3568,7 @@ paths:
         and `GET /api/v1/resources/{resourceId}/decision`.
         After that the call answers
         402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base) for a URL vet402 has a verdict for.
-        A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
+        A URL vet402 has no verdict for (not in the catalog, or no listing that answers for the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
         daily cap per IP does not apply: each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
         On the Free plan, the first 1,000 decision calls per account each UTC day are free and draw no unit, counted together with
         `GET /api/v1/resources/{resourceId}/decision`. When both are used the call answers 429 `rate_limit_exceeded` with the
@@ -3888,7 +3894,9 @@ paths:
         `GET /api/v1/check?network=`. When no listing is active on that chain,
         `recommendation` is null and `network_unmatched` is true, with
         `delivered_on_network` naming the newest delivered purchase vet402 made there, or
-        null when there is none.
+        null when there is none. From 2027-01-05, a question naming Celo (eip155:42220)
+        can get a verdict from a listing on another chain whose 402 accepts USDC on Celo. The
+        conditions are in the decision rules (`rules_version` 2027-01-05.1).
         An unrecognized `network` or `payment_requirements.network` on an item answers
         `error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`
         for an unknown chain. Those elements do not consume quota.
@@ -6904,8 +6912,9 @@ paths:
             Optional CAIP-2 or published slug. When several listings share the same
             URL and method, chooses the active row on that chain, the same way as
             `GET /api/v1/check`. If that chain has no active listing and another chain
-            has one, `resource` is that other listing and `network_unmatched` is true.
-            The decision route with the same `network` then answers recommendation null.
+            has one, `resource` is that other listing and `network_unmatched` is true, unless
+            that listing answers for Celo under rules 2027-01-05.1. When `network_unmatched`
+            is true, the decision route with the same `network` answers recommendation null.
             Omitting `network` prefers active Base before the pick order. Invalid values are 400 `invalid_network`.
       responses:
         "200":
@@ -7426,7 +7435,9 @@ paths:
             body is recommendation null, network_unmatched true, degraded false,
             reason_codes [], and delivered_on_network with the newest delivered purchase
             vet402 made there, null when there is none, or read_unavailable true when
-            vet402 cannot read its records. An unrecognized value is 400 invalid_network. Omitted
+            vet402 cannot read its records. From 2027-01-05, a question naming Celo can get a
+            verdict from a listing on another chain whose 402 accepts USDC on Celo (rules
+            2027-01-05.1). An unrecognized value is 400 invalid_network. Omitted
             network prefers the active Base listing.
         - in: query
           name: allow_without_l1
@@ -13280,6 +13291,14 @@ components:
           description: >-
             Since 2026-12-07, shown only. Same as DecisionResult.pay_to_flags.
             Empty when nothing matched or the URL is not in the catalog.
+        pay_to_hosts:
+          type: object
+          description: >-
+            Host count for active listings of this recipient. Does not change the recommendation.
+          required: [hosts, as_of]
+          properties:
+            hosts: { type: integer, minimum: 2 }
+            as_of: { type: string, format: date-time }
         protect_registration:
           type: string
           enum: [registered, not_registered, unavailable]
@@ -15396,6 +15415,10 @@ components:
             last_delivered_at: { type: string, format: date-time, nullable: true }
             tests: { type: string, description: Left out of GET /api/v1/check and GET /api/v1/decision. answer has the same counts there. }
             others_30d: { type: string, description: What other wallets paid this listing. On answers before a payment. }
+        warn_kind:
+          type: string
+          enum: [untested, old_record, problem, other]
+          description: Present on WARN only. Why it is a WARN. untested, no purchase of this listing is shown now. old_record, the last delivery is old. problem, a failure or a mismatch is on the record. other, read reason_codes.
     ErrorResponse:
       type: object
       properties:

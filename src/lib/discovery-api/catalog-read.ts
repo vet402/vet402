@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
+import { readDescriptionFills } from "./description-fill";
 import type { CatalogDiscoveryRow } from "./map-resource";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -40,5 +41,7 @@ export async function readCatalogDiscoveryRows(db: Db, observatoryIds: readonly 
       lastUpdated: last,
     });
   }
+  const fills = await readDescriptionFills(db, [...out].map(([id, row]) => ({ id, description: row.description })));
+  for (const [id, fill] of fills) out.set(id, { ...out.get(id)!, description: fill.description, descriptionFillSource: fill.source });
   return out;
 }

@@ -8,7 +8,7 @@ import { SITE_URL } from "@/lib/site-url";
 
 export const DOCS_BAZAAR_TITLE = "Search x402 APIs with vet402 discovery";
 export const DOCS_BAZAAR_DESCRIPTION =
-  "Point AgentKit or the x402 Bazaar client at vet402 for ranked discovery. No vet402 API key. Recheck the live 402 from each URL before you pay that seller.";
+  "Point AgentKit or the x402 Bazaar client at vet402 for ranked discovery. No API key. Recheck each seller's live 402 before you pay.";
 
 export const BAZAAR_LEAD =
   "vet402 serves Bazaar-shaped discovery at its site root so tools can list and search x402 APIs using delivery data from vet402 purchases.";
@@ -102,10 +102,11 @@ export const BAZAAR_VET402_FIELDS: DocTableData = {
       "Its shape check: match, mismatch, no_declaration, not_checked or null.",
     ],
     ["record_url", "Public page with these purchases."],
+    ["description_source", "same_url_listing or seller_402 when description was filled at read time."],
   ],
 };
 
 export const BAZAAR_NOTES: readonly string[] = [
-  `Discovery host: use ${SITE_URL} for GET /discovery/search and GET /discovery/resources. Do not configure an x402 payment client or resource server to call ${SITE_URL}/verify or /settle. Those routes are not on vet402.`,
-  `The payment terms in accepts are a saved copy. Before you pay, read the seller's live 402 response or call ${SITE_URL}/api/v1/check?url=<resource URL>.`,
+  `Discovery host: ${SITE_URL} for GET /discovery/search and GET /discovery/resources. Do not point an x402 client at ${SITE_URL}/verify or /settle.`,
+  `Payment terms in accepts are a saved copy. Before you pay, read the seller's live 402 or call ${SITE_URL}/api/v1/check?url=<resource URL>.`,
 ];

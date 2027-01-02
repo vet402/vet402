@@ -592,11 +592,15 @@ test("usageNetworkFromMatchingListings: 一致する出品が複数チェーン�
   assert.equal(usageNetworkFromMatchingListings([{ resourceUrl: url, network: null }], url), null);
 });
 
-test("MCP check_x402_seller: network が分かるとき client_usage_daily_network にも足す", async () => {
+test("MCP check_x402_seller: network が分かるとき client_usage_daily_network にも足す", async (t) => {
   const { checkSeller } = await import("@/lib/mcp/tools");
   const { rulesVersionAt } = await import("@/lib/decision/rules-version");
   const rulesVersion = rulesVersionAt(new Date("2026-12-04T23:59:59.000Z"));
   const { recordMcpUsage, mcpClientUsageLabel } = await import("@/lib/api/client-usage");
+  // A fresh table of shared recipients, so the check does not add its own refresh to the tasks counted below.
+  const { seedPayToHostsCacheForTest, resetPayToHostsCacheForTest } = await import("@/lib/observatory/payto-hosts");
+  seedPayToHostsCacheForTest({ as_of: new Date().toISOString(), hostsByPayTo: new Map() }, 0);
+  t.after(resetPayToHostsCacheForTest);
   const tasks: Array<() => Promise<void>> = [];
   setAfterResponseSchedulerForTest((task) => tasks.push(task));
   const seen: string[] = [];

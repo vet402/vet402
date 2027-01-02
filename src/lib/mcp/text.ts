@@ -221,7 +221,7 @@ export const TOOL_TEXT = {
       "When verified_terms is null, listed_terms holds the seller's own listing for the network you named. vet402 has not confirmed it with a purchase. " +
       "verified_pay_to_by_network lists each payTo vet402 paid and saw content come back from, per network. If the network and payTo of a 402 response are not in that list, vet402 has not checked that payTo on that network. " +
       "When method is left out, GET is looked up first and then POST. " +
-      "When network names a chain vet402 recognizes and this URL has no active listing on that chain, recommendation is null, network_unmatched is true, and delivered_on_network can name the newest delivered purchase vet402 made on that network at this URL. " +
+      "When network names a chain vet402 recognizes and no listing of this URL answers for it, recommendation is null, network_unmatched is true, and delivered_on_network can name the newest delivered purchase vet402 made on that network at this URL. " +
       "A URL that vet402 has no record of comes back with not_in_catalog set to true, up to five other listings on the same host, the catalogs vet402 reads, and diagnose_url, which checks the format of the live 402 response. " +
       "Use it to look up the vet402 purchase record of one URL. related_listings holds up to three records of different listings near this URL (another network, another method, a path pattern, or the same host), and they do not change recommendation. " +
       "For the format of the 402 response as it is now, open diagnose_url. A pass there is a format result and says nothing about delivery. To search for sellers, use find_x402_sellers. For a host you run, use check_my_x402_endpoint. " +
@@ -266,7 +266,7 @@ export const TOOL_TEXT = {
   check_concordium_agent: {
     title: "Concordium agent badge and vet402 verdict",
     description:
-      "Required: agent (a CIS-8004 token id such as 1350, or the account that owns it). For one agent on Concordium testnet: badge_status from the agent registry, and verdict go, no or unproven from the payments vet402 made to it. The two can differ. verdict_reason says why.",
+      "Required: agent. For one agent on Concordium testnet: badge_status from the agent registry, and verdict go, no or unproven from the payments vet402 made to it. The two can differ. verdict_reason says why.",
     detail:
       "Required: agent (Concordium CIS-8004 token id, for example 1350, or the Concordium account that owns it). " +
       "Look up one Concordium CIS-8004 agent on Concordium testnet. Read-only. It does not pay and signs nothing. " +
