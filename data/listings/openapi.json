@@ -3855,7 +3855,7 @@
             "type": "string"
           },
           "max_recommendation": {
-            "description": "The highest recommendation this age allows. It is no verdict by itself.",
+            "description": "The highest recommendation this age allows, not a verdict.",
             "enum": [
               "ALLOW",
               "WARN"

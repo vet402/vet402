@@ -13616,7 +13616,7 @@ components:
         max_recommendation:
           type: string
           enum: [ALLOW, WARN]
-          description: The highest recommendation this age allows. It is no verdict by itself.
+          description: The highest recommendation this age allows, not a verdict.
         waived_by_caller: { type: boolean, description: true when the caller asked to decide without a delivered purchase. }
         fresh_within_days: { type: integer, description: "Days a delivery reads as fresh (7)." }
         stale_after_days: { type: integer, description: "Days after which a delivery is stale and caps at WARN (30)." }
