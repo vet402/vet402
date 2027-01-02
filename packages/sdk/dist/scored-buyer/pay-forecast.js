@@ -1,6 +1,6 @@
 import { jcsSha256Hex } from "../role-decision.js";
+import { kindOf } from "./kind.js";
 import { forecastQuery } from "./query.js";
-import { readTempMax } from "./read-forecast.js";
 const USDC_UNITS = 1_000_000;
 /** After `validBefore`, by the time of a final block. */
 const EXPIRED_AFTER_SEC = 300;
@@ -32,8 +32,8 @@ export async function forecastOutcome(result, at) {
         return { state: "not_delivered", paid_units, receipt_sha256, read: null };
     let read = null;
     try {
-        const got = readTempMax({ body: await result.response.clone().json(), station: at.station, date: at.local_date });
-        if (got.ok)
+        const got = kindOf(at.station)?.read({ body: await result.response.clone().json(), subject: at.station, date: at.local_date });
+        if (got?.ok)
             read = { value_dc: got.value_dc, period_start_ms: got.period_start_ms, period_end_ms: got.period_end_ms };
     }
     catch {
@@ -49,7 +49,7 @@ export function forecastPayer(input) {
     const { safePay: payOnce, options, journal, readPayment, role } = input;
     const shapes = new Map(Object.entries(input.shapes));
     for (const [shop, shape] of shapes) {
-        if (forecastQuery(shape, "KSEA") === null)
+        if (["KSEA", "EUR-USD"].every((subject) => forecastQuery(shape, subject, "2027-02-03") === null))
             throw new Error("forecast_shape_unsupported");
         // One spelling per URL, because the idempotency key holds the shop as text. No login and no query of its own.
         const url = URL.canParse(shop) ? new URL(shop) : null;
@@ -61,9 +61,9 @@ export function forecastPayer(input) {
             throw new Error("forecast_date_invalid");
         return jcsSha256Hex({ type: "vet402.forecast_purchase.v1", role, shop: p.shop, station: p.station, local_date: p.local_date });
     };
-    const urlOf = (shop, station) => {
+    const urlOf = ({ shop, station, local_date }) => {
         const shape = shapes.get(shop);
-        const query = shape === undefined ? null : forecastQuery(shape, station);
+        const query = shape === undefined ? null : forecastQuery(shape, station, local_date);
         if (query === null)
             throw new Error("forecast_request_unknown");
         const url = new URL(shop);
@@ -73,7 +73,7 @@ export function forecastPayer(input) {
     };
     return {
         async pay(p) {
-            const result = await payOnce(urlOf(p.shop, p.station), { method: "GET" }, {
+            const result = await payOnce(urlOf(p), { method: "GET" }, {
                 ...options,
                 maxUsd: p.max_units / USDC_UNITS,
                 idempotencyKey: keyOf(p),
@@ -88,7 +88,7 @@ export function forecastPayer(input) {
         async settle(purchase) {
             const record = await journal.get(keyOf(purchase));
             // No record means that the run stopped before it signed, or that the journal was lost.
-            if (!record || record.resource !== urlOf(purchase.shop, purchase.station))
+            if (!record || record.resource !== urlOf(purchase))
                 return UNKNOWN;
             if (record.state === "unsigned")
                 return NOT_PAID;

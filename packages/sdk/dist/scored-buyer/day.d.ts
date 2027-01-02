@@ -108,7 +108,7 @@ export declare function checkAnswer(a: AnswerResult): void;
  * What a forecast buyer does now: buy, fix, anchor, observe and review, in this order. Pure, and worked out
  * from the whole history each time. The caller stores a purchase as `in_flight` before it pays.
  *
- * On UTC day D it asks both shops for the local day D+2, so the record of day D is anchored before that day starts.
+ * On UTC day D it asks both shops for a later day (`target` of the kind, D+2 for weather), so the record is anchored before that day starts.
  * These purchases do not follow the shares: both shops are needed to compare them. The shares only cap what the
  * role may spend on other forecasts (`shopDayCaps`).
  */
