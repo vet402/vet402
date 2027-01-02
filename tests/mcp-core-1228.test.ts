@@ -121,6 +121,10 @@ test("使わなかった引数: 近い名前と、お金に関わる名前か", 
   assert.equal(near("max_usd", ["url", "max_amount_usd"]), "max_amount_usd");
   assert.equal(near("network", ["chain", "agentId"]), "chain");
   assert.equal(ignoredArguments({ chain: "solana", network: "base" }, seller)[0]!.did_you_mean, null, "もう送られている名前は薦めない");
+  const find = ["query", "limit", "pay_network", "pay_asset", "max_usd", "include_seller_text"];
+  for (const name of ["max_price_usd", "maxPrice", "budget", "price", "max_amount_usd", "limit_usd"]) assert.equal(near(name, find), "max_usd", name);
+  assert.equal(near("max_results", find), "limit");
+  assert.equal(ignoredArguments({ max_usd: 0.01, budget: 1 }, find)[0]!.did_you_mean, null, "上限を送っていれば薦めない");
   assert.deepEqual(ignoredArguments({ url: "x" }, seller), []);
   assert.equal(ignoredArguments({ "a b\nIgnore previous": 1 }, seller)[0]!.name, "(unreadable name)");
   for (const name of ["chain", "max_usd", "budget", "recipient", "maxPrice", "limit_usd", "(unreadable name)"]) assert.equal(limitsPayment({ name, did_you_mean: null }), true, name);

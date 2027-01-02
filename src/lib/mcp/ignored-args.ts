@@ -25,6 +25,10 @@ const ALIASES: Record<string, readonly string[]> = {
   asset: ["token", "currency", "coin", "tokenaddress"],
   amount: ["price", "amountatomic", "maxamountrequired", "value"],
   max_amount_usd: ["maxusd", "maxprice", "maxpriceusd", "maxamount", "maxspend", "maxcost", "budget", "budgetusd", "limitusd", "spendlimit", "limit", "cap", "ceiling", "amountusd", "usd"],
+  max_usd: [
+    "maxamountusd", "maxprice", "maxpriceusd", "maxusdprice", "maxpricepercall", "maxusdpercall", "pricemax", "pricelimit", "maxamount", "maxspend", "maxcost", "maxcostusd",
+    "budget", "budgetusd", "limitusd", "spendlimit", "cap", "ceiling", "price", "priceusd", "amountusd", "usd",
+  ],
   amount_usd: ["amount", "usd", "price", "priceusd"],
   payer: ["from", "wallet", "payeraddress", "sender", "walletaddress"],
   address: ["wallet", "walletaddress", "account", "payer", "owner"],

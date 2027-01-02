@@ -129,17 +129,46 @@ test("T8 release after mark_signing is hold_state_invalid", () => {
 });
 
 // T9 counterexample 9: clock rewind does not grow remaining.
-test("T9 clock before hold created_at_ms yields clock_invalid", () => {
+test("T9 a clock more than five seconds before the newest hold yields clock_invalid", () => {
   let l = ledger("100");
   const t0 = NOW;
   l = mustOk(l, { kind: "open", parent: "root", hold_id: "a", amount_atomic: "10" }, { now_ms: t0, revocation: "active" });
   const r = apply(
     l,
     { kind: "mark_signing", hold_id: "a" },
-    { now_ms: t0 - 1, revocation: "active" },
+    { now_ms: t0 - 5_001, revocation: "active" },
   );
   assert.equal(r.ok, false);
   assert.equal(r.reason, "clock_invalid");
+});
+
+test("T9b a clock up to five seconds behind the newest hold opens and signs at the time of that hold", () => {
+  const held = mustOk(ledger("100"), { kind: "open", parent: "root", hold_id: "a", amount_atomic: "10" }, { now_ms: NOW, revocation: "active" });
+  for (const behind of [1, 5_000]) {
+    const facts = { now_ms: NOW - behind, revocation: "active" };
+    const l = mustOk(held, { kind: "open", parent: "root", hold_id: "b", amount_atomic: "90" }, facts);
+    assert.equal(l.holds.b.created_at_ms, NOW);
+    mustOk(l, { kind: "mark_signing", hold_id: "b" }, facts);
+    assert.equal(apply(held, { kind: "open", parent: "root", hold_id: "b", amount_atomic: "91" }, facts).reason, "parent_budget_exceeded");
+  }
+});
+
+test("T9c the five seconds count from the caller's clock, whatever holds lie between", () => {
+  const hold = (ms) => ({ parent: "root", amount_atomic: "1", state: "reserved", created_at_ms: NOW + ms });
+  for (const ahead of [[5_001], [4_000, 8_000], [8_000, 4_000]]) {
+    const l = { ...ledger("100"), holds: Object.fromEntries(ahead.map((ms, i) => [`h${i}`, hold(ms)])) };
+    for (const op of [{ kind: "open", parent: "root", hold_id: "b", amount_atomic: "1" }, { kind: "mark_signing", hold_id: "h0" }]) {
+      assert.equal(apply(l, op, { now_ms: NOW, revocation: "active" }).reason, "clock_invalid");
+    }
+  }
+});
+
+test("T9d a clock behind the newest hold does not keep an ended mandate open", () => {
+  const l = { ...ledger("100"), holds: { peer: { parent: "root", amount_atomic: "1", state: "reserved", created_at_ms: EXPIRES } } };
+  for (const op of [{ kind: "open", parent: "root", hold_id: "b", amount_atomic: "1" }, { kind: "mark_signing", hold_id: "peer" }]) {
+    assert.equal(apply(l, op, { now_ms: EXPIRES - 1, revocation: "active" }).reason, "mandate_expired");
+    assert.equal(apply(l, op, { now_ms: EXPIRES, revocation: "active" }).reason, "mandate_expired");
+  }
 });
 
 // T10 counterexample 10: after mandate expired, open rejected and remaining unchanged.
@@ -302,6 +331,7 @@ const BROKEN_CASES = [
   ["decimal amount", (l) => { l.holds.a = { parent: "root", amount_atomic: "1.5", state: "reserved", created_at_ms: NOW }; }],
   ["exponent amount", (l) => { l.root.cap_atomic = "1e2"; }],
   ["leading zero 01", (l) => { l.holds.a = { parent: "root", amount_atomic: "01", state: "reserved", created_at_ms: NOW }; }],
+  ...[NaN, undefined, null, Infinity, -1, 1.5, "1"].map((ms) => [`a hold made at ${ms}`, (l) => { l.holds.a = { parent: "root", amount_atomic: "1", state: "reserved", created_at_ms: ms }; }]),
   ["unknown state", (l) => { l.holds.a = { parent: "root", amount_atomic: "1", state: "gone", created_at_ms: NOW }; }],
   ["orphan parent", (l) => { l.holds.a = { parent: "missing", amount_atomic: "1", state: "reserved", created_at_ms: NOW }; }],
   ["a hold of zero", (l) => { l.holds.a = { parent: "root", amount_atomic: "0", state: "reserved", created_at_ms: NOW }; }],
@@ -400,7 +430,7 @@ test("a clock that cannot be read or went back, and a revocation answer that is 
   const held = mustOk(ledger("100"), { kind: "open", parent: "root", hold_id: "a", amount_atomic: "5" });
   const cases = [
     [{ now_ms: NaN }, "clock_invalid"], [{ now_ms: undefined }, "clock_invalid"], [{ now_ms: Infinity }, "clock_invalid"],
-    [{ now_ms: NOW - 1 }, "clock_invalid"], [{ now_ms: EXPIRES }, "mandate_expired"],
+    [{ now_ms: NOW - 5_001 }, "clock_invalid"], [{ now_ms: EXPIRES }, "mandate_expired"],
     [{ revocation: undefined }, "revocation_check_unavailable"], [{ revocation: "yes" }, "revocation_check_unavailable"],
   ];
   const signing = mustOk(held, { kind: "mark_signing", hold_id: "a" });

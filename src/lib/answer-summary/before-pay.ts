@@ -236,6 +236,13 @@ function amountVs(input: BeforePayInput, sent: SentTerms): SummaryAmountVs {
   return offer?.units === 0n ? "not_compared" : amountVsLastPrice(offer, ledgerAmountOf(last, vt.asset, vt.amount));
 }
 
+/** 資産がアドレスでなく、最後に届いた購入と同じ記号（USDC など）で渡された時の、その記号。同じ網の時だけ。 */
+function assetSentByName(vt: NonNullable<BeforePayInput["verified_terms"]>, sent: SentTerms): string | null {
+  if (!sent.asset || canonicalNetworkId(sent.network!) !== canonicalNetworkId(vt.network)) return null;
+  const symbol = ledgerAmountOf(canonicalNetworkId(vt.network), vt.asset, vt.amount)?.symbol;
+  return symbol !== undefined && sent.asset.toLowerCase() === symbol.toLowerCase() ? symbol : null;
+}
+
 /** 網と受取先だけが渡された時も、その網で確かめた受取先が別にあれば止める。その網の受取先を 1 つも知らない時は、違うと言えない。 */
 function recipientUnseen(input: BeforePayInput, sent: SentTerms): boolean {
   if (!sent.network || !sent.pay_to || !networkHasVerifiedPayee(sent.network, input)) return false;
@@ -357,6 +364,13 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     return { answer: `${HOLD_LEAD} The amount you sent is higher. ${allow}`, do: "ask_user", next: `The recipient matches and the price went up. ${HOLD}` };
   }
   if (why.length > 0 || vs === "not_compared") {
+    const named = assetSentByName(input.verified_terms, sent);
+    if (named !== null) {
+      const again = "Call again with the asset address written in the 402 you hold. verified_terms.asset is the one vet402 paid with. If they differ, do not pay.";
+      return amountVs(input, { ...sent, asset: input.verified_terms.asset }) === "higher"
+        ? { answer: `${HOLD_LEAD} You sent the asset by name. Read as the ${named} of the last delivered purchase, the amount is higher. ${allow}`, do: "ask_user", next: `${HOLD} ${again}` }
+        : { answer: `Compare the 402 first. You sent the asset by name, and any token can carry a name. ${allow}`, do: "compare_first", next: again };
+    }
     return { answer: `Compare the 402 first. The asset you sent is not the asset of its last delivered purchase. ${allow}`, do: "compare_first", next: "Compare the asset and amount of the 402 you hold with verified_terms. If they differ, do not pay." };
   }
   if (opts.unusedLimit === true) return { answer: `Compare the price with your own limit first. ${allow}`, do: "compare_first", next: "Apply your own limit to the 402 you hold." };
