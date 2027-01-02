@@ -118,7 +118,6 @@ if (!TEST_DB) {
   for (const [name, newer] of [
     ["決済済みでも HTTP が 2xx でない", { days: 1, http: 500 }],
     ["決済済みでも本文が空", { days: 1, payload: false }],
-    ["窓の外", { days: 31 }],
   ] as const) {
     test(`${name}購入の額は出さない`, async () => {
       await wipe();
@@ -129,6 +128,27 @@ if (!TEST_DB) {
       assert.equal((await readListingDetails(db, [id], 30)).get(id)!.lastDeliveredPaidUsd, 0.001);
     });
   }
+
+  test("届いた購入が窓の外だけなら、額も日時も無い", async () => {
+    await wipe();
+    const id = await endpoint("old-only.example");
+    await buy(id, { days: 31, spent: "9000" });
+    const { readListingDetails, db } = await env();
+    const d = (await readListingDetails(db, [id], 30)).get(id)!;
+    assert.ok(!("lastDeliveredPaidUsd" in d));
+    assert.equal(d.lastDeliveredAt, null);
+  });
+
+  test("新しい購入がドルで読めない時は、古いドルの額を出さない", async () => {
+    await wipe();
+    const id = await endpoint("yen-after-dollar.example");
+    await buy(id, { days: 10, spent: "1000" });
+    await buy(id, { days: 1, spent: "3000000000000000000", network: "eip155:137", asset: JPYC });
+    const { readListingDetails, db } = await env();
+    const d = (await readListingDetails(db, [id], 30)).get(id)!;
+    assert.equal(d.lastDeliveredNetwork, "eip155:137");
+    assert.ok(!("lastDeliveredPaidUsd" in d));
+  });
 
   test("同じ時刻・同じ網の 2 件では、入れた順によらず同じ 1 件の額", async () => {
     const { readListingDetails, db, sql } = await env();
