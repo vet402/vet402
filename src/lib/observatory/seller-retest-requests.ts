@@ -2276,7 +2276,7 @@ export const SELLER_RETEST_TEST_REQUESTS: readonly SellerRetestRequest[] = Array
     ...(isPost ? { body: '{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["latest",false]}' } : {}),
     network: BASE_CAIP2,
     payTo,
-    expiresOn: "2027-01-01",
+    expiresOn: "2099-12-31",
     amountUnits: "5000",
   };
 });
