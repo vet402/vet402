@@ -1220,6 +1220,16 @@
               "last_delivered_at"
             ],
             "type": "object"
+          },
+          "warn_kind": {
+            "description": "Present on WARN only. Why it is a WARN. untested, no purchase of this listing is shown now. old_record, the last delivery is old. problem, a failure or a mismatch is on the record. other, read reason_codes.",
+            "enum": [
+              "untested",
+              "old_record",
+              "problem",
+              "other"
+            ],
+            "type": "string"
           }
         },
         "required": [
