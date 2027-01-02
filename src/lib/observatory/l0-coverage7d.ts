@@ -52,7 +52,7 @@ export const L0_ROUTE_RETURN_SAFETY_MS = 5_000;
  */
 export const L0_CRON_DRAIN_CAP_MS = 50_000;
 /** 優先の候補 SELECT（頁読み・登録ドメインの頭打ち）に待つ上限。超えたら優先の段は飛ばす。 */
-export const L0_PROBE_PRIORITY_SELECT_CAP_MS = 10_000;
+export const L0_PROBE_PRIORITY_SELECT_CAP_MS = 20_000;
 /** 優先の段（最大 50 件・1 登録ドメイン 5 件）が返り切る上限。新しい開始はこの線から 1 件分の保持を引いた所で止める。 */
 export const L0_PROBE_PRIORITY_STAGE_MS = 55_000;
 /** c1・c2・all の候補 SELECT に待つ上限。頁の間でも見て、超えたらそこまでの候補で走る。 */
@@ -181,6 +181,7 @@ export function l0RunDeadlineAt(routeStartedAt: number): number {
  *   coverage = 300 − 返却 − 書き込みの余白 − 候補 SELECT（drain と優先の段は無い）
  */
 export function l0CandidateSelectBudgetMs(mode: L0RunMode): number {
+  // 届いた店の専用 SELECT（5 秒まで）は候補 SELECT と並べて走らせるので、窓から引かない。
   return mode === "coverage" ? L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS : L0_PROBE_CANDIDATE_SELECT_CAP_MS;
 }
 
@@ -373,6 +374,7 @@ export function l0RunLogDetail(input: {
     itemErrors: number;
     capped: readonly string[];
     deliveredCadenceUnprobeable?: number;
+    deliveredCadenceSelected?: number;
   };
 }): string {
   const s = input.summary;
@@ -393,6 +395,9 @@ export function l0RunLogDetail(input: {
     input.selection ? `selection=${input.selection}` : "",
     s.deliveredCadenceUnprobeable !== undefined
       ? `deliveredCadenceUnprobeable=${Math.max(0, Math.trunc(s.deliveredCadenceUnprobeable))}`
+      : "",
+    s.deliveredCadenceSelected !== undefined
+      ? `deliveredCadenceSelected=${Math.max(0, Math.trunc(s.deliveredCadenceSelected))}`
       : "",
   ]
     .filter(Boolean)

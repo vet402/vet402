@@ -6,7 +6,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
-import { DELIVERED_CADENCE_PRIORITY_CLASS } from "@/lib/observatory/l0-delivered-cadence";
+import {
+  DELIVERED_CADENCE_PER_COVERAGE_RUN,
+  DELIVERED_CADENCE_PRIORITY_CLASS,
+  deliveredCadenceCoverageSelectSql,
+} from "@/lib/observatory/l0-delivered-cadence";
 import { PRIORITY_CLASS } from "@/lib/observatory/reprobe-priority-const";
 import { publishedVerdict } from "@/lib/observatory/l0-verdict";
 import { PRIORITY_MIN_PROBE_AGE_MINUTES } from "@/lib/observatory/reprobe-priority-const";
@@ -240,5 +244,169 @@ if (!TEST_DB) {
     const ms = /Execution Time: ([0-9.]+) ms/.exec(line)?.[1];
     assert.ok(ms !== undefined, `missing Execution Time in plan:\n${line.slice(0, 500)}`);
     assert.ok(Number(ms) < 120_000, `explain too slow: ${ms} ms`);
+  });
+
+  async function setupCoverage() {
+    const base = await setup();
+    const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
+    const { randomUUID } = await import("node:crypto");
+    const schema = await import("@/lib/db/schema");
+    const mkNoise = async (i: number) => {
+      const id = randomUUID();
+      await base.db.insert(schema.x402Endpoints).values({
+        id,
+        resourceKey: `noise-${i}`,
+        resourceUrl: `https://noise-${i}.example/p`,
+        method: "GET",
+        priceAmount: "1000",
+        payTo: "0xpay",
+        network: "eip155:8453",
+        status: "active",
+        source: "cdp_bazaar",
+        lastSeenAt: new Date(),
+        firstSeenAt: new Date(Date.now() - i * 1000),
+      });
+      return id;
+    };
+    const fetchUrls = () => {
+      const seen: string[] = [];
+      const fetchImpl = async (url: string) => {
+        seen.push(url);
+        return new Response("{}", { status: 500 });
+      };
+      return { seen, fetchImpl };
+    };
+    const coverageIds = async () =>
+      base
+        .rows<{ id: string }>(await base.db.execute(deliveredCadenceCoverageSelectSql(DELIVERED_CADENCE_PER_COVERAGE_RUN)))
+        .map((r) => r.id);
+    return { ...base, runL0ProbeBatch, mkNoise, fetchUrls, coverageIds };
+  }
+
+  test("coverage の回: 購入済み未 L0 40 件超の届いた店が、主候補の頭 40 より先に測られる", async () => {
+    const { endpoint, probe, delivered, mkNoise, runL0ProbeBatch, fetchUrls, coverageIds } = await setupCoverage();
+    const targetUrl = "https://cadence-buried.example/p";
+    const buried: string[] = [];
+    for (let i = 0; i < 42; i++) {
+      const id = await endpoint({
+        key: `buried-${i}`,
+        url: `https://buried-${i}.example/p`,
+        source: "cdp_bazaar",
+        seenDaysAgo: 100 - i,
+      });
+      await delivered(id);
+      await probe(id, 41);
+      buried.push(id);
+    }
+    const targetId = await endpoint({
+      key: "cadence-buried",
+      url: targetUrl,
+      source: "cdp_bazaar",
+      seenDaysAgo: 500,
+    });
+    await delivered(targetId);
+    await probe(targetId, 50);
+    for (let i = 0; i < 60; i++) await mkNoise(i);
+    const ids = await coverageIds();
+    assert.equal(ids[0], targetId, "届いた店 SELECT は古い first_seen を先頭に並べる");
+    const { seen, fetchImpl } = fetchUrls();
+    const s = await runL0ProbeBatch({ tier: "coverage", limit: 1, concurrency: 1, fetchImpl, skipPriority: true });
+    assert.ok(s.deliveredCadenceSelected !== undefined && s.deliveredCadenceSelected >= 1);
+    assert.equal(seen[0], targetUrl);
+  });
+
+  test("組 5 と coverage の専用 SELECT は同じ fixture で同じ endpoint 集合", async () => {
+    const { endpoint, probe, delivered, selectReprobePriority, coverageIds, db } = await setupCoverage();
+    const ids = {
+      stale: await endpoint({ key: "eq-stale", url: "https://eq-stale.example/p", source: "cdp_bazaar" }),
+      never: await endpoint({ key: "eq-never", url: "https://eq-never.example/p", source: "pay_skills" }),
+      fresh: await endpoint({ key: "eq-fresh", url: "https://eq-fresh.example/p", source: "cdp_bazaar" }),
+      nod: await endpoint({ key: "eq-nod", url: "https://eq-nod.example/p", source: "cdp_bazaar" }),
+    };
+    await delivered(ids.stale);
+    await delivered(ids.never);
+    await delivered(ids.fresh);
+    await probe(ids.stale, 41);
+    await probe(ids.fresh, 39);
+    const priority = (await selectReprobePriority(db, 500, false))
+      .filter((c) => c.priorityClass === DELIVERED_CADENCE_PRIORITY_CLASS)
+      .map((c) => c.id)
+      .sort();
+    const coverage = (await coverageIds()).sort();
+    assert.deepEqual(coverage, priority);
+    assert.ok(coverage.includes(ids.stale));
+    assert.ok(coverage.includes(ids.never));
+    assert.ok(!coverage.includes(ids.fresh));
+    assert.ok(!coverage.includes(ids.nod));
+  });
+
+  test("coverage 専用 SELECT: 201 件で 200・主候補と id が重なっても 1 度だけ測る", async () => {
+    const { endpoint, probe, delivered, runL0ProbeBatch, fetchUrls, coverageIds, db, sql, rows } = await setupCoverage();
+    const overlap = await endpoint({
+      key: "overlap",
+      url: "https://overlap-delivered.example/p",
+      source: "cdp_bazaar",
+    });
+    await delivered(overlap);
+    await probe(overlap, 45);
+    for (let i = 0; i < 210; i++) {
+      const id = await endpoint({
+        key: `bulk-${i}`,
+        url: `https://bulk-${i}.example/p`,
+        source: "cdp_bazaar",
+        seenDaysAgo: 2,
+      });
+      await delivered(id);
+      await probe(id, 45);
+    }
+    assert.equal((await coverageIds()).length, 200);
+    assert.equal(DELIVERED_CADENCE_PER_COVERAGE_RUN, 200);
+    await db.execute(sql`
+      INSERT INTO x402_l0_probes (endpoint_id, probed_at, method, verdict, http_status)
+      SELECT e.id, now() - interval '10 days', 'GET', 'pass', 402
+      FROM x402_endpoints e WHERE e.resource_key = 'overlap'`);
+    const { seen, fetchImpl } = fetchUrls();
+    const s = await runL0ProbeBatch({
+      tier: "coverage",
+      limit: 8,
+      concurrency: 3,
+      fetchImpl,
+      skipPriority: true,
+    });
+    const overlapSeen = seen.filter((u) => u.includes("overlap-delivered.example"));
+    assert.equal(overlapSeen.length, 1);
+    const probeRows = await db.execute(sql`
+      SELECT count(*)::int AS n FROM x402_l0_probes
+      WHERE endpoint_id = ${overlap}::uuid AND probed_at > now() - interval '1 hour'`);
+    assert.equal(Number(rows<{ n: number }>(probeRows)[0]?.n ?? 0), 1);
+    assert.ok(s.deliveredCadenceSelected !== undefined && s.deliveredCadenceSelected >= 1);
+    assert.equal(new Set(seen).size, seen.length);
+    const hostHits = seen.map((u) => new URL(u).hostname);
+    const perHost = new Map<string, number>();
+    for (const h of hostHits) perHost.set(h, (perHost.get(h) ?? 0) + 1);
+    for (const [, n] of perHost) assert.ok(n <= 3, "ceil(8/3) 登録ドメインあたりの頭打ち");
+  });
+
+  test("届いた店 SELECT が切れても普通の候補を測る", async () => {
+    const { endpoint, probe, delivered, mkNoise, runL0ProbeBatch, fetchUrls } = await setupCoverage();
+    const noise = await endpoint({
+      key: "fallback-noise",
+      url: "https://fallback-noise.example/p",
+      source: "cdp_bazaar",
+    });
+    await probe(noise, 10);
+    for (let i = 0; i < 5; i++) await mkNoise(i);
+    const { seen, fetchImpl } = fetchUrls();
+    const s = await runL0ProbeBatch({
+      tier: "coverage",
+      limit: 3,
+      concurrency: 2,
+      skipPriority: true,
+      deliveredCadenceCoverageSelectCapMs: 1,
+      fetchImpl,
+    });
+    assert.ok(s.probed >= 1, JSON.stringify(s));
+    assert.ok(seen.some((u) => u.includes("fallback-noise.example")));
+    assert.ok(s.capped.includes("delivered_cadence_select"));
   });
 }

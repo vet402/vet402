@@ -65,6 +65,9 @@ export type ShareEntry = { shop: string; pct: number };
 
 export type DayDiff = { day: number; diff: number };
 
+/** One entry per shop, in tenths of a degree. Null means that shop has no score for the day. */
+export type ManyDay = { day: number; errors: Readonly<Record<string, number | null>> };
+
 export type NextSharesResult =
   | {
       ok: true;

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 
 const HOST = fileURLToPath(new URL("./helpers/buy-host.mjs", import.meta.url));
+const LATE_ANSWER = new URL("./helpers/buy-late-answer.mjs", import.meta.url).href;
 const URL_A = "https://seller.test/api/data";
 const URL_B = "https://seller.test/api/other";
 const buy = (more = {}) => ["buy", { url: URL_A, max_usd: 0.05, ...more }];
@@ -32,7 +33,7 @@ function world(t, fake = {}, { config = true } = {}) {
   t.after(() => { for (const c of running) c.kill("SIGKILL"); });
   /** Starts a server process that runs `steps`. `done` is its results, or null when it was killed. */
   const start = (steps, more = {}) => {
-    const child = spawn(process.execPath, [HOST, JSON.stringify({ dir, steps, ...more })], { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env["PATH"], HOME: dir } });
+    const child = spawn(process.execPath, ["--import", LATE_ANSWER, HOST, JSON.stringify({ dir, steps, ...more })], { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env["PATH"], HOME: dir, LATE_ANSWER_FILE: join(dir, "late-answer") } });
     running.add(child);
     let out = "";
     let err = "";
@@ -205,9 +206,12 @@ test("A11 safe_pay buys the same thing while buy waits for the quote", o, async 
 
 // ---- Late answers ----
 
+/** Until here `protect_pay` is held, so its time limit always comes first. */
+const untilLate = ["late"];
+
 test("A12 a late answer goes to the next buy one time, and the child gets no signal", o, async (t) => {
-  const w = world(t, { payDelayMs: 1200 });
-  const steps = [buy(), ["wait", { ms: 1500 }], buy(), ["undelivered", { url: URL_A }]];
+  const w = world(t, { holdPay: "after_sign" });
+  const steps = [buy(), untilLate, buy(), ["undelivered", { url: URL_A }]];
   const [first, , second, after] = await w.run(steps, { protectCallTimeoutMs: 300 });
   assert.equal(wellFormed(outOf(first)).payment_state, "may_have_paid");
   const late = wellFormed(outOf(second));
@@ -220,8 +224,8 @@ test("A12 a late answer goes to the next buy one time, and the child gets no sig
 });
 
 test("A12b the next buy comes before the late answer: Protect is not asked to pay again", o, async (t) => {
-  const w = world(t, { payDelayMs: 1500 });
-  const [first, second] = await w.run([buy(), buy()], { protectCallTimeoutMs: 400 });
+  const w = world(t, { holdPay: "after_sign" });
+  const [first, second] = await w.run([buy(), buy(), untilLate], { protectCallTimeoutMs: 400 });
   assert.equal(outOf(first).payment_state, "may_have_paid");
   assert.notEqual(wellFormed(outOf(second)).payment_state, "not_paid");
   assert.equal(w.calls("protect_pay").filter((c) => c.args.resume_only !== true).length, 1);
@@ -229,17 +233,17 @@ test("A12b the next buy comes before the late answer: Protect is not asked to pa
 });
 
 test("A12c the time runs out before Protect signs: the next buy does not ask it to pay again", o, async (t) => {
-  const w = world(t, { waitBeforePayMs: 1200 });
-  const [first, second, , third] = await w.run([buy(), buy(), ["wait", { ms: 1500 }], buy()], { protectCallTimeoutMs: 300 });
+  const w = world(t, { holdPay: "before_sign" });
+  const [first, second, , third] = await w.run([buy(), buy(), untilLate, buy()], { protectCallTimeoutMs: 300 });
   for (const r of [first, second]) assert.deepEqual([wellFormed(outOf(r)).payment_state, outOf(r).response], ["may_have_paid", null]);
   assert.equal(w.calls("protect_pay").length, 1);
   assert.deepEqual([outOf(third).payment_state, outOf(third).spent_usd, w.signs()], ["paid", 0.01, 1]);
 });
 
 test("A13 another tool sees the late answer of the same request only, one time", o, async (t) => {
-  const w = world(t, { payDelayMs: 800 });
+  const w = world(t, { holdPay: "after_sign" });
   const ask = (more = {}) => ["undelivered", { url: URL_A, ...more }];
-  const r = await w.run([buy(), ask(), ["wait", { ms: 1100 }], ask({ method: "POST" }), ask({ method: "POST", body: "{}" }), ask({ off: true }), ask({ method: "GET" }), ask()], { protectCallTimeoutMs: 200 });
+  const r = await w.run([buy(), ask(), untilLate, ask({ method: "POST" }), ask({ method: "POST", body: "{}" }), ask({ off: true }), ask({ method: "GET" }), ask()], { protectCallTimeoutMs: 200 });
   // Still running: nobody may pay, and there is nothing to use yet.
   assert.deepEqual([r[1].out.payment_state, r[1].out.response], ["may_have_paid", null]);
   for (const i of [3, 4, 5]) assert.equal(r[i].out, null);
@@ -269,7 +273,7 @@ test("A14 the session budget comes back only when Protect says that it signed no
     assert.equal(Math.round(r.session * 1e6) / 1e6, held, name);
   }
   // Late: held while it is open, given back one time.
-  const late = await world(t, { payRaw: no, payDelayMs: 700 }).run([buy(), ["wait", { ms: 1000 }], buy({ url: URL_A })], { protectCallTimeoutMs: 200 });
+  const late = await world(t, { payRaw: no, holdPay: "after_sign" }).run([buy(), untilLate, buy({ url: URL_A })], { protectCallTimeoutMs: 200 });
   assert.equal(late[0].session, 0.05);
   assert.equal(late[1].session, 0);
   assert.ok(late[2].session >= 0);
@@ -375,8 +379,8 @@ test("A18 an order for something else at the shop is finished first, and stays o
 test("A18b a late answer about the other order is not given as this purchase", o, async (t) => {
   const w = world(t, { crash: "after_sign" });
   await one(w, buy({ url: URL_B }));
-  w.set({ payDelayMs: 900 });
-  const [first, , second] = await w.run([buy(), ["wait", { ms: 1200 }], buy()], { protectCallTimeoutMs: 200 });
+  w.set({ holdPay: "after_sign" });
+  const [first, , second] = await w.run([buy(), untilLate, buy()], { protectCallTimeoutMs: 200 });
   for (const r of [first, second]) assert.doesNotMatch(JSON.stringify(outOf(r)), /CONTENT OF https:\/\/seller\.test\/api\/other/);
   assert.doesNotMatch(JSON.stringify(outOf(first)), /"payment_state":"paid"/);
 });
@@ -547,9 +551,9 @@ test("A20 buy_again that names no purchase", o, async (t) => {
 test("A20b buy_again that ran out of time is one purchase with the next same call, and another one with another number", o, async (t) => {
   const w = world(t);
   const a = await one(w, buy());
-  w.set({ payDelayMs: 900 });
+  w.set({ holdPay: "after_sign" });
   const again = buy({ buy_again: a.payment_info_hash });
-  const [first, , plain, second] = await w.run([again, ["wait", { ms: 1200 }], buy(), again], { protectCallTimeoutMs: 200 });
+  const [first, , plain, second] = await w.run([again, untilLate, buy(), again], { protectCallTimeoutMs: 200 });
   assert.equal(outOf(first).payment_state, "may_have_paid");
   assert.equal(outOf(plain).spent_usd, 0);
   assert.deepEqual([outOf(second).payment_state, outOf(second).spent_usd], ["paid", 0.01]);
