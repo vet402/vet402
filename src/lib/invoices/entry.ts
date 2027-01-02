@@ -18,6 +18,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isUuid } from "@/lib/validation/uuid";
 import { BadPayment, b64json, parsePaymentShape, type BasePaymentPayload, type BaseUsdcPaymentRequirements } from "@/lib/x402/base-usdc";
 import { cdpConfigured, settlePayment, verifyPayment, type SettleOutcome } from "@/lib/x402/cdp-facilitator";
+import { exactUsdc } from "./amount";
 import { createInvoiceChainReader } from "./chain-reader";
 import { INVOICE_CHAINS } from "./chains";
 import { claimInvoiceAuthorization } from "./claim";
@@ -210,6 +211,17 @@ function refuse(row: InvoiceRow, error: string, message: string, charged: Charge
 const PROCESSING =
   "This payment is being confirmed. Send the same PAYMENT-SIGNATURE again to read the result, also after it expires. Do not sign a new payment.";
 
+const VERIFY_REFUSAL =
+  "The payment check refused this signature. Nothing was sent.";
+
+/** facilitator が放送前に残高不足と言った時だけ、請求と同じ見せ方で額と網を入れる（残高そのものは書かない）。 */
+function verifyRefusalMessage(row: InvoiceRow, reason: string): string {
+  if (!/insufficient_(funds|balance)/i.test(reason)) return VERIFY_REFUSAL;
+  const network = INVOICE_CHAINS[row.network]?.label ?? row.network;
+  const amount = exactUsdc(row.amountAtomic);
+  return `This wallet does not hold enough USDC on ${network}. The payment needs ${amount} USDC. Nothing was sent. Add funds or use another wallet, then pay again.`;
+}
+
 /** この署名について、台帳の今の状態から答える。existing はこの署名の認可の行（まだ無ければ null）。 */
 function answerFromLedger(row: InvoiceRow, key: AuthorizationKey, existing: PaymentRow | null): Response {
   const mine = row.boundPaymentKey === paymentKeyOf(key);
@@ -365,7 +377,7 @@ async function payInvoice(e: Entry, first: InvoiceRow, header: string): Promise<
   if (!verified.isValid) {
     const reason = logSafeReason(verified.invalidReason);
     return CDP_PRE_BROADCAST_REASONS.has(reason)
-      ? refuse(row, reason, "The payment check refused this signature. Nothing was sent.")
+      ? refuse(row, reason, verifyRefusalMessage(row, reason))
       : refuse(row, reason, "The payment check refused this signature. vet402 did not send it. Check your wallet before you pay again.", "unknown");
   }
   if (Date.now() - e.startedAt > INVOICE_SETTLE_START_BY_MS) return unavailable(false);
