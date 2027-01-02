@@ -43,6 +43,7 @@ import {
   type Verdict,
 } from "./copy";
 import { bodyOffersInHeader, bodyOffersUnclear, decodeHeader, parseChallengeText, resourceGap, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge, type ResourceGap } from "./parse";
+import { frontPageHost } from "@/lib/resolve/front-page";
 import type { Readiness } from "./readiness";
 import { lacksSigningParams, offerLabel, signingWarnText, signsEip3009 } from "./signing";
 
@@ -514,7 +515,7 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
   if (input.httpStatus !== 402) {
     return bodyOf(
       input,
-      [{ ...row("returns_402", "fail"), ...not402Text(input.httpStatus, input.method) }],
+      [{ ...row("returns_402", "fail"), ...not402Text(input.httpStatus, input.method, input.catalog?.listed === false ? frontPageHost(input.requestedUrl) : null) }],
       [...skipped(AFTER_402, SKIP_NOT_402), ...catalogRow(input.catalog)],
       null,
       null,

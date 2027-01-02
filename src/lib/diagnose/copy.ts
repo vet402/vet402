@@ -133,7 +133,14 @@ const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {
 };
 
 /** 402 でなかった応答。払いたい人が先に確かめるのは URL なので、売り手向けの直し方より前に置く。 */
-export function not402Text(status: number | null, method: string): { fix: string; how_to_fix: string } {
+export function not402Text(status: number | null, method: string, frontPage: string | null = null): { fix: string; how_to_fix: string } {
+  // 入口のページが無料で開くのは普通の事。「402 を返せ」と言うと、売り手が直さなくてよい所を直す。
+  if (frontPage !== null && status === 200) {
+    return {
+      fix: `This is the front page of ${frontPage}, and it answered HTTP 200. That is normal when the paid routes have their own paths. Test the URL of one paid route. Only if this URL itself is for sale, return HTTP 402 with an x402 challenge here.`,
+      how_to_fix: "Send the URL of one paid route instead of the front page.",
+    };
+  }
   const seller = "If you run this seller, return HTTP 402 with an x402 challenge to an unpaid request.";
   if (status === 404 || status === 410) return { fix: `This path answered HTTP ${status}, so vet402 found nothing to pay for here. Check the URL first. ${seller}`, how_to_fix: "Check the URL, and send the method the seller expects." };
   if (status === 405) return { fix: `This path answered HTTP 405 to ${method}. Send another method first. ${seller}`, how_to_fix: `Send method=${method === "POST" ? "GET" : "POST"} instead.` };

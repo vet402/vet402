@@ -24,6 +24,7 @@ import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatc
 import { payableAssetsOnNetwork } from "@/lib/find/payable-assets";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { CLOSE_PATH_NEXT, isCloseListing, isTemplateListing, otherMethodNextStep, TEMPLATE_ANSWER, templateNext, type RelatedListing } from "@/lib/resolve/related-listings";
+import { frontPageHost, hostRecordsUrl } from "@/lib/resolve/front-page";
 import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
 import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "./amount";
 import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
@@ -57,6 +58,8 @@ export type BeforePayInput = {
   verified_pay_to_by_network: readonly { network: string; pay_to: string }[];
   pay_to_flags: readonly unknown[];
   related_listings?: readonly RelatedListing[];
+  /** 掲載が無い URL の時だけ。同じホストの別の URL の掲載。 */
+  same_host_listings?: readonly unknown[];
   /** 聞かれた網と違う網の、もっと新しい配達（network-terms.ts）。 */
   other_network_delivery?: { network_name: string; delivered_at: string; note: string };
   others_30d?: Others30d;
@@ -286,6 +289,15 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     const otherMethod = otherMethodNextStep(input.related_listings);
     const others = opts.otherMethods ?? [];
     if (others.length > 0) return { answer: otherMethodAnswer(others, ASK_LEAD, opts.asked?.method ?? null), do: "ask_user", next: otherMethodCheckNext(others, NO_RECORD_STEP) };
+    // ホストの入口のページ。同じホストの掲載がある時は、URL の記録ではなく、どの経路を見るかを言う。
+    const front = (input.same_host_listings?.length ?? 0) > 0 || input.related_listings?.some((l) => l.relation === "same_host") ? frontPageHost(opts.asked?.url ?? "") : null;
+    if (front !== null) {
+      return {
+        answer: `${ASK_LEAD} This is the front page of a host, and vet402 keeps its records per paid URL. It has records of other URLs on this host.`,
+        do: "ask_user",
+        next: `Check the URL of the one route you would pay. ${hostRecordsUrl(front)} shows what happened when vet402 paid routes on this host.`,
+      };
+    }
     const close = otherMethod === null && input.related_listings?.[0] && isCloseListing(input.related_listings[0]) ? CLOSE_PATH_NEXT : null;
     const template = otherMethod === null && input.related_listings?.[0] && isTemplateListing(input.related_listings[0]);
     return { answer: `${ASK_LEAD} vet402 has no record of this URL, so it cannot say whether it delivers.${template ? ` ${TEMPLATE_ANSWER}` : ""}`, do: "ask_user", next: `${template ? `${templateNext(input.related_listings![0]!)} ` : ""}${close ? `${close} ` : ""}${NO_RECORD_STEP} ${otherMethod ?? LIVE}` };
