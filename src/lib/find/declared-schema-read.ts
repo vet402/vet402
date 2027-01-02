@@ -44,7 +44,8 @@ export type ListingDetail = {
   /** 目録の条件（vet402 が確かめた物ではない）。withTerms で読んだ時だけ。 */
   terms?: StoredTerms;
 };
-export type ListingDetailReader = (observatoryIds: readonly string[]) => Promise<Map<string, ListingDetail>>;
+/** windowDays は数える日数。渡さなければ 30 日。 */
+export type ListingDetailReader = (ids: readonly string[], windowDays?: number) => Promise<Map<string, ListingDetail>>;
 
 /** delivered_30d と同じ式・同じ窓・同じ公開の条件で、購入の網ごとに数える（足すと delivered_30d になる）。 */
 export function listingDetailSql(ids: readonly string[], windowDays: number, withTerms = false) {

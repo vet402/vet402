@@ -78,7 +78,7 @@ export function productionMcpDeps(): McpDeps {
       db();
       return alternateEndpointRowsForResourceId(resourceIdHex, primaryObservatoryId);
     },
-    listingDetails: (ids) => readListingDetails(db(), ids, FIND_WINDOW_DAYS, true),
+    listingDetails: (ids, windowDays = FIND_WINDOW_DAYS) => readListingDetails(db(), ids, windowDays, true),
     l1Purchases: (id) => readL1Purchases(db(), id),
     sellerPage: {
       board: getSellerBoardCached,

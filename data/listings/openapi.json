@@ -4363,6 +4363,34 @@
             ],
             "type": "object"
           },
+          "other_networks": {
+            "description": "Can appear with pay_network when alternatives is empty. Chains where a seller for this job delivered in the last 30 days and the check answers ALLOW or WARN. Ask again with one of them as pay_network. Left out when the check or the delivery read fails. A missing field is not a count of chains.",
+            "items": {
+              "properties": {
+                "job_symbols": {
+                  "description": "Currency or ticker symbols from q that such a seller names in its URL or description.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "network": {
+                  "description": "CAIP-2 chain id.",
+                  "type": "string"
+                },
+                "network_name": {
+                  "description": "Name vet402 uses for that chain.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "network",
+                "network_name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "pay_with": {
             "description": "Present with pay_network. Listings that fit the job and meet the delivered bar. payable accept that asset on that chain, and not_payable do not.",
             "properties": {
@@ -4436,7 +4464,7 @@
             "type": "string"
           },
           "untested": {
-            "description": "Listings that fit q and show no paid test now.",
+            "description": "Listings that fit q and show no paid test now, closest to q first. path_template true marks a URL with a part to fill in before you call it.",
             "items": {
               "type": "object"
             },
