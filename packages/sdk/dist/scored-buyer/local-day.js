@@ -1,0 +1,92 @@
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MS_PER_HOUR = 3_600_000;
+function isValidTimeZone(timeZone) {
+    try {
+        Intl.DateTimeFormat("en-US", { timeZone }).format(0);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+function civilValid(y, m, d) {
+    const t = new Date(Date.UTC(y, m - 1, d));
+    return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+function parseCivilDate(date) {
+    if (!DATE_RE.test(date))
+        return null;
+    const y = Number(date.slice(0, 4));
+    const m = Number(date.slice(5, 7));
+    const d = Number(date.slice(8, 10));
+    if (!civilValid(y, m, d))
+        return null;
+    return [y, m, d];
+}
+function civilAddDays(y, m, d, days) {
+    const t = new Date(Date.UTC(y, m - 1, d + days));
+    const ny = t.getUTCFullYear();
+    const nm = t.getUTCMonth() + 1;
+    const nd = t.getUTCDate();
+    if (!civilValid(ny, nm, nd))
+        return null;
+    return [ny, nm, nd];
+}
+function partsInZone(ms, timeZone) {
+    const fmt = new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+    });
+    const map = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+    const hourRaw = map.hour ?? "0";
+    const h = Number(hourRaw === "24" ? "0" : hourRaw);
+    return {
+        y: Number(map.year),
+        m: Number(map.month),
+        d: Number(map.day),
+        h,
+        min: Number(map.minute),
+        sec: Number(map.second),
+    };
+}
+function findLocalMidnight(y, m, d, timeZone) {
+    const approx = Date.UTC(y, m - 1, d, 12, 0, 0);
+    const hits = [];
+    for (let h = -36; h <= 36; h += 1) {
+        const ms = approx + h * MS_PER_HOUR;
+        if (ms % MS_PER_HOUR !== 0)
+            continue;
+        const p = partsInZone(ms, timeZone);
+        if (p.y === y && p.m === m && p.d === d && p.h === 0 && p.min === 0 && p.sec === 0) {
+            hits.push(ms);
+        }
+    }
+    if (hits.length !== 1)
+        return null;
+    return hits[0];
+}
+/** Local calendar day [start_ms, end_ms) in UTC ms; both ends on the hour. */
+export function localDayWindow(date, timeZone) {
+    const civil = parseCivilDate(date);
+    if (!civil || !isValidTimeZone(timeZone))
+        return null;
+    const [y, m, d] = civil;
+    const start_ms = findLocalMidnight(y, m, d, timeZone);
+    if (start_ms === null || start_ms % MS_PER_HOUR !== 0)
+        return null;
+    const next = civilAddDays(y, m, d, 1);
+    if (!next)
+        return null;
+    const end_ms = findLocalMidnight(next[0], next[1], next[2], timeZone);
+    if (end_ms === null || end_ms % MS_PER_HOUR !== 0)
+        return null;
+    if (end_ms <= start_ms)
+        return null;
+    return { start_ms, end_ms };
+}
