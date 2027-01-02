@@ -152,8 +152,8 @@ function findRuleFor(limit: number | null): string {
 }
 
 /** 毎回の答えに載せる 1 文。全文は explain=1 で返す（2026-12-28。全文は約 1,000 トークンあり、毎回同じ）。 */
-export function findRuleSummary(limit: number): string {
-  return `Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
+export function findRuleSummary(limit: number, days: number = FIND_WINDOW_DAYS): string {
+  return `Sellers that fit the job and delivered at least 80% of their paid tests in the last ${days} days, ordered by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
 }
 
 /** GET /api/v1/find だけが、3 つとも渡す。有料の検索（/api/v1/paid/find）は渡さず、受ける入力も答えも今までどおり。 */
@@ -331,9 +331,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
   const limitField = limit === null ? {} : { limit };
   const cap = limit ?? FIND_MAX_ALTERNATIVES;
   const explain = url.searchParams.get("explain");
-  const ruleFields = !options.shortRule
+  const ruleFields = (days: number = FIND_WINDOW_DAYS) => !options.shortRule
     ? { rule: findRuleFor(limit) }
-    : { rule: explain === "1" ? findRuleFor(limit) : findRuleSummary(cap), rule_url: FIND_METHOD_URL };
+    : { rule: explain !== "1" ? findRuleSummary(cap, days) : `${findRuleFor(limit)}${days === FIND_WINDOW_DAYS ? "" : ` This answer uses the last ${days} days and the _${days}d counts.`}`, rule_url: FIND_METHOD_URL };
 
   // 戻る条件は無料の find だけが読む。有料の find の答えは、旗が入でも変えない。
   const termsOn = options.completeUrl === true && protectTermsDisplayEnabled();
@@ -474,7 +474,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         ...(readJob.terms.length === 0 ? { known_jobs: [...KNOWN_JOBS] } : {}),
         alternatives: [],
         no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
-        ...ruleFields,
+        ...ruleFields(),
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
         rate_formula: FIND_RATE_FORMULA,
@@ -730,8 +730,8 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         ...untested,
         ...excludedBlock,
         ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more, picked.next) : {}),
-        ...(options.shortRule && picked ? fewerThanLimit({ shown: rankedList.length, limit: cap, blocked: picked.excludedBlock, more: picked.more, ...left }) : {}),
-        ...ruleFields,
+        ...(options.shortRule && picked ? fewerThanLimit({ shown: rankedList.length, limit: cap, blocked: picked.excludedBlock, more: picked.more, days: deliveryWindowDays, ...left }) : {}),
+        ...ruleFields(deliveryWindowDays),
         method_url: FIND_METHOD_URL,
         window_days: deliveryWindowDays,
         ...(deliveryWindowDays === FIND_FALLBACK_WINDOW_DAYS ? { window_note: FIND_WINDOW_NOTE_90 } : {}),
