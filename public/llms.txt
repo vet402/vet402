@@ -160,7 +160,7 @@ Markdown versions of key pages, with the same lists, terms and counts as the HTM
 - https://vet402.com/docs.md: the docs index. Each docs page has a text version at its address plus .md
 - https://vet402.com/docs/api.md: every public API route, one line each, from the OpenAPI file
 - https://vet402.com/docs/wallet.md: a wallet with limits for an AI app
-- https://vet402.com/docs/sdk.md: pay an x402 URL from code with safePay in @vet402/sdk
+- https://vet402.com/docs/sdk.md: pay from code with safePay, or add vet402BeforeSign to @x402/fetch
 - https://vet402.com/docs/sdk-program.md: a complete TypeScript program that checks, pays inside a limit and saves the answer
 - https://vet402.com/docs/python.md: a Python file that checks each 402 with vet402 before the official x402 package signs
 - https://vet402.com/docs/langchain.md: a LangChain (TypeScript) tool that checks a seller with vet402, pays x402 once per task and saves the answer

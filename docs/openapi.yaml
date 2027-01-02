@@ -1857,6 +1857,7 @@ paths:
         x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as
         `GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built
         from the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.
+        Empty catalog descriptions may be filled at read time; see `extensions.vet402.description_source` on `/discovery/resources`.
         Key-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names
         are ignored and listed in `ignored_query` on success. `network` keeps the
         listings you can pay on that chain with that chain's first payable asset, or the default
@@ -1916,6 +1917,9 @@ paths:
         Unknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:
         read each seller's live 402 before you pay.
         `metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.
+        When the catalog row has no seller description, vet402 may fill `description` from another
+        active row with the same `resource` URL or from a recent L0 402 read; then `extensions.vet402.description_source`
+        is `same_url_listing` or `seller_402`.
         When `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed
         verdict set are removed before filters and pagination, so `pagination.total` matches
         rows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`
@@ -13277,6 +13281,14 @@ components:
           description: >-
             Since 2026-12-07, shown only. Same as DecisionResult.pay_to_flags.
             Empty when nothing matched or the URL is not in the catalog.
+        pay_to_hosts:
+          type: object
+          description: >-
+            Host count for active listings of this recipient. Does not change the recommendation.
+          required: [hosts, as_of]
+          properties:
+            hosts: { type: integer, minimum: 2 }
+            as_of: { type: string, format: date-time }
         protect_registration:
           type: string
           enum: [registered, not_registered, unavailable]
@@ -15393,6 +15405,10 @@ components:
             last_delivered_at: { type: string, format: date-time, nullable: true }
             tests: { type: string, description: Left out of GET /api/v1/check and GET /api/v1/decision. answer has the same counts there. }
             others_30d: { type: string, description: What other wallets paid this listing. On answers before a payment. }
+        warn_kind:
+          type: string
+          enum: [untested, old_record, problem, other]
+          description: Present on WARN only. Why it is a WARN. untested, no purchase of this listing is shown now. old_record, the last delivery is old. problem, a failure or a mismatch is on the record. other, read reason_codes.
     ErrorResponse:
       type: object
       properties:

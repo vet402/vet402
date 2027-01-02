@@ -1282,6 +1282,8 @@ export async function checkSellerBundle(
   );
   let answer = callWith ? ({ ...withProtect, call_with: { ...callWith, note: CALL_WITH_NOTE } } as unknown as CheckSellerOutput) : withProtect;
   answer = applyPayToSanctionsToSellerAnswer(answer);
+  const { withPayToHostsOnCheckSeller } = await import("@/lib/observatory/payto-hosts");
+  answer = withPayToHostsOnCheckSeller(answer);
   return pack(withWatchHint(answer), listWallets, siblingWallets, alternativeListWallets);
 }
 

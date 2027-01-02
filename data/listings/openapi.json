@@ -1220,6 +1220,16 @@
               "last_delivered_at"
             ],
             "type": "object"
+          },
+          "warn_kind": {
+            "description": "Present on WARN only. Why it is a WARN. untested, no purchase of this listing is shown now. old_record, the last delivery is old. problem, a failure or a mismatch is on the record. other, read reason_codes.",
+            "enum": [
+              "untested",
+              "old_record",
+              "problem",
+              "other"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -1983,6 +1993,24 @@
               "$ref": "#/components/schemas/PayToFlag"
             },
             "type": "array"
+          },
+          "pay_to_hosts": {
+            "description": "Host count for active listings of this recipient. Does not change the recommendation.",
+            "properties": {
+              "as_of": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "hosts": {
+                "minimum": 2,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hosts",
+              "as_of"
+            ],
+            "type": "object"
           },
           "protect_registration": {
             "description": "Protect registry verdict for this listing host and pay_to. Present when trust-layer structured next_action is enabled. Distinct from boolean protect_supported on find listings.",
@@ -25098,7 +25126,7 @@
     },
     "/discovery/resources": {
       "get": {
-        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\nand `offset`. When precomputed verdicts are fresh (see `verdicts_as_of`), `limit` is 1\nto 1000 (default 100). Without them, `limit` is 1 to 100 (default 100; values above\n100 clamp). Key-less. Same per-IP rate limit as the delivery feed (30 per minute).\nUnknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:\nread each seller's live 402 before you pay.\n`metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.\nWhen `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed\nverdict set are removed before filters and pagination, so `pagination.total` matches\nrows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`\ncomes from those verdicts. With a `network` query filter, BLOCK rows are still removed\nbut `recommendation` is omitted (verdicts are for the whole listing, not one chain).\nWithout `verdicts_as_of`, behavior matches the previous release: `pagination.total`\ncounts listings after query filters and before BLOCK verdicts are applied. BLOCK rows are\ndropped from `items` only, which can make AgentKit-style paging (`offset += items.length`)\nstop early or repeat rows. `pagination.limit` is the clamped request limit, except when\nthe JSON body would exceed 4 MB: trailing listings are omitted and\n`pagination.limit` becomes the number of column entries consumed, through the last\nreturned entry. Advance `offset` by the response `pagination.limit` to walk without\noverlap. When the body is shortened for size, `partialResults` is true. One listing that\nalone exceeds 4 MB returns 503 `response_too_large`.\n",
+        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\nand `offset`. When precomputed verdicts are fresh (see `verdicts_as_of`), `limit` is 1\nto 1000 (default 100). Without them, `limit` is 1 to 100 (default 100; values above\n100 clamp). Key-less. Same per-IP rate limit as the delivery feed (30 per minute).\nUnknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:\nread each seller's live 402 before you pay.\n`metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.\nWhen the catalog row has no seller description, vet402 may fill `description` from another\nactive row with the same `resource` URL or from a recent L0 402 read; then `extensions.vet402.description_source`\nis `same_url_listing` or `seller_402`.\nWhen `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed\nverdict set are removed before filters and pagination, so `pagination.total` matches\nrows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`\ncomes from those verdicts. With a `network` query filter, BLOCK rows are still removed\nbut `recommendation` is omitted (verdicts are for the whole listing, not one chain).\nWithout `verdicts_as_of`, behavior matches the previous release: `pagination.total`\ncounts listings after query filters and before BLOCK verdicts are applied. BLOCK rows are\ndropped from `items` only, which can make AgentKit-style paging (`offset += items.length`)\nstop early or repeat rows. `pagination.limit` is the clamped request limit, except when\nthe JSON body would exceed 4 MB: trailing listings are omitted and\n`pagination.limit` becomes the number of column entries consumed, through the last\nreturned entry. Advance `offset` by the response `pagination.limit` to walk without\noverlap. When the body is shortened for size, `partialResults` is true. One listing that\nalone exceeds 4 MB returns 503 `response_too_large`.\n",
         "operationId": "bazaarDiscoveryListResources",
         "parameters": [
           {
@@ -25174,7 +25202,7 @@
     },
     "/discovery/search": {
       "get": {
-        "description": "x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as\n`GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built\nfrom the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.\nKey-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names\nare ignored and listed in `ignored_query` on success. `network` keeps the\nlistings you can pay on that chain with that chain's first payable asset, or the default\ndollar asset when that chain has none, the same rule as `network` on `GET /api/v1/find`.\n`query` longer than 80 characters is trimmed at a word boundary (`query_used` carries the text used).\nDefault `limit` is 10; values above 10 are clamped (`partialResults` when clamped, trimmed or post-filtered).\n`cursor` is accepted but there is no next page; responses always return `cursor: null`.\nEntries follow a catalog snapshot: read each seller's live 402 before you pay.\n",
+        "description": "x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as\n`GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built\nfrom the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.\nEmpty catalog descriptions may be filled at read time; see `extensions.vet402.description_source` on `/discovery/resources`.\nKey-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names\nare ignored and listed in `ignored_query` on success. `network` keeps the\nlistings you can pay on that chain with that chain's first payable asset, or the default\ndollar asset when that chain has none, the same rule as `network` on `GET /api/v1/find`.\n`query` longer than 80 characters is trimmed at a word boundary (`query_used` carries the text used).\nDefault `limit` is 10; values above 10 are clamped (`partialResults` when clamped, trimmed or post-filtered).\n`cursor` is accepted but there is no next page; responses always return `cursor: null`.\nEntries follow a catalog snapshot: read each seller's live 402 before you pay.\n",
         "operationId": "bazaarDiscoverySearch",
         "parameters": [
           {

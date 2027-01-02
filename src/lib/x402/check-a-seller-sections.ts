@@ -4,7 +4,8 @@
 // ============================================================
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { freeRangeSentence, keylessDailyNote } from "@/lib/api/keyless-limits";
-import { EXAMPLE_SELLER_URL } from "@/lib/front-door/entry";
+import { presignCall } from "@/lib/answer-summary/presign-call";
+import { EXAMPLE_SELLER_URL, FIND_CURL } from "@/lib/front-door/entry";
 import { tinybarsToLedgerUnits } from "@/lib/observatory/hedera402-payer";
 import { BNB_LEDGER_SCALE } from "@/lib/observatory/x402-payer";
 import { ledgerUnitsToStellarUnits } from "@/lib/observatory/stellar402-payer";
@@ -49,7 +50,43 @@ export const CHECK_SELLER_SECTIONS = {
 } as const;
 
 /** /x402/check-a-seller の文を最後に変えた日（UTC）。 */
-export const CHECK_SELLER_UPDATED = "2026-12-31";
+export const CHECK_SELLER_UPDATED = "2027-01-02";
+
+export const CHECK_SELLER_INDEX_SHORT = "Short version: https://vet402.com/index.md";
+
+export const CHECK_SELLER_FIND_COMMAND = FIND_CURL;
+
+export const CHECK_SELLER_PRESIGN_COMMAND = presignCall({ url: EXAMPLE_SELLER_URL, method: "POST", network: "eip155:8453", asked: true });
+
+/** 先頭の番号つき 3 手（detail の 4 手とは別）。 */
+export const CHECK_SELLER_QUICK_STEPS: readonly string[] = [
+  "Find a seller for the job. Skip this step when you already have a URL.",
+  "Call the URL once without paying. Expect HTTP 402, and keep the value of its PAYMENT-REQUIRED header.",
+  "Send that value to vet402 before you sign. Put it in challenge, with the same URL and method. Then follow summary.do in the answer.",
+];
+
+/** 手順 3 の答えの読み方。4 つの語は answer-summary の SUMMARY_DO の、払う前の物。 */
+export const CHECK_SELLER_DO_HEAD = ["summary.do", "What to do"] as const;
+export const CHECK_SELLER_DO_ROWS: readonly (readonly [string, string])[] = [
+  ["pay", "Pay this offer, inside your own limit."],
+  ["compare_first", "Compare the 402 with the record first."],
+  ["ask_user", "Ask the person before you pay."],
+  ["do_not_pay", "Do not pay."],
+];
+
+export const CHECK_SELLER_BEFORE_SIGN_TITLE = "Your code already pays with @x402/fetch?";
+
+export const CHECK_SELLER_BEFORE_SIGN_CODE = `import { wrapFetchWithPayment, x402Client, x402HTTPClient } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { vet402BeforeSign } from "@vet402/sdk";
+
+const client = new x402Client().register("eip155:8453", new ExactEvmScheme(account));
+const http = vet402BeforeSign(client, new x402HTTPClient(client));
+const directFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
+const fetchWithPayment = wrapFetchWithPayment(directFetch, http);`;
+
+export const CHECK_SELLER_BEFORE_SIGN_BODY =
+  "vet402BeforeSign asks vet402 about the URL you called before the wallet signs. When it stops, nothing is signed. account is your own viem account. It needs no change in the x402 packages. Options, @x402/axios and limits: https://www.npmjs.com/package/@vet402/sdk";
 
 export const CHECK_SELLER_PROBE_COMMAND_GET = `curl -si '${CHECK_SELLER_LIVE_402_URL}'`;
 
@@ -68,9 +105,9 @@ export const CHECK_SELLER_DECODE_NOTE = `Read the offers in accepts[]. PAYMENT-R
 
 /** 冒頭の答え（手順）。最初の語の意味は src/lib/front-door/entry.ts と同じ。 */
 export const CHECK_SELLER_STEPS: readonly string[] = [
-  "Call the seller once with no payment header: GET with the first command on this page, or POST with a JSON body using the second, whichever the seller documents. Expect HTTP 402. The 402 to read here is the seller's.",
+  "Call the seller once with no payment header: the two commands under step 2 above do it, a GET and a POST with a JSON body. Use whichever the seller documents. Expect HTTP 402. The 402 to read here is the seller's.",
   "Decode PAYMENT-REQUIRED and check the field table: resource.url, network, asset, amount against the listed price, payTo against the address the seller publishes. If a row says do not pay, stop. If it says ask your user, ask before you pay. The rows about verified_terms come in step 4. When vet402 does not answer or has no record, follow NO RECORD in step 3.",
-  `Run the vet402 check command with the same URL. Read recommendation. A mismatch in step 2 is still do not pay. vet402 ALLOW cannot override that. ALLOW: go to step 4. WARN: hold the payment, show reason_codes to your user and ask. BLOCK: do not pay. NO RECORD (recommendation null, or not_in_catalog true): ${NO_RECORD_STEP} NOT CHECKED (HTTP status other than 200, or no JSON): handle it as NO RECORD. A 402 from vet402.com is vet402's own free limit. It is separate from the seller's 402.`,
+  `Run the vet402 check command with the same URL. Read recommendation. A mismatch in step 2 is still do not pay. vet402 ALLOW cannot override that. ALLOW: go to step 4. WARN: hold the payment, show reason_codes to your user and ask. BLOCK: do not pay. NO RECORD (recommendation null, or not_in_catalog true): ${NO_RECORD_STEP} NOT CHECKED (HTTP status other than 200, or no JSON): the URL was not checked, do not pay on it. A 402 from vet402.com is vet402's own free limit. It is separate from the seller's 402.`,
   "Pay only when step 2 finds no mismatch and step 3 sent you here. When verified_terms is present, compare it with the 402 you hold. A different recipient, asset, network or scheme, or a higher amount in the same units: do not pay. On Hedera the units cannot be compared, so ask your user. When verified_terms is null, NO RECORD in step 3 decides.",
 ];
 
