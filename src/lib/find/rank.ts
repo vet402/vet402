@@ -4,6 +4,7 @@
 // ============================================================
 import type { FindListing } from "@/lib/find/reads";
 import { listingFit, type JobRoles } from "@/lib/find/fit";
+import { pairAsked } from "@/lib/find/fx-pair";
 import { namesSymbol } from "@/lib/find/price-symbols";
 import { leftoverHits } from "@/lib/find/terms";
 
@@ -17,6 +18,9 @@ export function compareListingsByJobFit(a: FitListing, b: FitListing, job: JobRo
   const fa = listingFit(a, job);
   const fb = listingFit(b, job);
   if (fb.score !== fa.score) return fb.score - fa.score;
+  // 有料の find（pathOnly）は URL の組を読まない。
+  const pair = job.pathOnly ? 0 : pairAsked(b.url, job.currencies) - pairAsked(a.url, job.currencies);
+  if (pair !== 0) return pair;
   if (fa.exact !== fb.exact) return fa.exact ? -1 : 1;
   const symbols = symbolHits(b, job.symbols) - symbolHits(a, job.symbols);
   return symbols !== 0 ? symbols : leftoverHits(b, job.leftover) - leftoverHits(a, job.leftover);

@@ -14264,7 +14264,7 @@
                     "weather"
                   ],
                   "rate_formula": "v1.1-wilson95",
-                  "rule": "Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered by fit and URL path, then by how many of your symbols, then other words, they hold, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most 2 are returned.",
+                  "rule": "Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered by fit, currency pair and URL path, then by your symbols, then other words, they hold, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most 2 are returned.",
                   "rule_url": "https://vet402.com/observatory/methodology#find-ranking",
                   "rules_version": "2026-12-27.2",
                   "window_days": 30

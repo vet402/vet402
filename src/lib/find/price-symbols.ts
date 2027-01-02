@@ -1,7 +1,7 @@
 // ============================================================
 // 仕事の文の大文字の記号（通貨・銘柄）。候補を絞らず、同じ合い方の中の順番と match にだけ使う。
 // 「FDUSD price」のように、記号と price だけの文は token price と読む。ほかの用途に読めた文（BTC price は bitcoin price）は変えない。
-// 入口: symbolsOf、isTickerPriceOnly、isCurrencyRateOnly、namesSymbol。
+// 入口: symbolsOf、currenciesOf、isTickerPriceOnly、isCurrencyRateOnly、namesSymbol。
 // ============================================================
 import { isIso4217Alpha3 } from "@/lib/find/currency-codes";
 import { STABLE } from "@/lib/find/fx-pair";
@@ -24,6 +24,11 @@ export function symbolsOf(q: string, terms: readonly string[]): string[] {
   if (terms.includes("exchange rate")) return words.filter(isIso4217Alpha3).map((w) => w.toLowerCase());
   if (terms.includes("token price")) return words.filter(isTicker).map((w) => w.toLowerCase());
   return [];
+}
+
+/** 為替の文の通貨と安定通貨（小文字）。掲載の URL の組と比べる時だけ使う。 */
+export function currenciesOf(q: string, terms: readonly string[]): string[] {
+  return terms.includes("exchange rate") ? upperWords(q).filter((w) => isIso4217Alpha3(w) || STABLE.has(w)).map((w) => w.toLowerCase()) : [];
 }
 
 /** 銘柄 1 つと price だけでできた文か。 */
