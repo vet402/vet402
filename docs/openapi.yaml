@@ -4321,11 +4321,11 @@ paths:
         Key-less REST read of alternative listings for the same use as a pasted https URL
         or a job in plain words. Returns up to three sellers that passed the delivery rule, or up to
         `limit` (1 to 10) when it is sent.
-        The handler keeps listings that fit the job and orders them by that fit, then by the
-        Wilson 95% lower bound, then by deliveries, then by the latest paid test. One store read
+        The handler keeps listings that fit the job and orders them by that fit and the URL path, then by how many symbols, then other words, of `q` it
+        holds, then by the Wilson 95% lower bound, then by deliveries, then by the latest paid test. One store read
         per use word applies the 80% delivered cutoff and takes a pool by Wilson lower bound
         before that ranking. A job that names a listed use, such as news or exchange rate, takes one
-        read instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`
+        read instead, on the URL path, of up to 500 listings. An exchange rate job also reads currency pairs in URL queries. MCP `find_x402_sellers`
         uses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the
         tool `limit`). Exactly one of `url` or `q` is required. Unknown or
         duplicate query names are 400 `invalid_query` with `allowed` and `not_read`, whose `did_you_mean` names the parameter to send for
@@ -4546,7 +4546,7 @@ paths:
                 more_sellers_urls: ["https://api.example.com/v1/forecast"]
                 rule: >-
                   Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered
-                  by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid
+                  by fit and URL path, then by how many of your symbols, then other words, they hold, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid
                   test, and at most 2 are returned.
                 rule_url: https://vet402.com/observatory/methodology#find-ranking
                 method_url: https://vet402.com/observatory/methodology#find-ranking
@@ -12840,7 +12840,7 @@ components:
           type: array
           items: { type: string }
           description: |
-            Words in q that no use was read from and no row has. They leave no seller out. match on a row lists the words it has.
+            Words of q with no use that the first row does not have. They leave no seller out. match on a row lists the words it has.
         query_terms_note: { type: string }
         closest_jobs: { type: array, items: { type: string } }
         untested:
@@ -12937,7 +12937,8 @@ components:
                 properties:
                   payments: { type: integer }
                   wallets: { type: integer }
-              match: { type: array, items: { type: string }, description: "Words of q in the URL path or description of this row. not_matched has words of q that are in neither. url_adds has words the URL joins to a word of your job, such as leetspeak in leetspeak-translator. Not on GET /api/v1/paid/find." }
+              match: { type: array, items: { type: string }, description: "Words of q in the URL path, URL query, description or vet402 use tags of this row. not_matched has words of q that are in none of them. url_adds has words the URL joins to a word of your job, such as leetspeak in leetspeak-translator. Not on GET /api/v1/paid/find." }
+              pair: { type: string, description: "For an exchange rate job, the currency pair in the URL query of this row, such as USDT/NGN. Not on GET /api/v1/paid/find." }
               match_note: { type: string }
               not_matched: { type: array, items: { type: string } }
               url_adds: { type: array, items: { type: string } }

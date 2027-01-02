@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { FX_PAIR_URL } from "@/lib/find/fx-pair";
 import { deliveredPredicate, settledResultUnseenPredicate } from "@/lib/observatory/delivery";
 import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
 import { withFilledDescriptions } from "@/lib/discovery-api/description-fill";
@@ -67,6 +68,8 @@ export type FindAlternativesReadContext = {
   payWithActive?: boolean;
   /** A listed use: match this expression on the path instead of the like word (topics.ts pathRegexOfUse). Reads PAY_WITH_POOL_SIZE rows. */
   pathRegex?: string;
+  /** With pathRegex: also read listings whose URL query names a currency pair (fx-pair.ts). */
+  fxPairInUrl?: true;
 };
 
 export class CapabilityTagsTableMissingError extends Error {
@@ -136,6 +139,10 @@ const CAPABILITY_TAGS_SELECT = sql.raw(`COALESCE((
              WHERE t.endpoint_id = ranked.id
            ), '{}'::text[]) AS capability_tags`);
 
+/** 用途の名指しの読み。為替だけは、道に語が無く query に通貨の組がある掲載も読む。 */
+export const listedUseSql = (pathRegex: string, fxPairInUrl?: true) =>
+  fxPairInUrl ? sql`(e.resource_key ~* ${pathRegex}::text OR e.resource_url ~* ${FX_PAIR_URL}::text)` : sql`e.resource_key ~* ${pathRegex}::text`;
+
 export function findAlternativesSql(
   like: string,
   opts: FindAlternativesOpts,
@@ -143,7 +150,7 @@ export function findAlternativesSql(
 ) {
   const { limit, minDeliveredPct, windowDays, pathRegex } = opts;
   const matches = pathRegex
-    ? sql`e.resource_key ~* ${pathRegex}::text`
+    ? listedUseSql(pathRegex, opts.fxPairInUrl)
     : sql`(e.resource_key ILIKE ${like}::text OR e.description ILIKE ${like}::text)`;
   const tagsSelect = includeCapabilityTags ? sql`, ${CAPABILITY_TAGS_SELECT}` : sql``;
   return sql`
