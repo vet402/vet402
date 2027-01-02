@@ -18,7 +18,7 @@ export const FIND_WINDOW_DAYS = 30;
 /** 30 日に候補が 1 つも無い時だけ、無料の find が 1 回読む広い窓。 */
 export const FIND_FALLBACK_WINDOW_DAYS = 90;
 export const FIND_WINDOW_NOTE_90 =
-  "No seller for this job passed in the last 30 days, so these rows come from paid tests 30 to 90 days ago. Call the URL once without paying and check it again before you pay.";
+  "No seller for this job could be listed from the last 30 days, so these rows come from paid tests 30 to 90 days ago. Call the URL once without paying and check it again before you pay.";
 
 const WILSON_Z = 1.96;
 

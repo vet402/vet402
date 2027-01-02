@@ -6,7 +6,7 @@ import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import type { QueryRoute } from "@/lib/api/query-fault";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { listingPriceUsd, PAY_WITH_PRICE_NOTE, payWithPriceUsd } from "@/lib/find/price-usd";
+import { listingPriceUsd, payWithPriceUsd } from "@/lib/find/price-usd";
 import { fitInputFirst, inputNote, priceNote } from "@/lib/find/input-fit";
 import { listingFit } from "@/lib/find/fit";
 import type { FoundListing } from "@/lib/mcp/reads";
@@ -26,33 +26,26 @@ import {
   FIND_WINDOW_DAYS,
   FIND_WINDOW_NOTE_90,
   findJudgedAttempts,
-  rankFindAlternatives,
   wilsonLower,
   WILSON_MEANING,
 } from "./rank";
 import { findMayUseFallbackWindow, runFindRankPass } from "@/lib/find/find-rank-pass";
 import {
-  type LeftOutCounts,
   parseCallFilter,
   payAssetForMaxUsd,
   emptyLeftOut,
   type CallFilterActive,
 } from "./call-filter";
-import { deliveredOn, listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
-import { paidShownCheck, shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
+import { deliveredOn, listingDetailsOrEmpty, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
+import { paidShownCheck, shownCheck, shownOthers, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, type FindRowsChecker } from "./find-checks";
 import { fewerThanLimit, filteredOut, FIND_HOW_TO_USE, FIND_HOW_TO_USE_PAY, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import { payFilterMessage } from "./pay-filter-help";
 import {
   parsePayWith,
-  payPickOf,
-  rankPayable,
   payWithPublicFields,
   payWithSummary,
-  readPayWithRecords,
   type PayWith,
   type PayWithReader,
-  type PlainGetRankOpts,
-  type PayWithRecord,
 } from "./pay-with";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
@@ -101,7 +94,6 @@ import {
   ProtectTermsFindUnavailableError,
   protectTermsFindNoMatchBody,
   protectTermsFindUnavailableBody,
-  type ProtectTermsFindPreview,
 } from "@/lib/protect-terms/find-filter";
 import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
 import type { Db } from "@/lib/find/reads";

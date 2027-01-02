@@ -264,3 +264,10 @@ test("90 日を読み直すのは、絞り込みの無い無料の仕事の文�
   assert.equal(may(), true);
   for (const over of [{ short: false }, { basis: "url" }, { pay: {} }, { call: {} }, { filter: true }, { block: 1 }, { phrase: true }, { rows: 1 }]) assert.equal(may(over), false, JSON.stringify(over));
 });
+
+test("J16 company beside words of a financial statement is company financials, and brings in no other added use", () => {
+  for (const q of ["company financials", "company balance sheet", "company cash flow", "company income statement", "company fundamental", "company whale financials", "company liquidity pool financials"]) {
+    assert.deepEqual(termsOfJob(q), ["company financials"], q);
+  }
+  for (const q of ["company info", "company whale", "company liquidity pool"]) assert.deepEqual(termsOfJob(q), ["company"], q);
+});

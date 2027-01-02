@@ -320,6 +320,8 @@ function reservedTokenPriceIndices(tokens: string[]): Set<number> {
 
 /** 後から足した用途。今までの用途か動作が 1 つでも読めた文では使わない（読み方を変えない）。 */
 const ADDED_USES: ReadonlySet<string> = new Set(["company financials", "liquidity pool", "smart money"]);
+/** company と読めた文を読み直す時に見ない用途。残る company financials が見つかれば、広い方の company と置き換える。 */
+const COMPANY_REREAD_SKIPS: ReadonlySet<string> = new Set(["company", "liquidity pool", "smart money"]);
 
 function findUseSpans(tokens: string[], reserved: Set<number>, skip?: ReadonlySet<string>): UseSpan[] {
   const consumed = new Set<number>(reserved);
@@ -505,8 +507,8 @@ function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
   if (before.terms.length === 0) return parseWith(tokens, loneWords);
   // 「company financials」だけは、今まで company としか読めていなかったので、広い方の語を置き換える。
   if (before.terms.length > 1 || before.terms[0] !== "company") return before;
-  const all = parseWith(tokens, loneWords);
-  return all.uses.some((u) => u.key === "company financials") ? all : before;
+  const wider = parseWith(tokens, loneWords, COMPANY_REREAD_SKIPS);
+  return wider.uses.some((u) => u.key === "company financials") ? wider : before;
 }
 
 function parseWith(tokens: string[], loneWords: boolean, skip?: ReadonlySet<string>): ParsedJob {
