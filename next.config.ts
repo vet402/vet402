@@ -157,6 +157,12 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       { source: "/contact", destination: "/legal/notice#contact", permanent: true },
+      // 2027-01-03: Longer names that visitors type for the same pages. Each returned 404 in the request log.
+      { source: "/contact-us", destination: "/legal/notice#contact", permanent: true },
+      { source: "/support", destination: "/legal/notice#contact", permanent: true },
+      { source: "/terms-of-service", destination: "/legal/terms", permanent: true },
+      { source: "/privacy-policy", destination: "/legal/privacy", permanent: true },
+      { source: "/about-us", destination: "/about", permanent: true },
       // 2026-11-27 SEO: /erc8004 (no hyphen) is how the standard is often typed and it returned 404.
       // The canonical page is /erc-8004 and will not move, so 308.
       { source: "/erc8004", destination: "/erc-8004", permanent: true },
