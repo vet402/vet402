@@ -93,7 +93,11 @@ test("summary.next of pay names the tool for a person to sign, on Base only", ()
   const on = (n: string) => beforePaySummary({ ...base, verified_terms: { ...terms(n), asset: sent(n).asset } } as never, { sent: sent(n) });
   assert.equal(on(BASE!).do, "pay");
   assert.match(on(BASE!).next, /use the payment approval tool at https:\/\/vet402\.com\/mcp/);
-  assert.match(on(BASE!).next, /safePay in the npm package @vet402\/sdk .*https:\/\/vet402\.com\/docs\/safe-pay\.md/);
+  assert.ok(on(BASE!).next.includes('use safePay in the npm package @vet402/sdk. It compares the 402 with vet402\'s record again and signs at most one payment per call. With fallback: "off" it pays this URL or nobody: https://vet402.com/docs/safe-pay.md.'));
+  const otherAsset = "0x60a3e35cc4ba33e8699b11cfa08cb3788595954c";
+  const euro = beforePaySummary({ ...base, verified_terms: { ...terms(BASE!), asset: otherAsset } } as never, { sent: { ...sent(BASE!), asset: otherAsset } });
+  assert.equal(euro.do, "pay");
+  assert.doesNotMatch(euro.next, /safePay/);
   assert.equal(on(CELO!).do, "pay");
   assert.doesNotMatch(on(CELO!).next, /approval tool|safePay/);
 });
