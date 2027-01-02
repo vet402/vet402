@@ -24,19 +24,12 @@ const ALLOWED_QUERY = ["url", "method", "network"] as const;
 const INVALID_NETWORK_MESSAGE =
   "network must be a CAIP-2 id or a published slug such as base or celo. Example: ?network=base";
 
-function parseByResourceNetworkQuery(
-  sent: boolean,
-  raw: string | null,
-): { ok: true; caip2: string } | { ok: false } | { ok: true; caip2: null } {
-  if (!sent) return { ok: true, caip2: null };
-  if (raw === null || raw.trim() === "") return { ok: false };
-  const trimmed = raw.trim();
-  const caip = toCaip2(trimmed);
-  const chain = caip ?? trimmed;
-  if (!isKnownNetworkFilterInput(trimmed) && !isKnownNetworkFilterInput(chain)) return { ok: false };
-  const echo = toCaip2(chain) ?? chain;
-  if (!isKnownNetworkFilterInput(echo)) return { ok: false };
-  return { ok: true, caip2: echo };
+/** 送られていなければ undefined、読めなければ null、読めれば CAIP-2。 */
+function askedNetwork(q: URLSearchParams): string | null | undefined {
+  const raw = q.get("network");
+  if (raw === null) return undefined;
+  const chain = toCaip2(raw.trim()) ?? raw.trim();
+  return isKnownNetworkFilterInput(chain) ? chain : null;
 }
 
 export const dynamic = "force-dynamic";
@@ -57,10 +50,8 @@ export async function GET(request: NextRequest) {
   const methodRaw = request.nextUrl.searchParams.get("method");
   const methodHint = methodRaw && methodRaw.trim() !== "" ? bazaarCatalogProbeMethod(methodRaw) : null;
 
-  const networkSent = request.nextUrl.searchParams.has("network");
-  const networkRaw = request.nextUrl.searchParams.get("network");
-  const networkParsed = parseByResourceNetworkQuery(networkSent, networkRaw);
-  if (!networkParsed.ok) {
+  const network = askedNetwork(request.nextUrl.searchParams);
+  if (network === null) {
     return NextResponse.json(errorBody({ error: "invalid_network", message: INVALID_NETWORK_MESSAGE }), {
       status: 400,
       headers: gate.headers,
@@ -73,7 +64,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const hit = await readBazaarDeliveryByResourceUrl(db, urlRaw.trim(), methodHint, networkParsed.caip2);
+    const hit = await readBazaarDeliveryByResourceUrl(db, urlRaw.trim(), methodHint, network);
     if (!hit) {
       return NextResponse.json(errorBody({ error: "invalid_url", message: "url must be an absolute https URL. Example: ?url=https%3A%2F%2Fapi.exa.ai%2Fsearch" }), { status: 400, headers: gate.headers });
     }
@@ -81,7 +72,7 @@ export async function GET(request: NextRequest) {
       {
         url: hit.canonicalUrl,
         delivery: hit.delivery,
-        ...(networkParsed.caip2 !== null ? { network: networkParsed.caip2 } : {}),
+        ...(network === undefined ? {} : { network }),
         ...bazaarDeliveryEnvelope(hit.snapshot),
         disclaimer: PUBLIC_DISCLAIMER,
       },
