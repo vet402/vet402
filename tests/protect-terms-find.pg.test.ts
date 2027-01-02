@@ -15,6 +15,8 @@ import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const FIXED_NOW_MS = Date.UTC(2027, 0, 20, 12, 0, 0);
+/** 試験が Date.now を FIXED_NOW_MS に差し替えるので、SQL の日時も同じ基準に揃える（DB の now() だけが進むと 30 日シフトで落ちる）。 */
+const fixedAt = (msAgo = 0) => new Date(FIXED_NOW_MS - msAgo);
 const TOKEN = BASE_USDC_ADDRESS.toLowerCase();
 const HASH_OK = `0x${"ab".repeat(32)}`;
 /** The options of the free GET /api/v1/find. The paid find does not read the terms. */
@@ -179,7 +181,7 @@ if (!TEST_DB) {
           '10000',
           ${`Weather forecast API endpoint number ${n} for protect find subsequence test.`},
           'active', ${c.url}, ${rid}, ${eh},
-          now() - (${n % 5} || ' hours')::interval
+          ${fixedAt((n % 5) * 3_600_000).toISOString()}::timestamptz
         )`);
     }
 
@@ -207,7 +209,7 @@ if (!TEST_DB) {
     await db.execute(sql`
       INSERT INTO x402_l1_purchases (endpoint_id, attempted_at, status, network, http_status_paid, payload_non_empty, tx_hash, spent_units, amount_units)
       SELECT e.id,
-        now() - (g.i || ' hours')::interval,
+        ${fixedAt(0).toISOString()}::timestamptz - (g.i || ' hours')::interval,
         CASE WHEN g.i <= 12 THEN 'settled' ELSE 'settle_failed' END,
         'eip155:8453',
         CASE WHEN g.i <= 12 THEN 200 ELSE 500 END,
@@ -242,7 +244,7 @@ if (!TEST_DB) {
         'pt-ok.example.com',
         '1000000', 'pass', '[]'::jsonb,
         '0x' || lpad('5', 64, 'f'), null,
-        now(), false, 'kid1', '0xab', '{}'
+        ${fixedAt().toISOString()}::timestamptz, false, 'kid1', '0xab', '{}'
       )`);
     for (const row of idRows) {
       const spec = special[row.host];
@@ -384,6 +386,8 @@ if (!TEST_DB) {
   });
 
   test("find: one protect filter pass uses bounded L0 and snapshot reads", async () => {
+    const realNow = Date.now;
+    Date.now = () => FIXED_NOW_MS;
     const { sql } = await import("drizzle-orm");
     const { getDb } = await import("@/lib/db/client");
     const { filterFindListingsByProtectTerms, findListingVerdict } = await import("@/lib/protect-terms/find-filter");
@@ -414,7 +418,7 @@ if (!TEST_DB) {
         accepting_new = true, as_of = ${sec - 60}, valid_until = ${sec + 1200},
         items = ${JSON.stringify(items)}::jsonb,
         origin_trust = '{"https://pt-ok.example.com":"ALLOW"}'::jsonb,
-        last_success_at = now(), fail_streak = 0 WHERE id = 1`);
+        last_success_at = ${fixedAt().toISOString()}::timestamptz, fail_streak = 0 WHERE id = 1`);
     setEnv("PROTECT_TERMS_ENABLED", "true");
     setEnv("PROTECT_TERMS_FETCH_ENABLED", "true");
     resetProtectTermsReadCacheForTests();
@@ -445,7 +449,7 @@ if (!TEST_DB) {
     };
     (db as { execute: typeof db.execute }).execute = wrapped as typeof db.execute;
 
-  try {
+    try {
       const pass = await filterFindListingsByProtectTerms(
         listings,
         FIXED_NOW_MS,
@@ -454,14 +458,17 @@ if (!TEST_DB) {
       );
       assert.ok(pass.ok, JSON.stringify(pass));
       assert.deepEqual(pass.listings.map((l) => l.url), ["https://pt-ok.example.com/api"]);
+      assert.equal(l0Sql, 1);
+      assert.equal(snapSql, 1);
     } finally {
       (db as { execute: typeof db.execute }).execute = origExecute;
+      Date.now = realNow;
     }
-    assert.equal(l0Sql, 1);
-    assert.equal(snapSql, 1);
   });
 
   test("a snapshot of another shape adds no field and keeps the check answer", async () => {
+    const realNow = Date.now;
+    Date.now = () => FIXED_NOW_MS;
     const { sql } = await import("drizzle-orm");
     const { getDb } = await import("@/lib/db/client");
     const { attachProtectTermsToCheck } = await import("@/lib/protect-terms/attach");
@@ -478,10 +485,14 @@ if (!TEST_DB) {
       nowMs: FIXED_NOW_MS,
     };
     const body = { recommendation: "ALLOW" };
-    resetProtectTermsReadCacheForTests();
-    assert.ok("protect_terms" in (await attachProtectTermsToCheck(body, input)), "control: the field is there");
-    await db.execute(sql`UPDATE protect_terms_snapshot SET items = '[{"origin":"https://pt-ok.example.com"}]'::jsonb WHERE id = 1`);
-    resetProtectTermsReadCacheForTests();
-    assert.deepEqual(await attachProtectTermsToCheck(body, input), body);
+    try {
+      resetProtectTermsReadCacheForTests();
+      assert.ok("protect_terms" in (await attachProtectTermsToCheck(body, input)), "control: the field is there");
+      await db.execute(sql`UPDATE protect_terms_snapshot SET items = '[{"origin":"https://pt-ok.example.com"}]'::jsonb WHERE id = 1`);
+      resetProtectTermsReadCacheForTests();
+      assert.deepEqual(await attachProtectTermsToCheck(body, input), body);
+    } finally {
+      Date.now = realNow;
+    }
   });
 }
