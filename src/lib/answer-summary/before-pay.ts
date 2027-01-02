@@ -356,7 +356,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     canonicalNetworkId(sent.network!) === canonicalNetworkId(input.verified_terms.network)
       ? "The network, pay_to and asset you sent match this record"
       : "vet402 has a delivered purchase to this pay_to on the network you sent";
-  return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit, if the terms you sent are from the 402 the seller returned to you. Terms copied from a vet402 answer are a past purchase.${canonicalNetworkId(sent.network!) === "eip155:8453" ? ` ${PERSON_SIGNS}` : ""} ${AFTER}` };
+  return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit, if the terms you sent are from the 402 the seller returned to you. Terms copied from find_x402_sellers or verified_terms are those of a past purchase.${canonicalNetworkId(sent.network!) === "eip155:8453" ? ` ${PERSON_SIGNS}` : ""} ${AFTER}` };
 }
 
 export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions = {}): AnswerSummary {

@@ -146,7 +146,7 @@ test("check: 過去の記録と今する事を普通の文で言い、ほかの�
 test("check: 払ってよい時も、送られた条件が店の返した 402 の物である事を条件にする", () => {
   const s = beforePaySummary(record(), { sent: { network: "base", pay_to: SELLER, asset: USDC, amount: "7000" } });
   assert.equal(s.do, "pay");
-  assert.match(s.next, /^Pay this one offer, under your own limit, if the terms you sent are from the 402 the seller returned to you\. Terms copied from a vet402 answer are a past purchase\. /);
+  assert.match(s.next, /^Pay this one offer, under your own limit, if the terms you sent are from the 402 the seller returned to you\. Terms copied from find_x402_sellers or verified_terms are those of a past purchase\. /);
 });
 
 test("短い答え: 網の番号・資産・402 と同じ桁の額を 1 行で言い、クエリは記録に入らないと言う", () => {
