@@ -109,6 +109,7 @@ test("an asset sent by name is never a match, and a higher amount is still held"
     const high = ask({ asset, amount: "5000000" });
     assert.equal(high.do, "ask_user");
     assert.match(high.answer, /^Hold this payment\. You sent the asset by name\. Read as the USDC of the last delivered purchase, the amount is higher\. /);
+    assert.equal(high.next, "Hold the payment and ask the person. Call again with the asset address written in the 402 you hold. verified_terms.asset is the one vet402 paid with. If they differ, do not pay.");
     for (const amount of ["2000", "1", "0"]) {
       const same = ask({ asset, amount });
       assert.equal(same.do, "compare_first", amount);

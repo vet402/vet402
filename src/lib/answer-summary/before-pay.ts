@@ -366,9 +366,10 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   if (why.length > 0 || vs === "not_compared") {
     const named = assetSentByName(input.verified_terms, sent);
     if (named !== null) {
+      const again = "Call again with the asset address written in the 402 you hold. verified_terms.asset is the one vet402 paid with. If they differ, do not pay.";
       return amountVs(input, { ...sent, asset: input.verified_terms.asset }) === "higher"
-        ? { answer: `${HOLD_LEAD} You sent the asset by name. Read as the ${named} of the last delivered purchase, the amount is higher. ${allow}`, do: "ask_user", next: `The recipient matches and the price went up. ${HOLD}` }
-        : { answer: `Compare the 402 first. You sent the asset by name, and any token can carry a name. ${allow}`, do: "compare_first", next: "Call again with the asset address written in the 402 you hold. verified_terms.asset is the one vet402 paid with. If they differ, do not pay." };
+        ? { answer: `${HOLD_LEAD} You sent the asset by name. Read as the ${named} of the last delivered purchase, the amount is higher. ${allow}`, do: "ask_user", next: `${HOLD} ${again}` }
+        : { answer: `Compare the 402 first. You sent the asset by name, and any token can carry a name. ${allow}`, do: "compare_first", next: again };
     }
     return { answer: `Compare the 402 first. The asset you sent is not the asset of its last delivered purchase. ${allow}`, do: "compare_first", next: "Compare the asset and amount of the 402 you hold with verified_terms. If they differ, do not pay." };
   }
