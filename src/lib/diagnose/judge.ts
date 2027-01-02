@@ -611,6 +611,11 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
   }, shown);
 }
 
+/** Every accept from the 402 challenge diagnose chose (before payable filters). */
+export function challengeAccepts(input: PayChallengeSlice): ParsedAccept[] {
+  return payChallengeChosen(input)?.accepts ?? [];
+}
+
 /** Payable accepts from the same 402 challenge judge uses (for approval Base pick, not cheapest rail). */
 export function challengeAcceptsForPay(
   input: Pick<JudgeInput, "httpStatus" | "headers" | "bodyText" | "requestedUrl" | "readiness">,

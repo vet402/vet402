@@ -76,6 +76,7 @@ test("unread is asked for again in its turn, and never counted", () => {
   const p = plan({ terms: "unread", receipts: { issued: false, changed_at_ms: 0 } });
   assert.deepEqual([p.of("terms"), p.of("protect"), p.of("receipts"), p.of("test_buy"), p.next], [["unread", "unread"], ["unread", "unread"], ["blocked", "needs_terms"], ["unread", "unread"], { part: "terms", action: "read_again" }]);
   assert.deepEqual(plan({ invoices: "unread", protect: protect({ registered: false }) }).next, { part: "protect", action: "do" });
+  assert.deepEqual(plan({ receipts: "unread", invoices: "unread", test_buy: null }).next, { part: "test_buy", action: "do" }, "an unread part does not hide the purchase to ask for");
 });
 
 test("parts that are not open or were skipped are passed over", () => {
@@ -162,7 +163,9 @@ test("property: 5,000 random shops", () => {
       const { part, action } = r.next;
       const at = r.steps.findIndex((s) => s.part === part);
       assert.equal(r.steps[at].state, action === "do" ? "todo" : "unread");
-      assert.ok(r.steps.slice(0, at).every((s) => ["done", "not_open", "blocked"].includes(s.state)));
+      assert.ok(r.steps.slice(0, at).every((s) => s.state !== "todo" && (action === "do" || s.state !== "unread")));
+      if (action === "read_again") assert.ok(r.steps.every((s) => s.state !== "todo"));
+      if (r.steps[0].state !== "done") assert.equal(part, "terms", "nothing else comes before the terms");
     }
   }
   assert.ok(ends > 50, String(ends));
