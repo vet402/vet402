@@ -89,6 +89,40 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "business_days"
   ]
  },
+ "company financials": {
+  "ask": [
+   "company_financials",
+   "financials",
+   "income_statement",
+   "balance_sheet",
+   "cash_flow",
+   "10_k",
+   "10_q",
+   "fundamental"
+  ],
+  "path": [
+   "company_financials",
+   "company-financials",
+   "edgar_company_facts",
+   "edgar-company-facts",
+   "sec_edgar_xbrl",
+   "xbrl",
+   "financial_document"
+  ],
+  "describes": "income statement|balance sheet|cash flow|company financial|fundamental|10-k|10-q|xbrl.{0,40}financial",
+  "not_path": [
+   "wallet",
+   "balance",
+   "token",
+   "stock_quote",
+   "stock_price",
+   "stock",
+   "filings",
+   "sec_filings",
+   "edgar_13f",
+   "ipo"
+  ]
+ },
  "crypto price": {
   "ask": [
    "crypto_price",
@@ -386,6 +420,28 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
   "describes": "job",
   "not_path": []
  },
+ "liquidity pool": {
+  "ask": [
+   "liquidity_pool",
+   "liquidity_pools",
+   "trending_pool",
+   "trending_pools",
+   "dex_pool",
+   "dex_pools"
+  ],
+  "path": [
+   "dex_pool",
+   "dex-pool",
+   "liquidity_pool",
+   "token_liquidity",
+   "dex-pool-liquidity"
+  ],
+  "describes": "liquidity pool|dex pool|trending.{0,20}pool|pool liquidity",
+  "not_path": [
+   "swimming",
+   "exit"
+  ]
+ },
  "markdown": {
   "ask": [
    "markdown"
@@ -537,6 +593,31 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
   ],
   "describes": "screenshot",
   "not_path": []
+ },
+ "smart money": {
+  "ask": [
+   "smart_money",
+   "smart_money_flow",
+   "smart_money_flows",
+   "money_flow",
+   "money_flows",
+   "whale",
+   "whale_flow",
+   "whale_feed"
+  ],
+  "path": [
+   "whale_flow",
+   "whale-flow",
+   "whale_alert",
+   "whale-alert",
+   "money_flow",
+   "smart_money"
+  ],
+  "describes": "smart money|money flow|whale",
+  "not_path": [
+   "smart_contract",
+   "contract"
+  ]
  },
  "sec filing": {
   "ask": [
@@ -774,6 +855,7 @@ export const KNOWN_JOBS: readonly string[] = [
   "bonding curve",
   "chat model",
   "company",
+  "company financials",
   "convert",
   "crypto price",
   "cve",
@@ -795,6 +877,7 @@ export const KNOWN_JOBS: readonly string[] = [
   "instagram",
   "ip address",
   "jobs",
+  "liquidity pool",
   "markdown",
   "news",
   "nft",
@@ -809,6 +892,7 @@ export const KNOWN_JOBS: readonly string[] = [
   "screenshot",
   "search",
   "sec filing",
+  "smart money",
   "sentiment",
   "speech",
   "stock price",

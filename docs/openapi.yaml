@@ -12899,11 +12899,18 @@ components:
               price_note: { type: string }
               network: { type: string, nullable: true }
               delivered_on_pay_network_30d: { type: integer, description: "Delivered paid tests on the chain in pay_network. Present with pay_network." }
-              delivered_30d: { type: integer, description: "Delivered paid tests on every chain." }
+              delivered_30d: { type: integer, description: "Delivered paid tests on every chain in 30 days." }
+              delivered_90d: { type: integer, description: "Present when window_days is 90. The last paid test of such a row is at least 30 days old." }
+              paid_attempts_90d: { type: integer, description: "Present when window_days is 90." }
+              result_unseen_90d: { type: integer, description: "Present when window_days is 90." }
+              delivered_by_network_90d:
+                type: object
+                additionalProperties: { type: integer }
+                description: delivered_90d per chain, as CAIP-2 ids. Present when window_days is 90 and it could be read.
               delivered_by_network:
                 type: object
                 additionalProperties: { type: integer }
-                description: delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read.
+                description: delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read, and when window_days is 90.
               paid_attempts_30d: { type: integer }
               result_unseen_30d: { type: integer, description: "Settled paid requests whose result vet402 did not see. They answered 202 Accepted or gave no HTTP answer. Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
               delivered_rate: { type: string }
@@ -12982,10 +12989,13 @@ components:
           description: How rows are chosen and ordered. One sentence. With explain=1, the full rule.
         rule_url: { type: string, format: uri, description: The page with the full rule. }
         method_url: { type: string, format: uri }
-        window_days: { type: integer }
+        window_days: { type: integer, description: "30, or 90 when the 30-day list was empty. On GET /api/v1/find only, when no filter was set, BLOCK removed no seller and the 90-day read found a seller." }
+        window_note:
+          type: string
+          description: Present when window_days is 90.
         rate_formula:
           type: string
-          description: "Wilson 95% lower-bound formula version. v1.1-wilson95 (since rules 2026-12-08.1) uses paid_attempts_30d minus result_unseen_30d as the denominator. v1.0-wilson95 used paid_attempts_30d."
+          description: "Wilson 95% lower-bound formula version. v1.1-wilson95 (since rules 2026-12-08.1) uses paid_attempts_30d minus result_unseen_30d as the denominator, and the _90d fields when window_days is 90. v1.0-wilson95 used paid_attempts_30d."
         rules_version:
           type: string
           description: "Decision rules version for the ranking cutoff."

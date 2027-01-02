@@ -53,6 +53,8 @@ export type FindListing = {
 };
 
 export type FindAlternativesReadContext = {
+  /** Override the delivery window (days). Free find uses 90 only after an empty 30-day pool. */
+  windowDays?: number;
   /** When true and the tag table is missing, read fails instead of omitting tags from SQL. */
   requireCapabilityTagsTable?: boolean;
   /** When true, SQL reads operator tags even if the tag table is not required for filtering. */

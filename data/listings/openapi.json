@@ -3965,14 +3965,25 @@
                   "type": "object"
                 },
                 "delivered_30d": {
-                  "description": "Delivered paid tests on every chain.",
+                  "description": "Delivered paid tests on every chain in 30 days.",
+                  "type": "integer"
+                },
+                "delivered_90d": {
+                  "description": "Present when window_days is 90. The last paid test of such a row is at least 30 days old.",
                   "type": "integer"
                 },
                 "delivered_by_network": {
                   "additionalProperties": {
                     "type": "integer"
                   },
-                  "description": "delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read.",
+                  "description": "delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read, and when window_days is 90.",
+                  "type": "object"
+                },
+                "delivered_by_network_90d": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "description": "delivered_90d per chain, as CAIP-2 ids. Present when window_days is 90 and it could be read.",
                   "type": "object"
                 },
                 "delivered_on_pay_network_30d": {
@@ -4042,6 +4053,10 @@
                   "type": "object"
                 },
                 "paid_attempts_30d": {
+                  "type": "integer"
+                },
+                "paid_attempts_90d": {
+                  "description": "Present when window_days is 90.",
                   "type": "integer"
                 },
                 "pay_with": {
@@ -4139,6 +4154,10 @@
                 },
                 "result_unseen_30d": {
                   "description": "Settled paid requests whose result vet402 did not see. They answered 202 Accepted or gave no HTTP answer. Out of the delivered-rate denominator since rate_formula v1.1-wilson95.",
+                  "type": "integer"
+                },
+                "result_unseen_90d": {
+                  "description": "Present when window_days is 90.",
                   "type": "integer"
                 },
                 "seller_description": {
@@ -4386,7 +4405,7 @@
             "type": "string"
           },
           "rate_formula": {
-            "description": "Wilson 95% lower-bound formula version. v1.1-wilson95 (since rules 2026-12-08.1) uses paid_attempts_30d minus result_unseen_30d as the denominator. v1.0-wilson95 used paid_attempts_30d.",
+            "description": "Wilson 95% lower-bound formula version. v1.1-wilson95 (since rules 2026-12-08.1) uses paid_attempts_30d minus result_unseen_30d as the denominator, and the _90d fields when window_days is 90. v1.0-wilson95 used paid_attempts_30d.",
             "type": "string"
           },
           "rule": {
@@ -4423,7 +4442,12 @@
             "type": "string"
           },
           "window_days": {
+            "description": "30, or 90 when the 30-day list was empty. On GET /api/v1/find only, when no filter was set, BLOCK removed no seller and the 90-day read found a seller.",
             "type": "integer"
+          },
+          "window_note": {
+            "description": "Present when window_days is 90.",
+            "type": "string"
           },
           "words_not_used": {
             "description": "Words in q that no use was read from and no row has. They leave no seller out. match on a row lists the words it has.\n",

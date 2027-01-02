@@ -6,7 +6,7 @@ import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import type { QueryRoute } from "@/lib/api/query-fault";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { listingPriceUsd, PAY_WITH_PRICE_NOTE, payWithPriceUsd } from "@/lib/find/price-usd";
+import { listingPriceUsd, payWithPriceUsd } from "@/lib/find/price-usd";
 import { fitInputFirst, inputNote, priceNote } from "@/lib/find/input-fit";
 import { listingFit } from "@/lib/find/fit";
 import type { FoundListing } from "@/lib/mcp/reads";
@@ -19,36 +19,56 @@ import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type
 import { pct1 } from "@/lib/util/pct";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
-import { FIND_LIMIT_MAX, FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower, WILSON_MEANING } from "./rank";
 import {
-  type LeftOutCounts,
+  FIND_FALLBACK_WINDOW_DAYS,
+  FIND_LIMIT_MAX,
+  FIND_MAX_ALTERNATIVES,
+  FIND_WINDOW_DAYS,
+  FIND_WINDOW_NOTE_90,
+  findJudgedAttempts,
+  wilsonLower,
+  WILSON_MEANING,
+} from "./rank";
+import { findMayUseFallbackWindow, runFindRankPass } from "@/lib/find/find-rank-pass";
+import {
   parseCallFilter,
   payAssetForMaxUsd,
   emptyLeftOut,
   type CallFilterActive,
 } from "./call-filter";
-import { deliveredOn, listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
-import { paidShownCheck, shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
+import { deliveredOn, listingDetailsOrEmpty, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
+import { paidShownCheck, shownCheck, shownOthers, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, type FindRowsChecker } from "./find-checks";
 import { fewerThanLimit, filteredOut, FIND_HOW_TO_USE, FIND_HOW_TO_USE_PAY, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import { payFilterMessage } from "./pay-filter-help";
 import {
   parsePayWith,
-  payPickOf,
-  rankPayable,
   payWithPublicFields,
   payWithSummary,
-  readPayWithRecords,
   type PayWith,
   type PayWithReader,
-  type PlainGetRankOpts,
-  type PayWithRecord,
 } from "./pay-with";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor, callWithUnreadable, namedUnmarked, withoutChoiceTotals } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
-import { closestJobsOf, jobOf, jobOfPath, matchNote, queryTermsNote, rowGaps, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
+import {
+  closestJobsOf,
+  jobOf,
+  jobOfPath,
+  matchNote,
+  queryTermsNote,
+  rowGaps,
+  matchWordsOf,
+  moreSellers,
+  phraseJobOf,
+  redactFindInput,
+  searchedAs,
+  unreadWordsOf,
+  wordsInNoRow,
+  WORDS_NOT_USED_NOTE,
+  type ParsedJob,
+} from "./terms";
 
 import {
   allowedFindQueryKeys,
@@ -74,7 +94,6 @@ import {
   ProtectTermsFindUnavailableError,
   protectTermsFindNoMatchBody,
   protectTermsFindUnavailableBody,
-  type ProtectTermsFindPreview,
 } from "@/lib/protect-terms/find-filter";
 import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
 import type { Db } from "@/lib/find/reads";
@@ -113,7 +132,7 @@ export type FindDeps = {
 
 
 export const FIND_USES_RULE =
-  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Summarize is different beside news, stock price, crypto price, bitcoin price, ethereum price, sec filing, company, reddit, tweet, sentiment or the word weather: that word must match in any word order, and summarize only raises the order, unless the job also names pdf, markdown, youtube, transcription or screenshot. A use with to in its name, such as text to speech, is left out when the job names it the other way round. A job of two to five words that names no use matches listings whose URL path or description holds those words together. Within one fit, a listing comes first when a URL path segment is made of words from the job, as /weather is for weather forecast.`;
+  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. Company financials, liquidity pool and smart money are used only when the job names nothing else from these lists. A job that was read as company and that names financials, a balance sheet, a cash flow, an income statement, fundamental, a 10-K or a 10-Q is read as company financials only. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Summarize is different beside news, stock price, crypto price, bitcoin price, ethereum price, sec filing, company, reddit, tweet, sentiment or the word weather: that word must match in any word order, and summarize only raises the order, unless the job also names pdf, markdown, youtube, transcription or screenshot. A use with to in its name, such as text to speech, is left out when the job names it the other way round. A job of two to five words that names no use matches listings whose URL path or description holds those words together. Within one fit, a listing comes first when a URL path segment is made of words from the job, as /weather is for weather forecast.`;
 
 const FIND_RULE_COUNT = "At most three are returned.";
 
@@ -133,8 +152,8 @@ function findRuleFor(limit: number | null): string {
 }
 
 /** 毎回の答えに載せる 1 文。全文は explain=1 で返す（2026-12-28。全文は約 1,000 トークンあり、毎回同じ）。 */
-export function findRuleSummary(limit: number): string {
-  return `Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
+export function findRuleSummary(limit: number, days: number = FIND_WINDOW_DAYS): string {
+  return `Sellers that fit the job and delivered at least 80% of their paid tests in the last ${days} days, ordered by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
 }
 
 /** GET /api/v1/find だけが、3 つとも渡す。有料の検索（/api/v1/paid/find）は渡さず、受ける入力も答えも今までどおり。 */
@@ -145,6 +164,8 @@ export type FindHandlerOptions = {
   completeUrl?: boolean;
   /** rule を 1 文にして rule_url を足し、全文は explain=1 の時だけ返す。 */
   shortRule?: boolean;
+  /** 30 日に 1 件も無い時に 90 日を読む。window_note を出せる GET /api/v1/find だけが渡す。 */
+  lookBack?: boolean;
 };
 
 const FIND_LIMIT_ERROR = `limit must be sent once, as a whole number from 1 to ${FIND_LIMIT_MAX}, for example limit=5. Leave it out to get up to ${FIND_MAX_ALTERNATIVES} sellers.`;
@@ -310,9 +331,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
   const limitField = limit === null ? {} : { limit };
   const cap = limit ?? FIND_MAX_ALTERNATIVES;
   const explain = url.searchParams.get("explain");
-  const ruleFields = !options.shortRule
+  const ruleFields = (days: number = FIND_WINDOW_DAYS) => !options.shortRule
     ? { rule: findRuleFor(limit) }
-    : { rule: explain === "1" ? findRuleFor(limit) : findRuleSummary(cap), rule_url: FIND_METHOD_URL };
+    : { rule: explain !== "1" ? findRuleSummary(cap, days) : `${findRuleFor(limit)}${days === FIND_WINDOW_DAYS ? "" : ` This answer uses the last ${days} days and the _${days}d counts.`}`, rule_url: FIND_METHOD_URL };
 
   // 戻る条件は無料の find だけが読む。有料の find の答えは、旗が入でも変えない。
   const termsOn = options.completeUrl === true && protectTermsDisplayEnabled();
@@ -432,6 +453,8 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     basis = "q";
     input = redactFindInput(q);
     job = jobOf(q);
+    // 記号の順番は無料の答えだけ。有料の答えの並びは変えない。
+    if (!options.shortRule) delete job.symbols;
   }
   // 用途が 1 つも読めない文は、句そのもの（speech to text）を持つ掲載だけを探す。無ければ「読めなかった」と答える。
   const phraseJob = basis === "q" && job.terms.length === 0 ? phraseJobOf(input) : null;
@@ -451,7 +474,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         ...(readJob.terms.length === 0 ? { known_jobs: [...KNOWN_JOBS] } : {}),
         alternatives: [],
         no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
-        ...ruleFields,
+        ...ruleFields(),
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
         rate_formula: FIND_RATE_FORMULA,
@@ -524,112 +547,97 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     // 戻る条件の絞り込みは、上位だけでなく読んだ全部にかける。上位だけで見て「1つも無い」と答えないため。
     const termsFilterActive = termsOn && discovery.options.protectSupportedFilter;
     const askedNetwork = payWith?.network ?? null;
-    let pool = poolBeforeTerms;
-    if (termsFilterActive) {
-      const kept = await filterFindListingsByProtectTerms(poolBeforeTerms, Date.now(), () => BEFORE_VERDICT, askedNetwork);
+    const askedFor = options.shortRule && basis === "q" ? input : null;
+
+    const poolAfterTerms = async (listings: FindListing[]): Promise<FindListing[]> => {
+      if (!termsFilterActive) return listings;
+      const kept = await filterFindListingsByProtectTerms(listings, Date.now(), () => BEFORE_VERDICT, askedNetwork);
       if (!kept.ok && kept.kind === "unavailable") throw new ProtectTermsFindUnavailableError();
-      pool = kept.ok ? kept.listings : [];
-    }
-    const readCap = termsFilterActive ? pool.length : checker ? checkedReadCap(cap) : cap;
-    let ranked = payWith ? null : rankFindAlternatives(pool, excludeUrl, readCap, job, protectRanking);
-    let rankWithout: RankWithout = (blocked) =>
-      rankFindAlternatives(withoutBlocked(pool, blocked), excludeUrl, readCap, job, protectRanking).alternatives;
-    let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
-    let payWithTop: Record<string, unknown> = {};
-    let callFilterTop: Record<string, unknown> = emptyCallFilter;
-    let fitCount = 0;
-    let left: { notPayable?: number; leftOut?: LeftOutCounts } = {};
-    if (payWith) {
-      const reader: PayWithReader =
-        deps.payWithRecords ??
-        ((ids, pw) => {
-          if (!db) throw new Error("find: DATABASE_URL is not configured");
-          return readPayWithRecords(db, ids, pw, FIND_WINDOW_DAYS);
-        });
-      let plainGetOpt: PlainGetRankOpts | null = null;
-      if (callFilter) {
-        const schemaReader: DeclaredSchemaReader =
-          deps.declaredSchemas ??
-          ((ids) => {
-            if (!db) throw new Error("find: DATABASE_URL is not configured");
-            return readDeclaredSchemas(db, ids);
-          });
-        const schemaMap = callFilter.call ? await schemaReader([...new Set(pool.map((s) => s.observatoryId))]) : new Map<string, unknown>();
-        plainGetOpt = {
-          callFilter,
-          schemaFor: (id: string) => schemaMap.get(id),
-        };
-      }
-      const payOpts = {
+      return kept.ok ? kept.listings : [];
+    };
+
+    let deliveryWindowDays = FIND_WINDOW_DAYS;
+    let listingsPool = await poolAfterTerms(poolBeforeTerms);
+    let pass = await runFindRankPass({
+      pool: listingsPool,
+      asOf,
+      excludeUrl,
+      job,
+      cap,
+      payWith,
+      callFilter,
+      protectRanking,
+      termsFilterActive,
+      checker,
+      askedFor,
+      optionsShortRule: options.shortRule === true,
+      emptyCallFilter,
+      db,
+      depsPayWithRecords: deps.payWithRecords,
+      depsDeclaredSchemas: deps.declaredSchemas,
+      depsCheckDeadlineMs: deps.checkDeadlineMs,
+      payWindowDays: deliveryWindowDays,
+    });
+
+    const tryFallback =
+      findMayUseFallbackWindow(
+        options.shortRule === true && options.lookBack === true,
+        basis,
+        payWith,
+        callFilter,
+        discovery.options.filterActive,
+        pass.picked?.excludedBlock,
+        phraseJob !== null,
+        pass.rankedList.length,
+      );
+    if (tryFallback) {
+      deliveryWindowDays = FIND_FALLBACK_WINDOW_DAYS;
+      const winCtx: FindAlternativesReadContext | undefined = readCtx
+        ? { ...readCtx, windowDays: deliveryWindowDays }
+        : { windowDays: deliveryWindowDays };
+      const found90 = await listingsForLikes(likes, deps.findAlternatives, winCtx);
+      const prep90 = await prepareFindListings(found90.listings, discovery, db, registry, termsOn);
+      // 30 日の中で試して落ちた掲載は、古い成功で戻さない。残りの行は、30 日の件数が本当に 0。
+      const freshFrom = Date.parse(found90.fetchedAt) - FIND_WINDOW_DAYS * 86_400_000;
+      const older = prep90.listings.filter((s) => s.lastAttemptAt !== null && Date.parse(s.lastAttemptAt) <= freshFrom);
+      listingsPool = await poolAfterTerms(older);
+      const pass90 = await runFindRankPass({
+        pool: listingsPool,
+        asOf: found90.fetchedAt,
         excludeUrl,
         job,
-        protectRanking,
-        cap: readCap,
+        cap,
         payWith,
-        reader,
-        plainGet: plainGetOpt,
-      };
-      const out = await rankPayable(pool, payOpts);
-      // 支払いの記録は最初に候補の全部を読んである。付け直しでは読み直さない。
-      rankWithout = async (blocked) =>
-        blocked.size === 0
-          ? out.alternatives
-          : (await rankPayable(withoutBlocked(pool, blocked), { ...payOpts, reader: async () => out.records })).alternatives;
-      payRecords = out.records;
-      ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
-      fitCount = out.payable + out.notPayable;
-      payWithTop = { pay_with: { ...payWithSummary(payWith, out.payable, out.notPayable), ...(options.shortRule ? { price_note: PAY_WITH_PRICE_NOTE } : {}) } };
-      left = { notPayable: out.notPayable, ...(callFilter ? { leftOut: out.leftOut } : {}) };
-      if (callFilter) {
-        callFilterTop = { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: out.leftOut, ...(options.shortRule ? { kept: out.kept } : {}) };
-      }
+        callFilter,
+        protectRanking,
+        termsFilterActive,
+        checker,
+        askedFor,
+        optionsShortRule: options.shortRule === true,
+        emptyCallFilter,
+        db,
+        depsPayWithRecords: deps.payWithRecords,
+        depsDeclaredSchemas: deps.declaredSchemas,
+        depsCheckDeadlineMs: deps.checkDeadlineMs,
+        payWindowDays: deliveryWindowDays,
+      });
+      // 90 日でも 0 件なら、30 日の答えを丸ごと返す（90 日側の BLOCK の数や理由を混ぜない）。
+      if (pass90.rankedList.length > 0) pass = pass90;
+      else deliveryWindowDays = FIND_WINDOW_DAYS;
     }
-    // 頼んだ入力（財布の住所など）で並べるのは、無料の答えの語の検索だけ。
-    const askedFor = options.shortRule && basis === "q" ? input : null;
-    const pay = payPickOf(payWith, payRecords, askedFor);
-    let protectPreviews = new Map<string, ProtectTermsFindPreview>();
-    let protectFilterEmpty = false;
-    if (termsFilterActive && ranked) {
-      const ordered = ranked.alternatives;
-      const rowsForCheck = ordered.map((s) => ({
-        observatoryId: s.observatoryId,
-        url: s.url,
-        method: s.method,
-        network: s.network,
-      }));
-      const checks = checker && rowsForCheck.length > 0 ? await checker(rowsForCheck, askedNetwork) : null;
-      const filtered = await filterFindListingsByProtectTerms(
-        ordered,
-        Date.now(),
-        (s) => findListingVerdict(checks?.get(s.observatoryId) ?? null),
-        askedNetwork,
-      );
-      if (!filtered.ok) {
-        if (filtered.kind === "unavailable") throw new ProtectTermsFindUnavailableError();
-        protectFilterEmpty = filtered.kind === "empty";
-        ranked = { ...ranked, alternatives: [] };
-      } else {
-        protectPreviews = filtered.previews;
-        ranked = { ...ranked, alternatives: filtered.listings };
-      }
-      const afterTerms = ranked.alternatives;
-      rankWithout =
-        payWith !== null
-          ? async (blocked) =>
-              blocked.size === 0 ? afterTerms : fitInputFirst(askedFor, withoutBlocked(afterTerms, blocked), pay)
-          : (blocked) => fitInputFirst(askedFor, withoutBlocked(afterTerms, blocked), pay);
-    }
-    const picked = checker ? await readChecks(() => pickChecked(async (blocked) => fitInputFirst(askedFor, await rankWithout(blocked), pay), cap, checker, pay), deps.checkDeadlineMs) : null;
-    const rankedList = picked ? picked.rows : fitInputFirst(askedFor, ranked!.alternatives, pay);
+
+    const { rankedList, picked, payRecords, payWithTop, callFilterTop, fitCount, left, protectFilterEmpty } = pass;
+    let protectPreviews = pass.protectPreviews;
+    const responseAsOf = deliveryWindowDays === FIND_FALLBACK_WINDOW_DAYS ? pass.asOf : asOf;
     const protectTermsNoMatch = protectFilterEmpty ? protectTermsFindNoMatchBody().no_match : null;
     if (termsOn && !termsFilterActive && picked) {
       protectPreviews = await protectPreviewsForRows(rankedList, Date.now(), (s) => findListingVerdict(picked.checks.get(s.observatoryId) ?? null), askedNetwork);
     }
     const protectById = protectPreviews;
     const excludedBlock = picked ? { excluded_block: picked.excludedBlock, checked_not_shown: picked.notShown } : {};
-    if (phraseJob && rankedList.length === 0 && !picked?.excludedBlock && !protectFilterEmpty) return emptyAnswer(asOf);
+    if (phraseJob && rankedList.length === 0 && !picked?.excludedBlock && !protectFilterEmpty) return emptyAnswer(responseAsOf);
     const detailReader: ListingDetailReader | null =
-      deps.listingDetails ?? (db ? (ids) => readListingDetails(db, ids, FIND_WINDOW_DAYS) : null);
+      deps.listingDetails ?? (db ? (ids) => readListingDetails(db, ids, deliveryWindowDays) : null);
     const details = await listingDetailsOrEmpty(detailReader, rankedList.map((s) => s.observatoryId));
 
     const untested = options.shortRule && basis === "q" && !callFilter?.call && !phraseJob && !discovery.options.filterActive && rankedList.length < cap ? await untestedOf(deps, checker, input, job, likes, pathRegex, payWith ? { payWith, maxUsd: callFilter?.maxUsd ?? null } : null) : {};
@@ -660,14 +668,28 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             network: s.network,
             // 払う網を名指しした時は、全部の網の合計より先に、その網の数。
             ...(options.shortRule && payWith && detail ? { delivered_on_pay_network_30d: deliveredOn(detail.deliveredByNetwork, payWith.network) } : {}),
-            delivered_30d: s.delivered30d,
-            ...(detail ? { delivered_by_network: detail.deliveredByNetwork } : {}),
-            paid_attempts_30d: s.paidAttempts30d,
-            result_unseen_30d: s.resultUnseen30d ?? 0,
-            ...(options.shortRule ? { delivered_rate: `${s.delivered30d} of ${judged}` } : {}),
-            delivered_rate_pct: pct1(s.delivered30d, judged),
-            last_paid_test_at: s.lastAttemptAt,
+            ...(deliveryWindowDays === FIND_FALLBACK_WINDOW_DAYS
+              ? {
+                  delivered_30d: 0,
+                  paid_attempts_30d: 0,
+                  result_unseen_30d: 0,
+                  delivered_90d: s.delivered30d,
+                  paid_attempts_90d: s.paidAttempts30d,
+                  result_unseen_90d: s.resultUnseen30d ?? 0,
+                  delivered_rate: `${s.delivered30d} of ${judged} in 90 days`,
+                  delivered_rate_pct: pct1(s.delivered30d, judged),
+                  ...(detail ? { delivered_by_network_90d: detail.deliveredByNetwork } : {}),
+                }
+              : {
+                  delivered_30d: s.delivered30d,
+                  paid_attempts_30d: s.paidAttempts30d,
+                  result_unseen_30d: s.resultUnseen30d ?? 0,
+                  ...(options.shortRule ? { delivered_rate: `${s.delivered30d} of ${judged}` } : {}),
+                  delivered_rate_pct: pct1(s.delivered30d, judged),
+                  ...(detail ? { delivered_by_network: detail.deliveredByNetwork } : {}),
+                }),
             ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
+            last_paid_test_at: s.lastAttemptAt,
             ...(options.shortRule && detail?.lastDeliveredNetwork ? { last_delivered_network: detail.lastDeliveredNetwork } : {}),
             record_url: recordUrlOf(s.observatoryId),
             ...(picked ? { check: (options.shortRule ? shownCheck : paidShownCheck)(picked.checks.get(s.observatoryId)!) } : {}),
@@ -708,19 +730,20 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         ...untested,
         ...excludedBlock,
         ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more, picked.next) : {}),
-        ...(options.shortRule && picked ? fewerThanLimit({ shown: rankedList.length, limit: cap, blocked: picked.excludedBlock, more: picked.more, ...left }) : {}),
-        ...ruleFields,
+        ...(options.shortRule && picked ? fewerThanLimit({ shown: rankedList.length, limit: cap, blocked: picked.excludedBlock, more: picked.more, days: deliveryWindowDays, ...left }) : {}),
+        ...ruleFields(deliveryWindowDays),
         method_url: FIND_METHOD_URL,
-        window_days: FIND_WINDOW_DAYS,
+        window_days: deliveryWindowDays,
+        ...(deliveryWindowDays === FIND_FALLBACK_WINDOW_DAYS ? { window_note: FIND_WINDOW_NOTE_90 } : {}),
         rate_formula: FIND_RATE_FORMULA,
-        rules_version: publicRulesVersion(new Date(asOf)),
-        as_of: asOf,
+        rules_version: publicRulesVersion(new Date(responseAsOf)),
+        as_of: responseAsOf,
         license: FIND_LICENSE,
         ...limitField,
         ...payWithTop,
         ...callFilterTop,
       },
-      { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
+      { headers: withNoindex(successHeaders(responseAsOf, baseHeaders)) },
     );
   } catch (error) {
     if (error instanceof CapabilityTagsTableMissingError) {

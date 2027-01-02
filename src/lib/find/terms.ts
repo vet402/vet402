@@ -1,6 +1,7 @@
 // FIND_ACTIONS、FIND_STANDALONE_OBJECTS、FIND_PAIRED_OBJECTS、foldUseToken、ParsedJob、jobOf、termsOfJob、pathWords、jobOfPath、termsOfUrl。
 import { withoutUrlSecrets } from "@/lib/ids/url-text";
 import { USE_TOPICS } from "@/lib/find/topics";
+import { isTickerPriceOnly, symbolsOf } from "@/lib/find/price-symbols";
 
 const STOP = new Set([
   "api",
@@ -298,6 +299,8 @@ export type ParsedJob = {
   uses: JobUse[];
   /** 文の語（小文字・語形を畳んだ物）。道の語がこの語だけでできた掲載を、同じ合い方の中で上にする（fit.ts）。 */
   words?: string[];
+  /** ISO 4217 か銘柄記号（小文字）。同じ合い方の中で、道か説明に持つ行を先にする。 */
+  symbols?: string[];
   /** 用途が 1 つも読めない文の、句そのもの（speech to text）。道か説明にこの並びがある掲載だけに合う。 */
   phrase?: string;
 };
@@ -315,14 +318,19 @@ function reservedTokenPriceIndices(tokens: string[]): Set<number> {
   return reserved;
 }
 
-function findUseSpans(tokens: string[], reserved: Set<number>): UseSpan[] {
+/** 後から足した用途。今までの用途か動作が 1 つでも読めた文では使わない（読み方を変えない）。 */
+const ADDED_USES: ReadonlySet<string> = new Set(["company financials", "liquidity pool", "smart money"]);
+/** company と読めた文を読み直す時に見ない用途。残る company financials が見つかれば、広い方の company と置き換える。 */
+const COMPANY_REREAD_SKIPS: ReadonlySet<string> = new Set(["company", "liquidity pool", "smart money"]);
+
+function findUseSpans(tokens: string[], reserved: Set<number>, skip?: ReadonlySet<string>): UseSpan[] {
   const consumed = new Set<number>(reserved);
   const spans: UseSpan[] = [];
   let i = 0;
   while (i < tokens.length) {
     let best: { key: string; len: number } | null = null;
     for (const pat of ASK_PATTERNS) {
-      if (i + pat.tokens.length > tokens.length) continue;
+      if (i + pat.tokens.length > tokens.length || skip?.has(pat.key)) continue;
       let ok = true;
       for (let j = 0; j < pat.tokens.length; j++) {
         if (consumed.has(i + j) || tokens[i + j] !== pat.tokens[j]) {
@@ -495,9 +503,18 @@ function mergeJob(
 }
 
 function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
+  const before = parseWith(tokens, loneWords, ADDED_USES);
+  if (before.terms.length === 0) return parseWith(tokens, loneWords);
+  // company とだけ読めた文で、決算の語に当たったときだけ、company を company financials の1つに置き換える。
+  if (before.terms.length > 1 || before.terms[0] !== "company") return before;
+  const wider = parseWith(tokens, loneWords, COMPANY_REREAD_SKIPS);
+  return wider.uses.some((u) => u.key === "company financials") ? wider : before;
+}
+
+function parseWith(tokens: string[], loneWords: boolean, skip?: ReadonlySet<string>): ParsedJob {
   const legacy = rolesFromTokens(tokens);
   const reserved = reservedTokenPriceIndices(tokens);
-  const spans = withoutImageSubject(tokens, findUseSpans(tokens, reserved).filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s)));
+  const spans = withoutImageSubject(tokens, findUseSpans(tokens, reserved, skip).filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s)));
   if (spans.length === 0) {
     const onlySearch = legacy.objects.length === 0 && legacy.actions.every((a) => a === "search");
     const at = tokens.findIndex((t) => Object.prototype.hasOwnProperty.call(LONE_WORDS, t));
@@ -553,7 +570,11 @@ function rolesFromTokens(tokens: string[]): ParsedJob {
 
 export function jobOf(q: string): ParsedJob {
   const tokens = queryTokens(q);
-  return { ...parseTokens(tokens, true), words: [...new Set(tokens.map(foldToken))] };
+  let job = parseTokens(tokens, true);
+  // 今まで 1 つも読めなかった文だけを、銘柄の値段として読み直す。
+  if (job.terms.length === 0 && isTickerPriceOnly(q)) job = parseTokens(["token", "price"], true);
+  const symbols = symbolsOf(q, job.terms);
+  return { ...job, words: [...new Set(tokens.map(foldToken))], ...(symbols.length > 0 ? { symbols } : {}) };
 }
 
 const queryTokens = (q: string): string[] => q.trim().split(/[^A-Za-z0-9]+/).filter(Boolean).map((raw) => raw.toLowerCase());

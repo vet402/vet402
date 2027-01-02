@@ -91,11 +91,11 @@ export function noMatchOf(input: { q: string | null; terms: readonly string[]; f
 /** 条件を外しても候補が無いなら、条件のせいとは言わない（256）。fit は、条件の前に用途と足切りを越えた売り手の数。 */
 export const filteredOut = (i: { payWith: boolean; fit: number; otherFilters: boolean }): boolean => i.otherFilters || (i.payWith && i.fit > 0);
 
-export type FewerInput = { shown: number; limit: number; blocked: number; more: boolean; notPayable?: number; leftOut?: LeftOutCounts | null; /** 選んだ後、答えの大きさの上限で外した行の数（MCP だけ）。 */ cut?: number };
+export type FewerInput = { shown: number; limit: number; blocked: number; more: boolean; notPayable?: number; leftOut?: LeftOutCounts | null; /** 選んだ後、答えの大きさの上限で外した行の数（MCP だけ）。 */ cut?: number; /** 数えた窓の日数。省くと 30。 */ days?: number };
 
 /** 探し方は URL と説明の語だけなので、ほかの売り手にその仕事ができないとは言わない。 */
-const NO_OTHER_FOUND =
-  "vet402 found no other listing for this search with at least 80% of its paid tests delivered in the last 30 days. It goes by the words in each URL and description, so a seller that does the job can be missing.";
+const noOtherFound = (days: number) =>
+  `vet402 found no other listing for this search with at least 80% of its paid tests delivered in the last ${days} days. It goes by the words in each URL and description, so a seller that does the job can be missing.`;
 
 /** 上限より少ない件数を返した時の、減った理由の 1 文。上限どおりか 0 件の時は無い（0 件の理由は no_match が言う）。 */
 export function fewerThanLimit(i: FewerInput): { fewer_than_limit?: string } {
@@ -111,6 +111,6 @@ export function fewerThanLimit(i: FewerInput): { fewer_than_limit?: string } {
     ...(i.cut ? [`${i.cut} to keep this answer short`] : []),
     ...(i.more ? ["others that vet402 did not check for this answer"] : []),
   ];
-  const why = out.length > 0 ? `Left out: ${out.join(", ")}.` : NO_OTHER_FOUND;
+  const why = out.length > 0 ? `Left out: ${out.join(", ")}.` : noOtherFound(i.days ?? 30);
   return { fewer_than_limit: `limit is ${i.limit} and ${i.shown} ${i.shown === 1 ? "is" : "are"} listed. ${why}` };
 }

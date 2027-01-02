@@ -22,7 +22,15 @@ export type FitKind = "none" | "partial" | "full";
 /** exact: 用途に当たった道の区切り（/weather、/verify-email）が、仕事の語だけでできているか、仕事の語を 2 つ持つ。energy-weather のように別の語が付けば false。 */
 export type ListingFit = { kind: FitKind; score: number; exact?: boolean };
 
-export type JobRoles = { actions: readonly string[]; objects: readonly string[]; uses?: readonly JobUse[]; words?: readonly string[]; phrase?: string };
+export type JobRoles = {
+  actions: readonly string[];
+  objects: readonly string[];
+  uses?: readonly JobUse[];
+  words?: readonly string[];
+  /** Currency or ticker symbols from the job (lowercase), for ordering within one fit. */
+  symbols?: readonly string[];
+  phrase?: string;
+};
 
 function family(action: string): string {
   return FAMILY[action] ?? action;

@@ -65,11 +65,11 @@ async function answerFind(request: NextRequest): Promise<Response> {
       readFindAlternatives(db, like, {
         limit,
         minDeliveredPct: FIND_MIN_DELIVERED_PCT,
-        windowDays: FIND_WINDOW_DAYS,
+        windowDays: ctx?.windowDays ?? FIND_WINDOW_DAYS,
         ...ctx,
       }),
     findUntested: (like, ctx) => readFindUntested(db, like, ctx),
-  }, { allowLimit: true, completeUrl: true, shortRule: true });
+  }, { allowLimit: true, completeUrl: true, shortRule: true, lookBack: true });
   // 鍵なしの 200 だけ rest:find。client は recordClientUsage（応答の後・失敗は捨てる）。429/400/503 は数えない。
   if (res.status === 200) recordClientUsage(request.headers, "rest:find");
   const headers = new Headers(res.headers);

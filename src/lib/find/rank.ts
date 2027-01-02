@@ -4,6 +4,10 @@
 // ============================================================
 import type { FindListing } from "@/lib/find/reads";
 import { listingFit, type JobRoles } from "@/lib/find/fit";
+import { namesSymbol } from "@/lib/find/price-symbols";
+
+/** 仕事の文の記号（NGN など）を、道か説明に持つ数。 */
+const symbolHits = (listing: FindListing, symbols: readonly string[] | undefined): number => (symbols ?? []).filter((s) => namesSymbol(listing, s)).length;
 
 export const FIND_MIN_DELIVERED_RATE = 0.8;
 export const FIND_MAX_ALTERNATIVES = 3;
@@ -11,6 +15,10 @@ export const FIND_MAX_ALTERNATIVES = 3;
 export const FIND_LIMIT_MAX = 10;
 export const FIND_POOL_SIZE = 25;
 export const FIND_WINDOW_DAYS = 30;
+/** 30 日に候補が 1 つも無い時だけ、無料の find が 1 回読む広い窓。 */
+export const FIND_FALLBACK_WINDOW_DAYS = 90;
+export const FIND_WINDOW_NOTE_90 =
+  "No seller for this job could be listed from the last 30 days, so these rows come from paid tests 30 to 90 days ago. Call the URL once without paying and check it again before you pay.";
 
 const WILSON_Z = 1.96;
 
@@ -151,6 +159,9 @@ export function rankFindAlternatives(
       .sort((a, b) => {
         if (b.fit.score !== a.fit.score) return b.fit.score - a.fit.score;
         if (a.fit.exact !== b.fit.exact) return a.fit.exact ? -1 : 1;
+        const ha = symbolHits(a.s, job.symbols);
+        const hb = symbolHits(b.s, job.symbols);
+        if (hb !== ha) return hb - ha;
         return cmpListing(a.s, b.s, protect, prefer);
       });
     return { alternatives: kept.slice(0, Math.min(maxAlternatives, kept.length)).map((row) => row.s), dropped };
