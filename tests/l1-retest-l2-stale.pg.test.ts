@@ -94,11 +94,12 @@ if (!TEST_DB) {
     add("https://nokey.example/api", "1000", [{ ...STALE, missing: [], reason: "unparseable" }]);
     add("https://gone.example/api", "1000", [STALE], { status: "delisted" });
     add("https://nodecl.example/api", "1000", [STALE], { declares: false });
+    // The cooldown lasts 30 days from its newest attempt (l1-cooldown.ts), so a listing in cooldown is never old enough for this lane.
     add("https://cooldown.example/api", "1000", [
       STALE,
-      { status: "settle_failed", http: 500, days: 39 },
-      { status: "settle_failed", http: 500, days: 38 },
-      { status: "settle_failed", http: 500, days: 37 },
+      { status: "settle_failed", http: 500, days: 31 },
+      { status: "settle_failed", http: 500, days: 30 },
+      { status: "settle_failed", http: 500, days: 29 },
     ]);
     add("https://afterfail.example/api", "2000", [STALE, { status: "settle_failed", http: 500, days: 39 }]);
     add("https://emptybody.example/api", "3000", [STALE, { status: "settled", http: 200, days: 39, emptyBody: true }]);
@@ -196,13 +197,12 @@ if (!TEST_DB) {
         (JSON.parse(r.preferredIdsJson) as string[]).sort(),
         [
           await idOf("https://picked.example/dear"),
-          await idOf("https://cooldown.example/api"),
           await idOf("https://afterfail.example/api"),
           await idOf("https://emptybody.example/api"),
         ].sort(),
       );
       assert.deepEqual(JSON.parse(r.sellerHostsJson!), [], "no seller-wide pick: another listing of the seller is never bought through this");
-      assert.equal(r.hostCount, 4);
+      assert.equal(r.hostCount, 3);
     });
 
     await t.test("the batch buys the failed listing itself with selection retest, not the seller's cheaper listing, and not twice", async () => {
@@ -227,7 +227,7 @@ if (!TEST_DB) {
       assert.equal(rows[0].l2_schema, "match", "the seller fixed it: the new delivery clears the mismatch");
 
       const after = await readRetestL2StaleListings(db);
-      assert.deepEqual(JSON.parse(after!.preferredIdsJson), [await idOf("https://cooldown.example/api")], "a new row takes the listing out of the set");
+      assert.deepEqual(JSON.parse(after!.preferredIdsJson), [], "a new row takes the listing out of the set");
       const w2 = wall();
       await run(w2);
       assert.ok(!w2.paidUrls().includes("https://picked.example/dear"), "the next batch does not buy it again");

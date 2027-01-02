@@ -24,6 +24,7 @@
 //
 // どれも「予約より前」に落とせる。落とせば予算は減らず、行も残らない。
 // ============================================================
+import { COOLDOWN_STATUSES } from "@/lib/observatory/l1-cooldown";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -153,10 +154,7 @@ test("署名〜記帳は try/catch に包まれ、throw 時は settle_failed へ
 });
 
 test("孤児 in_flight の解決先（request_error）が冷却の対象 status に入っている", () => {
-  const runner = read("src", "lib", "observatory", "l1-runner.ts");
-  // 冷却判定の IN(...) に request_error が含まれること。
-  const cooldown = /pu\.status IN \(([\s\S]*?)\)/.exec(runner);
-  assert.ok(cooldown, "冷却の status リストが見つからない");
-  assert.match(cooldown[1], /'request_error'/, "sweepOrphanedInFlight の解決先が冷却対象に入っていない");
-  assert.match(cooldown[1], /'settle_failed'/);
+  // 候補 SQL と頁の式は、この一覧を使う l1-cooldown の同じ式（実物の SQL は l1-griefing-cooldown.pg.test.ts）。
+  assert.ok((COOLDOWN_STATUSES as readonly string[]).includes("request_error"), "sweepOrphanedInFlight の解決先が冷却対象に入っていない");
+  assert.ok((COOLDOWN_STATUSES as readonly string[]).includes("settle_failed"));
 });

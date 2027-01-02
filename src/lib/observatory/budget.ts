@@ -334,8 +334,8 @@ export const LANE_FLOOR_PER_RUN_MAX = 20;
  * 3 ホスト以上を測れる。拒否された行は従来どおり掃引の窓（6 日）のあいだ再選択されない。
  */
 export const LANE_FLOOR_MAX_PER_HOST = 2;
-/** ホスト上限で間引いても枠を埋められるよう、レーンのクエリは枠の何倍を取るか（上限 200 行）。 */
-export const LANE_FLOOR_OVERSAMPLE = 8;
+/** ホスト上限で間引いても枠を埋められ、後ろのホストも順番に入るよう、レーンのクエリは枠の何倍を取るか（上限 200 行）。 */
+export const LANE_FLOOR_OVERSAMPLE = 40;
 export const LANE_FLOOR_FETCH_MAX = 200;
 
 /** 1 回の runL1Batch で、別枠を持つレーン 1 本あたり先頭に置く候補の件数。 */

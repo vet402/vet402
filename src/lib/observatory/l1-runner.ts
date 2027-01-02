@@ -118,6 +118,7 @@ import {
   normalizedPayTo,
   payToNormSql,
 } from "./l1-priority";
+import { cooldownNewestSql } from "./l1-cooldown";
 import {
   challengeDocumentFrom402,
   declaredRequestBody,
@@ -2198,19 +2199,6 @@ export function isDeliveryVerified(input: {
  * cron の maxDuration = 300s が上限。30分はその6倍あるので、**実行中の
  * 別インボケーションの行を誤って回収することはあり得ない**。
  */
-/**
- * 署名後失敗が何回続いたら冷却へ入れるか（2026-08-24 監査）。
- *
- * 1回では外さない——正直な売り手も一時的に落ちるし、ネットワークの都合でも
- * 決済は失敗する。3回連続で「署名させたが決済に至らない」なら、それは
- * その壁についての所見であり、予算を投じ続ける理由がない。
- *
- * 冷却は永久ではない: スイープ窓（既定6日・優先1日）を過ぎれば、上の
- * NOT EXISTS が古い試行を見なくなるので自然に対象へ戻る。回復の道を
- * 残さない排除にはしない。
- */
-export const NON_SETTLING_COOLDOWN_STREAK = 3;
-
 export const ORPHAN_IN_FLIGHT_MINUTES = 30;
 
 /**
@@ -2858,44 +2846,8 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       -- 実績のない売り手の上限（budget.ts UNPROVEN_*）。締めるのは reserveSpend の同じ 1 文。
       ${unprovenExclusionSql(ctx.unprovenGate)}`;
   /** 冷却（3 回続けて決済に至らない出品を外す）。purchaseWhereSql と coverageTargetsSql が同じ文を使う。 */
-  const cooldownWhereSql = sql`      -- 2026-08-24 監査: 署名後失敗による予算 Griefing への耐性。
-      -- reserveSpend は署名の前に計上する（正しい。署名済み EIP-3009 は
-      -- validBefore まで生きた金）。だが売り手が決済しなければ、我々は金を
-      -- 一円も渡していないのに日次$25の観測予算だけが減る。敵対的な売り手が
-      -- 「署名だけさせて決済しない」を繰り返すと、**スコアを偽造しなくても
-      -- 検証者の観測能力を枯らせる**。スコアの穴ではなく可用性への攻撃。
-      --
-      -- 守り方は「疑わしきを罰する」ではなく「無駄撃ちを止める」。直近の
-      -- 有料試行が連続で決済に至っていないエンドポイントは、冷却期間のあいだ
-      -- 対象から外す。1回の失敗では外さない（正直な売り手も一時的に落ちる）。
-      -- 外れている間もL0の観測は続くので、公開台帳から消えるわけではない。
-      AND NOT EXISTS (
-        SELECT 1
-        FROM (
-          SELECT pu.status
-          FROM x402_l1_purchases pu
-          WHERE pu.endpoint_id = e.id
-            AND pu.status IN (
-              'settled', 'settle_claimed', 'settle_claim_refuted',
-              'settle_claimed_unverifiable', 'delivered_no_receipt', 'settle_failed',
-              -- 2026-09-04 監査 P1-2: sweepOrphanedInFlight の解決先。
-              -- 予約後・記帳前に落ちた行は request_error になるが、この status は
-              -- 冷却のどの条件にも当たらなかった。つまり「署名させて我々を
-              -- 落とす」を繰り返す売り手は、何度でも予算を焼けた。
-              -- request_error は無償リクエストの失敗（到達不能・SSRF 拒否）も
-              -- 含むが、3 回続けて何も測れていない相手に予算を投じ続ける理由も
-              -- 同じく無い。公開面の分母（PAID_ATTEMPT_STATUSES）には
-              -- 従来どおり入らない。
-              'request_error'
-            )
-          ORDER BY pu.attempted_at DESC
-          LIMIT ${NON_SETTLING_COOLDOWN_STREAK}
-        ) recent
-        HAVING count(*) = ${NON_SETTLING_COOLDOWN_STREAK}
-           AND count(*) FILTER (
-                 WHERE recent.status IN ('settled', 'settle_claimed')
-               ) = 0
-      )`;
+  // 署名の前に予算を予約するので、決済しない相手を買い続けると観測の予算だけが減る（2026-08-24 監査）。判定は ./l1-cooldown。
+  const cooldownWhereSql = sql`      AND ${cooldownNewestSql(sql`e.id`, { publicOnly: false })} IS NULL`;
   /** 購入表を 1 行ずつ引く条件（初回購入の枠・スイープ窓・冷却）。主候補・402 Index 枠などで共用。 */
   const purchaseWhereSql = (
     census: CensusSelection | undefined,
@@ -5102,6 +5054,8 @@ function parseTextArray(v: unknown): string[] {
  *    1 ホストの endpoint 群が枠を独占すると、その売り手が署名前に断られる形（Tempo の
  *    `fee_payer_absent`）のとき 1 バッチがまるごと空振りになる。間引いても枠を埋められるよう、
  *    クエリは枠の LANE_FLOOR_OVERSAMPLE 倍（上限 LANE_FLOOR_FETCH_MAX 行）を同じ並びで取る。
+ *  - 枠の前半（floor ÷ 2 の切り捨て）は並びの先頭から、残りはホストを順番に回して取る（2027-01-02・laneFloorPick）。
+ *    払う前に飛ばされた候補は行を残さず、次の回も並びの先頭に来るので、先頭だけを取ると後ろのホストに番が来ない。
  */
 export function laneHostOf(resourceUrl: string): string {
   try {
@@ -5110,6 +5064,38 @@ export function laneHostOf(resourceUrl: string): string {
     // 読めない URL はそれ自身を 1 つのホストとして数える（まとめて 1 ホスト扱いにしない）。
     return resourceUrl;
   }
+}
+
+/** 定時の実行は 6 時間ごと。回の番号は時計だけから決める。 */
+const LANE_FLOOR_ROTATE_MS = 6 * 3_600_000;
+/** 候補の SQL が、まだ試していないホストから順に散らしているレーン。枠は全部その並びの先頭から取る。 */
+const LANES_SPREAD_IN_SQL: readonly CappedChain[] = ["celo", "avalanche"];
+
+/**
+ * 1 レーンの枠に入れる行の番号（並びの順）。回る側は、1 回に枠の残りの数だけホストを進め、ホストが 1 周するごとに
+ * そのホストの次の出品へ移る。`nowMs` が null なら回さず、全部を並びの先頭から取る。並びに出たホストは全部、
+ * ceil(ホストの数 ÷ 回る枠) 回のうちに一度は番が来る。
+ */
+export function laneFloorPick(hosts: readonly string[], floor: number, maxPerHost: number, nowMs: number | null): number[] {
+  const byHost = new Map<string, number[]>();
+  for (const [i, host] of hosts.entries()) byHost.set(host, [...(byHost.get(host) ?? []), i]);
+  const used = new Map<string, number>();
+  const picked = new Set<number>();
+  const take = (host: string, i: number): void => {
+    if (picked.has(i) || (used.get(host) ?? 0) >= maxPerHost) return;
+    used.set(host, (used.get(host) ?? 0) + 1);
+    picked.add(i);
+  };
+  const fixed = nowMs === null ? floor : Math.floor(floor / 2);
+  for (let i = 0; i < hosts.length && picked.size < fixed; i++) take(hosts[i], i);
+  if (nowMs === null) return [...picked];
+  const ring = [...byHost];
+  const start = Math.floor(nowMs / LANE_FLOOR_ROTATE_MS) * (floor - fixed);
+  for (let k = 0; k < ring.length * maxPerHost && picked.size < floor; k++) {
+    const [host, rows] = ring[(start + k) % ring.length];
+    take(host, rows[Math.floor((start + k) / ring.length) % rows.length]);
+  }
+  return [...picked].sort((x, y) => x - y);
 }
 
 export async function laneFloorCandidates(input: {
@@ -5129,6 +5115,7 @@ export async function laneFloorCandidates(input: {
 }> {
   const maxPerHost = input.maxPerHost ?? LANE_FLOOR_MAX_PER_HOST;
   const now = input.now ?? Date.now;
+  const nowMs = now();
   const hostCapped: Partial<Record<CappedChain, number>> = {};
   const counts: Partial<Record<CappedChain, number>> = {};
   const fetchMs: Partial<Record<CappedChain, number>> = {};
@@ -5161,23 +5148,15 @@ export async function laneFloorCandidates(input: {
       if (!isMissingSchemaError(got.error)) logServerErrorSafe(`observatory.l1.lane_floor_${lane.chain}`, redactedError(got.error));
       continue;
     }
-    const picked: Candidate[] = [];
-    const perHost = new Map<string, number>();
-    for (const row of got.rows) {
-      if ((counts[lane.chain] ?? 0) >= input.floor) break;
-      const candidate = { ...rowToCandidate(row), laneChain: lane.chain };
-      if (seen.has(candidate.id)) continue;
-      const host = laneHostOf(candidate.resourceUrl);
-      const used = perHost.get(host) ?? 0;
-      if (used >= maxPerHost) {
-        hostCapped[lane.chain] = (hostCapped[lane.chain] ?? 0) + 1;
-        continue;
-      }
-      perHost.set(host, used + 1);
-      seen.add(candidate.id);
-      picked.push(candidate);
-      counts[lane.chain] = (counts[lane.chain] ?? 0) + 1;
-    }
+    const rows = got.rows.map((row) => ({ ...rowToCandidate(row), laneChain: lane.chain })).filter((c, i, all) => !seen.has(c.id) && all.findIndex((x) => x.id === c.id) === i);
+    const hosts = rows.map((c) => laneHostOf(c.resourceUrl));
+    const indexes = laneFloorPick(hosts, input.floor, maxPerHost, LANES_SPREAD_IN_SQL.includes(lane.chain) ? null : nowMs);
+    const picked = indexes.map((i) => rows[i]);
+    for (const c of picked) seen.add(c.id);
+    counts[lane.chain] = picked.length;
+    // 最後に選んだ行より前（枠が埋まらなければ全部）で、選ばれず、そのホストがもう上限まで入っている行（記録だけに使う数）。
+    const end = picked.length < input.floor ? rows.length : indexes[indexes.length - 1];
+    hostCapped[lane.chain] = hosts.slice(0, end).filter((h, i) => !indexes.includes(i) && indexes.filter((x) => hosts[x] === h).length >= maxPerHost).length;
     perLane.push(picked);
   }
   return { head: interleaveLanes(perLane), counts, hostCapped, fetchMs };

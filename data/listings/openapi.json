@@ -22829,7 +22829,7 @@
                 }
               }
             },
-            "description": "The catalogued listing has a network or payTo vet402 cannot measure\nhere, or vet402's L1 run would not buy it now\n(listing_not_purchasable: a price over the per-purchase cap, a\ncooldown after repeated non-settling attempts, the daily cap on new\nor unproven sellers, or a listing vet402 never buys). No charge.\n"
+            "description": "The catalogued listing has a network or payTo vet402 cannot measure\nhere, or vet402's L1 run would not buy it now\n(listing_not_purchasable: a price over the per-purchase cap, a\ncooldown for 30 days after the last of three repeated non-settling\npaid attempts, the daily cap on new\nor unproven sellers, or a listing vet402 never buys). No charge.\n"
           },
           "429": {
             "description": "Rate limited"
