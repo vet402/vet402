@@ -11,8 +11,8 @@ export const maxDuration = 30;
 export async function GET(request: NextRequest) {
   const answer = () => handleKeylessCheckRoute(request, "rest:check");
   // A request that carries a payment is read one statement at a time, as before.
-  const paid = request.headers.has("payment-signature") || request.headers.has("x-payment");
-  return paid ? answer() : withReadBatching(answer);
+  const carriesPayment = request.headers.has("payment-signature") || request.headers.has("x-payment");
+  return carriesPayment ? answer() : withReadBatching(answer);
 }
 export async function OPTIONS() {
   return new Response(null, {
