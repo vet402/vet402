@@ -61,6 +61,8 @@ export type Vet402DiscoveryExtension = {
   /** l2_schema on the purchase counted as last delivered (same window as delivered_30d). */
   last_delivered_l2_schema?: LastDeliveredL2Schema | null;
   record_url?: string;
+  /** Present only when description was filled from another row or a recent L0 402 read. */
+  description_source?: "same_url_listing" | "seller_402";
 };
 
 export const DISCOVERY_X402_VERSION = 2;

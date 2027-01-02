@@ -1857,6 +1857,7 @@ paths:
         x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as
         `GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built
         from the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.
+        Empty catalog descriptions may be filled at read time; see `extensions.vet402.description_source` on `/discovery/resources`.
         Key-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names
         are ignored and listed in `ignored_query` on success. `network` keeps the
         listings you can pay on that chain with that chain's first payable asset, or the default
@@ -1916,6 +1917,9 @@ paths:
         Unknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:
         read each seller's live 402 before you pay.
         `metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.
+        When the catalog row has no seller description, vet402 may fill `description` from another
+        active row with the same `resource` URL or from a recent L0 402 read; then `extensions.vet402.description_source`
+        is `same_url_listing` or `seller_402`.
         When `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed
         verdict set are removed before filters and pagination, so `pagination.total` matches
         rows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`
