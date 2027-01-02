@@ -21,6 +21,7 @@ import {
   sameAddress,
 } from "./terms-match.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
+import { isUnboughtListing, unboughtGate, type UnboughtGate, type UnboughtSellers } from "./unbought-sellers.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 
 const DEFAULT_API = "https://vet402.com/api/v1";
@@ -33,6 +34,11 @@ export type Vet402BeforePaymentHookOptions = {
   onUnknown?: Vet402PaymentPolicy;
   /** "allow" (default): a vet402 read that fails does not stop the signature. "refuse": it does. */
   onLookupError?: Vet402PaymentPolicy;
+  /**
+   * A limit for payments that vet402's record does not confirm. Set it on one hook of a client. With it, a listed seller
+   * that vet402 has not bought from yet can be paid inside the limit, and unlisted URLs and failed reads count toward it.
+   */
+  unboughtSellers?: UnboughtSellers;
   apiBase?: string;
   /** Sent as `Authorization: Bearer …` on the presign request only. Omitted means no header. */
   apiKey?: string;
@@ -188,6 +194,17 @@ function decisionFromRows(rows: Record<string, unknown>[]): Vet402BeforePaymentD
   return rows.every((row) => row.terms_match === true) ? undefined : "continue";
 }
 
+/** The answered rows of the option being paid: all of them while the client has not said which one it pays. */
+function rowsToPay(accepts: Record<string, unknown>[], selected: unknown): Record<string, unknown>[] {
+  if (!isObject(selected)) return accepts;
+  const want = optionOf(selected);
+  if (want === "unreadable") return [];
+  return accepts.filter((row) => {
+    const parsed = optionOf(row);
+    return parsed !== "unreadable" && optionsMatch(want, parsed);
+  });
+}
+
 function decideSelectedRows(
   accepts: Record<string, unknown>[],
   selected: unknown,
@@ -251,6 +268,7 @@ export type PresignSettings = {
   apiKey: string | undefined;
   fetchImpl: typeof fetch;
   signal: AbortSignal | undefined;
+  unbought: UnboughtGate | null;
 };
 
 export function presignSettings(options: Vet402BeforePaymentHookOptions): PresignSettings {
@@ -264,6 +282,7 @@ export function presignSettings(options: Vet402BeforePaymentHookOptions): Presig
         : undefined,
     fetchImpl: options.fetch ?? globalThis.fetch,
     signal: options.signal,
+    unbought: unboughtGate(options.unboughtSellers),
   };
 }
 
@@ -282,7 +301,19 @@ export type PresignOutcome = {
   unlisted: boolean;
   /** vet402 has a record of the URL, and the selected accept matches it. */
   termsMatched: boolean;
+  /** The payment passed because the record confirms it. Any other payment that passes counts toward `unboughtSellers`. */
+  confirmed: boolean;
 };
+
+/** The last step of a hook, when everything else is decided: one call, one payment, one reservation. */
+export async function withinUnboughtLimit(
+  settings: PresignSettings,
+  ctx: Vet402BeforePaymentContext,
+  outcome: Pick<PresignOutcome, "decision" | "confirmed">,
+): Promise<Vet402BeforePaymentDecision | undefined> {
+  if (settings.unbought === null || outcome.decision !== undefined || outcome.confirmed) return outcome.decision;
+  return settings.unbought(ctx.paymentRequired, ctx.selectedRequirements);
+}
 
 /** The limits of POST /check/presign: accepts in one 402, and bytes in one body (some are left for the URL). */
 const MAX_PRESIGN_ACCEPTS = 32;
@@ -397,12 +428,19 @@ export async function readPresign(
 ): Promise<PresignOutcome> {
   const networkRaw = selected?.network;
   const network = typeof networkRaw === "string" && networkRaw.trim() !== "" ? networkRaw.trim() : undefined;
-  const outcome = (decision: Vet402BeforePaymentDecision | undefined): PresignOutcome => ({ decision, unlisted: false, termsMatched: false });
-  const answered = (body: Record<string, unknown>): PresignOutcome => ({
-    decision: decide(body, selected, settings.onUnknown, settings.onLookupError),
-    unlisted: body.not_in_catalog === true || body.network_unmatched === true,
-    termsMatched: isObject(selected) && decideSelectedRows(acceptsOf(body), selected, "refuse") === undefined,
-  });
+  const outcome = (decision: Vet402BeforePaymentDecision | undefined): PresignOutcome => ({ decision, unlisted: false, termsMatched: false, confirmed: false });
+  const answered = (body: Record<string, unknown>): PresignOutcome => {
+    const rows = acceptsOf(body);
+    const termsMatched = isObject(selected) && decideSelectedRows(rows, selected, "refuse") === undefined;
+    const decision = decide(body, selected, settings.onUnknown, settings.onLookupError);
+    const mayPass = settings.unbought !== null && decision !== undefined && isUnboughtListing(body, rowsToPay(rows, selected));
+    return {
+      decision: mayPass ? undefined : decision,
+      unlisted: body.not_in_catalog === true || body.network_unmatched === true,
+      termsMatched,
+      confirmed: isObject(selected) ? termsMatched : rows.length > 0 && rows.every((row) => row.terms_match === true),
+    };
+  };
 
   const first = await askPresign(settings, challenge, url, network);
   if (first.body !== null && first.body.network_unmatched !== true) return answered(first.body);
@@ -428,31 +466,34 @@ export function vet402BeforePaymentHook(
   options: Vet402BeforePaymentHookOptions = {},
 ): (ctx: Vet402BeforePaymentContext) => Promise<Vet402BeforePaymentDecision | undefined> {
   const settings = presignSettings(options);
-  return async (ctx) => {
-    throwIfAborted(settings.signal);
+  const look = async (ctx: Vet402BeforePaymentContext): Promise<Pick<PresignOutcome, "decision" | "confirmed">> => {
     const stated = resourceUrlOf(ctx.paymentRequired);
     const url = stated ?? acceptResourceUrlOf(ctx.paymentRequired);
     if (url === null || !isListableUrl(url) || vet402SkipsResourceLookup(url, settings.apiBase)) {
       const decision = notLookedUp(settings, "url_not_looked_up");
-      if (decision !== undefined) return decision;
+      if (decision !== undefined) return { decision, confirmed: false };
       // A URL presign cannot take is also a read that failed. Local URLs and vet402's own API are left to onUnknown.
       const presignRefusesUrl = url === null || (!isListableUrl(url) && !vet402SkipsResourceLookup(url, settings.apiBase));
-      return presignRefusesUrl && settings.onLookupError === "refuse"
-        ? { abort: true, reason: beforePayMessage("unavailable", "url_not_looked_up") }
-        : undefined;
+      const refused = presignRefusesUrl && settings.onLookupError === "refuse";
+      return { decision: refused ? { abort: true, reason: beforePayMessage("unavailable", "url_not_looked_up") } : undefined, confirmed: false };
     }
     if (fitsPresign(ctx.paymentRequired)) {
-      return (await readPresign(settings, ctx.paymentRequired, stated, ctx.selectedRequirements)).decision;
+      return readPresign(settings, ctx.paymentRequired, stated, ctx.selectedRequirements);
     }
     const terms = termsOf(ctx.paymentRequired, ctx.selectedRequirements);
-    if (!fitsPresign(terms)) return termsTooLarge();
-    return (await readPresign(settings, terms, url, ctx.selectedRequirements)).decision;
+    if (!fitsPresign(terms)) return { decision: termsTooLarge(), confirmed: false };
+    return readPresign(settings, terms, url, ctx.selectedRequirements);
+  };
+  return async (ctx) => {
+    throwIfAborted(settings.signal);
+    return withinUnboughtLimit(settings, ctx, await look(ctx));
   };
 }
 
 /**
  * False means do not sign. The MCP client does not say which accept it will pay, so terms allow
- * the signature only when every accept has `terms_match: true`. A mix is false.
+ * the signature only when every accept has `terms_match: true`. A mix is false. With `unboughtSellers`, a payment that
+ * counts toward the limit needs a 402 with one accept.
  */
 export function vet402OnPaymentRequested(
   options: Vet402BeforePaymentHookOptions = {},

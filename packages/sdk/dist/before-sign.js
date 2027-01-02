@@ -10,7 +10,7 @@
  * read only when vet402 does not list the called URL, and they can stop a payment, never allow one.
  * Nothing here is imported from another payment package, and nothing is signed.
  */
-import { fitsPresign, isListableUrl, notLookedUp, presignSettings, readPresign, termsOf, termsTooLarge, throwIfAborted, } from "./before-payment.js";
+import { fitsPresign, isListableUrl, notLookedUp, presignSettings, readPresign, termsOf, termsTooLarge, throwIfAborted, withinUnboughtLimit, } from "./before-payment.js";
 import { urlForVet402Lookup, vet402SkipsResourceLookup } from "./vet402-resource-check.js";
 const RECORD_LINK_PATH = "/api/badge/listing";
 const MAX_LINKS = 4;
@@ -84,7 +84,7 @@ export function vet402BeforeSign(client, http, options = {}) {
         }
         const lookupUrl = urlForVet402Lookup(requestUrl);
         if (vet402SkipsResourceLookup(requestUrl, settings.apiBase) || !isListableUrl(lookupUrl)) {
-            return notLookedUp(settings, "url_not_looked_up");
+            return withinUnboughtLimit(settings, ctx, { decision: notLookedUp(settings, "url_not_looked_up"), confirmed: false });
         }
         const terms = termsOf(paymentRequired, selectedRequirements);
         if (!fitsPresign(terms))
@@ -98,7 +98,8 @@ export function vet402BeforeSign(client, http, options = {}) {
             return stop("The 402 names another URL than the one you called (resource_url_mismatch). See https://vet402.com/x402/check-a-seller");
         }
         if (!own.unlisted)
-            return undefined;
+            return withinUnboughtLimit(settings, ctx, own);
+        let confirmed = own.confirmed;
         const seen = new Set([lookupUrl]);
         for (const hint of [...linkedListings(paymentRequired, calledAddress), ...(stated === null ? [] : [stated])]) {
             if (vet402SkipsResourceLookup(hint, settings.apiBase))
@@ -107,11 +108,13 @@ export function vet402BeforeSign(client, http, options = {}) {
             if (seen.has(url) || !isListableUrl(url))
                 continue;
             seen.add(url);
-            const { decision } = await readPresign(settings, terms, url, selectedRequirements);
-            if (decision !== undefined)
-                return decision;
+            const other = await readPresign(settings, terms, url, selectedRequirements);
+            if (other.decision !== undefined)
+                return other.decision;
+            // The same offer, recipient included, has a matching record under the URL that the 402 names.
+            confirmed ||= other.confirmed;
         }
-        return undefined;
+        return withinUnboughtLimit(settings, ctx, { decision: own.decision, confirmed });
     });
     return http;
 }

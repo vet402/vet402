@@ -19,6 +19,7 @@ import {
   termsOf,
   termsTooLarge,
   throwIfAborted,
+  withinUnboughtLimit,
   type Vet402BeforePaymentContext,
   type Vet402BeforePaymentDecision,
   type Vet402BeforePaymentHookOptions,
@@ -113,7 +114,7 @@ export function vet402BeforeSign<H extends Vet402HttpClient>(
 
     const lookupUrl = urlForVet402Lookup(requestUrl);
     if (vet402SkipsResourceLookup(requestUrl, settings.apiBase) || !isListableUrl(lookupUrl)) {
-      return notLookedUp(settings, "url_not_looked_up");
+      return withinUnboughtLimit(settings, ctx, { decision: notLookedUp(settings, "url_not_looked_up"), confirmed: false });
     }
     const terms = termsOf(paymentRequired, selectedRequirements);
     if (!fitsPresign(terms)) return termsTooLarge();
@@ -125,18 +126,21 @@ export function vet402BeforeSign<H extends Vet402HttpClient>(
     if (stated !== null && addressOf(stated) !== calledAddress && !own.termsMatched && settings.onUnknown === "refuse") {
       return stop("The 402 names another URL than the one you called (resource_url_mismatch). See https://vet402.com/x402/check-a-seller");
     }
-    if (!own.unlisted) return undefined;
+    if (!own.unlisted) return withinUnboughtLimit(settings, ctx, own);
 
+    let confirmed = own.confirmed;
     const seen = new Set([lookupUrl]);
     for (const hint of [...linkedListings(paymentRequired, calledAddress), ...(stated === null ? [] : [stated])]) {
       if (vet402SkipsResourceLookup(hint, settings.apiBase)) continue;
       const url = urlForVet402Lookup(hint);
       if (seen.has(url) || !isListableUrl(url)) continue;
       seen.add(url);
-      const { decision } = await readPresign(settings, terms, url, selectedRequirements);
-      if (decision !== undefined) return decision;
+      const other = await readPresign(settings, terms, url, selectedRequirements);
+      if (other.decision !== undefined) return other.decision;
+      // The same offer, recipient included, has a matching record under the URL that the 402 names.
+      confirmed ||= other.confirmed;
     }
-    return undefined;
+    return withinUnboughtLimit(settings, ctx, { decision: own.decision, confirmed });
   });
   return http;
 }

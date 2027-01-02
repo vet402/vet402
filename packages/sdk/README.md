@@ -703,13 +703,47 @@ const fetchWithPayment = wrapFetchWithPayment(directFetch, http);
 
 - The lookup uses the URL you called. Credential-like query names are left out, and vet402 gets only the payment terms of the option your client selected.
 - Keep `redirect: "error"`. With axios on Node, pass `axios.create({ maxRedirects: 0 })`. x402 hands over only the last URL of a redirect, so without this setting the first URL is not looked up. When a seller redirects, call the final URL yourself. In a browser, use `@x402/fetch`.
-- vet402's record of that URL decides. BLOCK stops the signature, and so do payment terms that do not match the record. WARN goes ahead.
+- vet402's record of that URL decides. BLOCK stops the signature, and so do payment terms that do not match the record. WARN goes ahead when the payment terms match a purchase that was delivered to vet402. When vet402 lists the URL and has no delivered purchase from it, there is no price to compare, so the payment stops with `price_unverified`. That code does not say the seller is wrong.
 - Payment terms that are too large (`payment_terms_too_large`), or that vet402 cannot read while it answers for the URL (`payment_terms_not_read`), are not signed. When vet402 lists the URL on other chains only, the payment stops with `evidence_unavailable`. On a chain that vet402 does not read, a BLOCK of the same URL on another chain stops it, unless its only BLOCK reason is `l0_fail`.
 - `onUnknown: "refuse"` stops when vet402 has no record of the URL and when the URL cannot be looked up (a local host, vet402's own API). It also stops when the 402 names another host or path than the one you called (`resource_url_mismatch`), unless the payment terms match vet402's record of the URL you called. The default is `"allow"`.
 - `onLookupError: "refuse"` stops when vet402 does not answer. The default is `"allow"`.
 - When vet402 does not list the URL you called, the URL named in the 402 and a vet402 record link in it are looked up too. They can stop the payment and never allow it.
 - Call it once per client, and pass the returned `http` to the wrapper. When the called URL does not reach the hook (another http client, or a version before 2.23.0), nothing is signed and the reason is `request_url_missing`. Add it before other `onPaymentRequired` hooks, because a hook that returns headers ends that round.
 - Calls can run at the same time on one client. `apiKey`, `apiBase`, `fetch` and `signal` work as in the hooks below.
+
+#### Pay sellers without a matching record inside a limit (`unboughtSellers`)
+
+A seller that vet402 lists and has not bought from yet stops with `price_unverified`. With `unboughtSellers`, an agent can try such sellers up to an amount you set. Without it the hooks work as above.
+
+```typescript
+const http = vet402BeforeSign(client, new x402HTTPClient(client), {
+  unboughtSellers: {
+    network: "eip155:8453",
+    asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", // USDC on Base
+    maxPerPayment: "10000", // 0.01 USDC
+    maxTotal: "100000", // 0.10 USDC
+    ledger: createFileUnboughtLedger("/home/me/payments/unbought.json"),
+    onAllowed: ({ payTo, amount }) => console.log("paying without a record", payTo, amount),
+  },
+});
+```
+
+| What vet402 answers | No limit | No limit, `refuse` | `unboughtSellers` | `unboughtSellers`, `refuse` |
+|---|---|---|---|---|
+| ALLOW, terms match | sign | sign | sign | sign |
+| WARN, terms match | sign | sign | sign | sign |
+| WARN, listed and not bought yet | stop | stop | count | count |
+| BLOCK | stop | stop | stop | stop |
+| Not listed | sign | stop | count | stop |
+| No answer | sign | stop | count | stop |
+
+`refuse` is `onUnknown: "refuse"` with `onLookupError: "refuse"`. `count` signs when the payment uses the `exact` scheme on that network and asset and stays inside both limits. Otherwise it stops, and the reason names the check that failed.
+
+- Amounts are whole numbers in the smallest unit of the asset. A missing or unreadable setting throws when the hook is made.
+- The amount is added to the total as the last step before the signature, and it stays there when the seller does not deliver, because a signed payment may still settle.
+- Without `ledger`, the total lives as long as the hook. `createFileUnboughtLedger(path)` keeps it in a file that processes on one computer can share. When the file cannot be read, the payment stops. To start again from zero, stop the processes that use the file, delete it and start them again.
+- Set it on one hook of a client. On two hooks, a payment counts twice. `vet402OnPaymentRequested` runs before an option is chosen, so there a payment that counts needs a 402 with one option.
+- `onAllowed` runs before the signature. When it throws, nothing is signed.
 
 ### The hooks alone (`vet402BeforePaymentHook`, `vet402OnPaymentRequested`, 0.11.0)
 

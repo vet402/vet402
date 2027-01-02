@@ -18,6 +18,7 @@
 import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
 import { canonicalListingNetwork, sameAddress, } from "./terms-match.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
+import { isUnboughtListing, unboughtGate } from "./unbought-sellers.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 const DEFAULT_API = "https://vet402.com/api/v1";
 const SAFE_CODE_RE = /^[a-z0-9_]{1,64}$/;
@@ -145,6 +146,18 @@ function decisionFromRows(rows) {
     }
     return rows.every((row) => row.terms_match === true) ? undefined : "continue";
 }
+/** The answered rows of the option being paid: all of them while the client has not said which one it pays. */
+function rowsToPay(accepts, selected) {
+    if (!isObject(selected))
+        return accepts;
+    const want = optionOf(selected);
+    if (want === "unreadable")
+        return [];
+    return accepts.filter((row) => {
+        const parsed = optionOf(row);
+        return parsed !== "unreadable" && optionsMatch(want, parsed);
+    });
+}
 function decideSelectedRows(accepts, selected, onUnknown) {
     const want = optionOf(selected);
     if (want === "unreadable" || selectionHasUnreadable(want)) {
@@ -208,6 +221,7 @@ export function presignSettings(options) {
             : undefined,
         fetchImpl: options.fetch ?? globalThis.fetch,
         signal: options.signal,
+        unbought: unboughtGate(options.unboughtSellers),
     };
 }
 export function throwIfAborted(signal) {
@@ -217,6 +231,12 @@ export function throwIfAborted(signal) {
 /** What a URL that is not looked up means for the signature. */
 export function notLookedUp(settings, code) {
     return settings.onUnknown === "refuse" ? { abort: true, reason: unknownMessage(code) } : undefined;
+}
+/** The last step of a hook, when everything else is decided: one call, one payment, one reservation. */
+export async function withinUnboughtLimit(settings, ctx, outcome) {
+    if (settings.unbought === null || outcome.decision !== undefined || outcome.confirmed)
+        return outcome.decision;
+    return settings.unbought(ctx.paymentRequired, ctx.selectedRequirements);
 }
 /** The limits of POST /check/presign: accepts in one 402, and bytes in one body (some are left for the URL). */
 const MAX_PRESIGN_ACCEPTS = 32;
@@ -317,12 +337,19 @@ async function askPresign(settings, challenge, url, selectedNetwork) {
 export async function readPresign(settings, challenge, url, selected) {
     const networkRaw = selected?.network;
     const network = typeof networkRaw === "string" && networkRaw.trim() !== "" ? networkRaw.trim() : undefined;
-    const outcome = (decision) => ({ decision, unlisted: false, termsMatched: false });
-    const answered = (body) => ({
-        decision: decide(body, selected, settings.onUnknown, settings.onLookupError),
-        unlisted: body.not_in_catalog === true || body.network_unmatched === true,
-        termsMatched: isObject(selected) && decideSelectedRows(acceptsOf(body), selected, "refuse") === undefined,
-    });
+    const outcome = (decision) => ({ decision, unlisted: false, termsMatched: false, confirmed: false });
+    const answered = (body) => {
+        const rows = acceptsOf(body);
+        const termsMatched = isObject(selected) && decideSelectedRows(rows, selected, "refuse") === undefined;
+        const decision = decide(body, selected, settings.onUnknown, settings.onLookupError);
+        const mayPass = settings.unbought !== null && decision !== undefined && isUnboughtListing(body, rowsToPay(rows, selected));
+        return {
+            decision: mayPass ? undefined : decision,
+            unlisted: body.not_in_catalog === true || body.network_unmatched === true,
+            termsMatched,
+            confirmed: isObject(selected) ? termsMatched : rows.length > 0 && rows.every((row) => row.terms_match === true),
+        };
+    };
     const first = await askPresign(settings, challenge, url, network);
     if (first.body !== null && first.body.network_unmatched !== true)
         return answered(first.body);
@@ -347,32 +374,35 @@ export async function readPresign(settings, challenge, url, selected) {
 /** Looks up the URL written in the 402. `vet402BeforeSign` looks up the URL the caller called. */
 export function vet402BeforePaymentHook(options = {}) {
     const settings = presignSettings(options);
-    return async (ctx) => {
-        throwIfAborted(settings.signal);
+    const look = async (ctx) => {
         const stated = resourceUrlOf(ctx.paymentRequired);
         const url = stated ?? acceptResourceUrlOf(ctx.paymentRequired);
         if (url === null || !isListableUrl(url) || vet402SkipsResourceLookup(url, settings.apiBase)) {
             const decision = notLookedUp(settings, "url_not_looked_up");
             if (decision !== undefined)
-                return decision;
+                return { decision, confirmed: false };
             // A URL presign cannot take is also a read that failed. Local URLs and vet402's own API are left to onUnknown.
             const presignRefusesUrl = url === null || (!isListableUrl(url) && !vet402SkipsResourceLookup(url, settings.apiBase));
-            return presignRefusesUrl && settings.onLookupError === "refuse"
-                ? { abort: true, reason: beforePayMessage("unavailable", "url_not_looked_up") }
-                : undefined;
+            const refused = presignRefusesUrl && settings.onLookupError === "refuse";
+            return { decision: refused ? { abort: true, reason: beforePayMessage("unavailable", "url_not_looked_up") } : undefined, confirmed: false };
         }
         if (fitsPresign(ctx.paymentRequired)) {
-            return (await readPresign(settings, ctx.paymentRequired, stated, ctx.selectedRequirements)).decision;
+            return readPresign(settings, ctx.paymentRequired, stated, ctx.selectedRequirements);
         }
         const terms = termsOf(ctx.paymentRequired, ctx.selectedRequirements);
         if (!fitsPresign(terms))
-            return termsTooLarge();
-        return (await readPresign(settings, terms, url, ctx.selectedRequirements)).decision;
+            return { decision: termsTooLarge(), confirmed: false };
+        return readPresign(settings, terms, url, ctx.selectedRequirements);
+    };
+    return async (ctx) => {
+        throwIfAborted(settings.signal);
+        return withinUnboughtLimit(settings, ctx, await look(ctx));
     };
 }
 /**
  * False means do not sign. The MCP client does not say which accept it will pay, so terms allow
- * the signature only when every accept has `terms_match: true`. A mix is false.
+ * the signature only when every accept has `terms_match: true`. A mix is false. With `unboughtSellers`, a payment that
+ * counts toward the limit needs a 402 with one accept.
  */
 export function vet402OnPaymentRequested(options = {}) {
     const decidePayment = vet402BeforePaymentHook(options);

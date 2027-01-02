@@ -1,9 +1,15 @@
+import { type UnboughtGate, type UnboughtSellers } from "./unbought-sellers.js";
 export type Vet402PaymentPolicy = "allow" | "refuse";
 export type Vet402BeforePaymentHookOptions = {
     /** "allow" (default): a URL vet402 does not list or cannot look up does not stop the signature. "refuse": it does. */
     onUnknown?: Vet402PaymentPolicy;
     /** "allow" (default): a vet402 read that fails does not stop the signature. "refuse": it does. */
     onLookupError?: Vet402PaymentPolicy;
+    /**
+     * A limit for payments that vet402's record does not confirm. Set it on one hook of a client. With it, a listed seller
+     * that vet402 has not bought from yet can be paid inside the limit, and unlisted URLs and failed reads count toward it.
+     */
+    unboughtSellers?: UnboughtSellers;
     apiBase?: string;
     /** Sent as `Authorization: Bearer …` on the presign request only. Omitted means no header. */
     apiKey?: string;
@@ -36,6 +42,7 @@ export type PresignSettings = {
     apiKey: string | undefined;
     fetchImpl: typeof fetch;
     signal: AbortSignal | undefined;
+    unbought: UnboughtGate | null;
 };
 export declare function presignSettings(options: Vet402BeforePaymentHookOptions): PresignSettings;
 export declare function throwIfAborted(signal: AbortSignal | undefined): void;
@@ -47,7 +54,11 @@ export type PresignOutcome = {
     unlisted: boolean;
     /** vet402 has a record of the URL, and the selected accept matches it. */
     termsMatched: boolean;
+    /** The payment passed because the record confirms it. Any other payment that passes counts toward `unboughtSellers`. */
+    confirmed: boolean;
 };
+/** The last step of a hook, when everything else is decided: one call, one payment, one reservation. */
+export declare function withinUnboughtLimit(settings: PresignSettings, ctx: Vet402BeforePaymentContext, outcome: Pick<PresignOutcome, "decision" | "confirmed">): Promise<Vet402BeforePaymentDecision | undefined>;
 export declare function fitsPresign(challenge: unknown): boolean;
 /** The payment terms alone: of the accept the client selected, or of every accept when it did not say which one it pays. */
 export declare function termsOf(paymentRequired: unknown, selected: unknown): unknown;
@@ -64,7 +75,8 @@ export declare function readPresign(settings: PresignSettings, challenge: unknow
 export declare function vet402BeforePaymentHook(options?: Vet402BeforePaymentHookOptions): (ctx: Vet402BeforePaymentContext) => Promise<Vet402BeforePaymentDecision | undefined>;
 /**
  * False means do not sign. The MCP client does not say which accept it will pay, so terms allow
- * the signature only when every accept has `terms_match: true`. A mix is false.
+ * the signature only when every accept has `terms_match: true`. A mix is false. With `unboughtSellers`, a payment that
+ * counts toward the limit needs a 402 with one accept.
  */
 export declare function vet402OnPaymentRequested(options?: Vet402BeforePaymentHookOptions): (ctx: {
     paymentRequired?: unknown;
