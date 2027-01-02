@@ -40,6 +40,7 @@ import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict } from "@/lib/observ
 import {
   binaryNoDeclarationReadsAsMatch,
   catalogDeclaresOutput,
+  catalogDeclarationHash,
   catalogRequiredKeysCoveredBySiblingL2,
   type L2Detail,
   legacyL2SchemaOf,
@@ -67,19 +68,24 @@ import {
   fetchLastDeliveredPurchaseRow,
   crossListingDeliveredVisiblePurchaseSql,
   purchaseInputFromL1WindowRow,
+  purchaseNetworkPayToMatchesListing,
   purchaseRowEndpointScopeSql,
+  rawPurchaseMatchesListing,
   type L1PurchaseEndpointScope,
 } from "./l1-window-purchases";
 import {
   coerceRetestExampleCandidates,
   retestExampleQueryEnabled,
   retestExampleQueryMatches,
+  RETEST_EXAMPLE_CANDIDATE_LIMIT,
   SELLER_RETEST_REQUEST_SOURCE,
+  takeRetestExampleCandidates,
 } from "./retest-example-query";
+export { RETEST_EXAMPLE_CANDIDATE_LIMIT, takeRetestExampleCandidates } from "./retest-example-query";
 import type { L1Timeline } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 import { pickL0Probes, siblingL0EndpointMatchSql, type L0SiblingProbeMaterial } from "./l0-sibling";
-import { LISTED_PAYTO_RULES_ROW, l2CatalogSiblingShadowAt } from "./rules-version";
+import { LISTED_PAYTO_RULES_ROW, l2CatalogSiblingShadowAt, l2ExampleQuerySiblingL2At } from "./rules-version";
 import { readSharedListingPayee, type SharedListingPayeeRead } from "./shared-listing-payee";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
 export { pickL0Probes, L0_SIBLING_READING_NOTE } from "./l0-sibling";
@@ -329,6 +335,8 @@ export type SellerFactsInput = {
    * loadSellerFacts が判定用に includeSiblingPurchases で、この出品自身の届いた行が 1 つも無いときだけ読む。
    */
   lastSiblingL2DeliveryOutsideWindow?: PurchaseInput | null;
+  /** 2027-01-02.1: 窓外の例クエリ兄弟 L2 用の最後の配達（通常兄弟とは別枠）。 */
+  lastExampleQueryL2Outside?: PurchaseInput | null;
   /** 2026-12-24: 兄弟行 endpoint id → declared_schema（L2 兄弟フォールバックの必須キー照合）。 */
   siblingDeclaredSchemaByEndpointId?: Readonly<Record<string, unknown | null>>;
   /** 2026-12-24.2: 自分に L0 が 1 件でもあれば true（loadSellerFacts が判定用にだけセット）。 */
@@ -336,8 +344,11 @@ export type SellerFactsInput = {
   /** 2026-12-24.2: 兄弟 L0 の材料（自分に L0 が無いときだけ）。 */
   siblingL0?: L0SiblingProbeMaterial | null;
   listingNetwork?: string | null;
+  listingPayTo?: string | null;
   /** 2027-01-01.1: 兄弟購入の catalogSibling / bodyHead 読み直し（decide の now で門）。 */
   catalogSiblingShadowEnabled?: boolean;
+  /** 2027-01-02.1: 例クエリの兄弟購入を L2 に読む（decide の now で門）。 */
+  exampleQuerySiblingL2Enabled?: boolean;
 };
 
 /** 署名した（＝支払い済み・spent が立つ）status。§6.2 の n_attempts。 */
@@ -410,13 +421,9 @@ function l2ReadableSigned(p: PurchaseInput): boolean {
   return isL2ReadableDelivery(p) && !isInconclusive(p);
 }
 
-/** 2026-12-24: 例クエリの兄弟行は L2 兄弟フォールバックに使わない。 */
+/** 2026-12-24: 例クエリの兄弟行は L2 兄弟フォールバックに使わない（2027-01-02.1 より前・影無し）。 */
 export function isSiblingL2FallbackCandidate(p: PurchaseInput): boolean {
   return p.siblingListing === true && p.exampleQuerySibling !== true;
-}
-
-function latestSiblingL2ReadableInWindow(purchases: readonly PurchaseInput[]): PurchaseInput | null {
-  return purchases.find((p) => isSiblingL2FallbackCandidate(p) && l2ReadableSigned(p)) ?? null;
 }
 
 /** 自身の届いた配達が 1 行でもあれば兄弟の L2 は読まない（L2 用に読めない行だけが在っても）。 */
@@ -429,18 +436,40 @@ function ownHasAnyDelivered(
   return outside !== null && isOwnListingPurchase(outside) && isDelivered(outside);
 }
 
-function latestSiblingL2Readable(
-  purchases: readonly PurchaseInput[],
-  lastSiblingL2DeliveryOutsideWindow: PurchaseInput | null | undefined,
-): PurchaseInput | null {
-  const inWindow = latestSiblingL2ReadableInWindow(purchases);
-  if (inWindow) return inWindow;
-  const outside = lastSiblingL2DeliveryOutsideWindow ?? null;
-  if (outside && isSiblingL2FallbackCandidate(outside) && l2ReadableSigned(outside)) return outside;
-  return null;
+export type L2DeliveryPick = { delivery: PurchaseInput; fromSibling: boolean; staleMismatchOverride?: boolean };
+
+type ExampleL2Use = "use" | "block" | "skip";
+
+function shadowMatchForPurchase(
+  p: PurchaseInput,
+  input: Pick<SellerFactsInput, "declaredSchema" | "catalogSiblingShadowEnabled">,
+): boolean | null {
+  const l2ForSibling = p.l2Detail as L2Detail | null | undefined;
+  return catalogSiblingShadowMatchForCatalog(input.declaredSchema, l2ForSibling, {
+    shadowEnabled: input.catalogSiblingShadowEnabled === true,
+    bodyHead: p.bodyHead,
+    contentType: p.contentType,
+  });
 }
 
-export type L2DeliveryPick = { delivery: PurchaseInput; fromSibling: boolean; staleMismatchOverride?: boolean };
+function exampleQueryL2Use(p: PurchaseInput, shadowMatch: boolean | null, currentHash: string | null): ExampleL2Use {
+  if (!l2ReadableSigned(p)) return "skip";
+  if (shadowMatch === true) return "use";
+  const cs = (
+    p.l2Detail as { catalogSibling?: { status?: string; declarationHash?: string | null } } | null | undefined
+  )?.catalogSibling;
+  // 答えを下げてよいのは、今の宣言と比べて必須キーが欠けていた時だけ。比べていない記録は、見本が無いのと同じ扱い
+  if (currentHash != null && cs?.status === "mismatch" && cs.declarationHash === currentHash) return "block";
+  return "skip";
+}
+
+function examplePaidThisListing(
+  p: PurchaseInput,
+  network: string | null | undefined,
+  payTo: string | null | undefined,
+): boolean {
+  return purchaseNetworkPayToMatchesListing(p.network, p.payTo ?? null, network ?? null, payTo ?? null);
+}
 
 function l2ReadingContextOf(p: PurchaseInput): L2ReadingContext {
   return { answerCheck: p.answerCheck };
@@ -482,7 +511,12 @@ function findStaleMismatchL2Override(
   if (!Number.isFinite(t0)) return null;
   const newer = input.purchases.filter((p) => {
     const t = epoch(p.attemptedAt);
-    return Number.isFinite(t) && t > t0 && l2ReadableSigned(p) && (isOwnListingPurchase(p) || isSiblingL2FallbackCandidate(p));
+    return (
+      Number.isFinite(t) &&
+      t > t0 &&
+      l2ReadableSigned(p) &&
+      (isOwnListingPurchase(p) || isSiblingL2FallbackCandidate(p))
+    );
   });
   if (newer.length === 0) return null;
   const latestT = Math.max(...newer.map((p) => epoch(p.attemptedAt)));
@@ -491,6 +525,38 @@ function findStaleMismatchL2Override(
     staleMismatchOverrideQualifies(p, input.declaredSchema) &&
     Boolean(input.listingNetwork) &&
     p.network === input.listingNetwork;
+  return latest.every(usable) ? latest[0]! : null;
+}
+
+/**
+ * 自身の最新 L2 読みが match でも mismatch でもないとき、own より新しい兄弟 1 件だけを見る（2027-01-02.1 の門）。
+ * 使えるのは影が今の目録宣言と完全に match（shadowMatch === true）のときだけ。
+ */
+function findNewerShadowSiblingForUncheckedOwn(
+  input: Pick<
+    SellerFactsInput,
+    | "purchases"
+    | "declaredSchema"
+    | "catalogSiblingShadowEnabled"
+    | "listingNetwork"
+    | "listingPayTo"
+  >,
+  own: PurchaseInput,
+): PurchaseInput | null {
+  const t0 = epoch(own.attemptedAt);
+  if (!Number.isFinite(t0)) return null;
+  const newer = input.purchases.filter((p) => {
+    const t = epoch(p.attemptedAt);
+    return p.siblingListing === true && Number.isFinite(t) && t > t0;
+  });
+  if (newer.length === 0) return null;
+  const latestT = Math.max(...newer.map((p) => epoch(p.attemptedAt)));
+  // 一番新しい時刻の購入が全部条件を満たす時だけ使う。読めない購入が一番新しければ、それより古い合格へは降りない。
+  const latest = newer.filter((p) => epoch(p.attemptedAt) === latestT);
+  const usable = (p: PurchaseInput) =>
+    l2ReadableSigned(p) &&
+    examplePaidThisListing(p, input.listingNetwork, input.listingPayTo) &&
+    shadowMatchForPurchase(p, input) === true;
   return latest.every(usable) ? latest[0]! : null;
 }
 
@@ -505,33 +571,67 @@ export function pickL2Delivery(
     | "declaredSchema"
     | "lastDeliveryOutsideWindow"
     | "lastSiblingL2DeliveryOutsideWindow"
+    | "lastExampleQueryL2Outside"
     | "siblingDeclaredSchemaByEndpointId"
     | "catalogSiblingShadowEnabled"
+    | "exampleQuerySiblingL2Enabled"
+    | "listingNetwork"
+    | "listingPayTo"
   >,
   own: PurchaseInput | null,
 ): L2DeliveryPick | null {
-  if (own) return { delivery: own, fromSibling: false };
+  if (own) {
+    const reading = l2ReadingForPurchase(own, input.declaredSchema);
+    if (reading === "match" || reading === "mismatch") return { delivery: own, fromSibling: false };
+    if (input.exampleQuerySiblingL2Enabled === true) {
+      const shadowSibling = findNewerShadowSiblingForUncheckedOwn(input, own);
+      if (shadowSibling) return { delivery: shadowSibling, fromSibling: true };
+    }
+    return { delivery: own, fromSibling: false };
+  }
   if (ownHasAnyDelivered(input.purchases, input.lastDeliveryOutsideWindow)) return null;
 
-  const sibling = latestSiblingL2Readable(input.purchases, input.lastSiblingL2DeliveryOutsideWindow);
-  if (!sibling) return null;
-  if (l2ReadingForPurchase(sibling, input.declaredSchema) !== "match") return null;
-  const sibSchema =
-    (sibling.endpointId && input.siblingDeclaredSchemaByEndpointId
-      ? input.siblingDeclaredSchemaByEndpointId[sibling.endpointId]
-      : null) ?? null;
-  const l2ForSibling = sibling.l2Detail as L2Detail | null | undefined;
-  const shadowMatch = catalogSiblingShadowMatchForCatalog(input.declaredSchema, l2ForSibling, {
-    shadowEnabled: input.catalogSiblingShadowEnabled === true,
-    bodyHead: sibling.bodyHead,
-    contentType: sibling.contentType,
-  });
-  const covered =
-    shadowMatch !== null
-      ? shadowMatch
-      : catalogRequiredKeysCoveredBySiblingL2(input.declaredSchema, l2ForSibling, sibSchema);
-  if (covered !== true) return null;
-  return { delivery: sibling, fromSibling: true };
+  const enabled = input.exampleQuerySiblingL2Enabled === true;
+  const pool = [
+    ...input.purchases,
+    ...(input.lastSiblingL2DeliveryOutsideWindow ? [input.lastSiblingL2DeliveryOutsideWindow] : []),
+    ...(input.lastExampleQueryL2Outside ? [input.lastExampleQueryL2Outside] : []),
+  ]
+    .filter((p) => p.siblingListing === true && l2ReadableSigned(p))
+    .sort((a, b) => epoch(b.attemptedAt) - epoch(a.attemptedAt));
+
+  let examplesOpen = true;
+  const currentHash = catalogDeclarationHash(input.declaredSchema);
+  for (const sibling of pool) {
+    if (sibling.exampleQuerySibling === true) {
+      if (!enabled || !examplesOpen) continue;
+      if (!examplePaidThisListing(sibling, input.listingNetwork, input.listingPayTo)) continue;
+      const use = exampleQueryL2Use(sibling, shadowMatchForPurchase(sibling, input), currentHash);
+      if (use === "skip") {
+        examplesOpen = false;
+        continue;
+      }
+      if (use === "block") return null;
+      return { delivery: sibling, fromSibling: true };
+    }
+    if (l2ReadingForPurchase(sibling, input.declaredSchema) !== "match") return null;
+    const shadowMatch = shadowMatchForPurchase(sibling, input);
+    const sibSchema =
+      (sibling.endpointId && input.siblingDeclaredSchemaByEndpointId
+        ? input.siblingDeclaredSchemaByEndpointId[sibling.endpointId]
+        : null) ?? null;
+    const covered =
+      shadowMatch !== null
+        ? shadowMatch
+        : catalogRequiredKeysCoveredBySiblingL2(
+            input.declaredSchema,
+            sibling.l2Detail as L2Detail | null | undefined,
+            sibSchema,
+          );
+    if (covered !== true) return null;
+    return { delivery: sibling, fromSibling: true };
+  }
+  return null;
 }
 
 /**
@@ -1168,18 +1268,6 @@ export function verifiedPayToByNetworkOf(
  */
 const PURCHASE_SIBLING_LIMIT = 50;
 
-/** 例クエリ候補の上限。PURCHASE_SIBLING_LIMIT とは別。501 件読んだら全部捨てる。 */
-export const RETEST_EXAMPLE_CANDIDATE_LIMIT = 500;
-
-/** 上限を超えた候補は先頭だけ残さず全部捨てる。良い結果だけ数えるのを防ぐ。 */
-export function takeRetestExampleCandidates(candidates: readonly unknown[]): unknown[] {
-  if (candidates.length > RETEST_EXAMPLE_CANDIDATE_LIMIT) {
-    logServerErrorSafe("decision.retest_example_candidates", new Error("retest example candidates exceeded the cap"));
-    return [];
-  }
-  return [...candidates];
-}
-
 /**
  * 2026-12-16: 判定が読む兄弟行の購入は「良い方の材料」だけ。この出品自身の行は全部残し、兄弟の行（siblingListing）は
  * 配達（rowViewOf の delivered・/sellers と同じ分類）だけを残す。兄弟の失敗・払ったのに届かなかった・決済が未確定・
@@ -1211,7 +1299,10 @@ function siblingEvidenceEndpointIdsOf(
   const tx = lastPurchaseId ? lastPurchaseId.slice(lastPurchaseId.lastIndexOf(":") + 1) : null;
   const last = tx ? purchases.find((p) => p.siblingListing === true && p.txHash?.toLowerCase() === tx.toLowerCase()) : undefined;
   const l2Ep =
-    l2SourceDelivery && isSiblingL2FallbackCandidate(l2SourceDelivery) && l2SourceDelivery.endpointId && l2SourceDelivery.endpointId !== ownId
+    l2SourceDelivery &&
+    l2SourceDelivery.siblingListing === true &&
+    l2SourceDelivery.endpointId &&
+    l2SourceDelivery.endpointId !== ownId
       ? l2SourceDelivery.endpointId
       : null;
   return {
@@ -1719,7 +1810,11 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   }
   const siblingDeclaredSchemaByEndpointId: Record<string, unknown | null> = {};
   let lastSiblingL2DeliveryOutsideWindow: PurchaseInput | null = null;
-  const l2SiblingEndpointIds = [...resourceIdSiblingIds, ...crossNetworkSiblingIds];
+  let lastExampleQueryL2Outside: PurchaseInput | null = null;
+  const exampleQueryL2 =
+    opts.decisionAt instanceof Date && l2ExampleQuerySiblingL2At(opts.decisionAt) && exampleQuerySiblingIds.length > 0;
+  const regularSiblingIds = [...resourceIdSiblingIds, ...crossNetworkSiblingIds];
+  const l2SiblingEndpointIds = [...regularSiblingIds, ...(exampleQueryL2 ? exampleQuerySiblingIds : [])];
   if (opts.includeSiblingPurchases === true && l2SiblingEndpointIds.length > 0) {
     const schemaRows = rowsOf<{ id: string; declared_schema: unknown | null }>(
       await db.execute(sql`
@@ -1730,12 +1825,37 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     );
     for (const r of schemaRows) siblingDeclaredSchemaByEndpointId[r.id] = r.declared_schema ?? null;
     if (!ownHasAnyDelivered(purchases, lastDeliveryOutsideWindow)) {
-      const row = await fetchLastDeliveredPurchaseRow(db, l2SiblingEndpointIds, purchaseScope);
-      lastSiblingL2DeliveryOutsideWindow = row ? purchaseInputFromL1WindowRow(row, sides, ep.id) : null;
+      const regularRow =
+        regularSiblingIds.length > 0
+          ? await fetchLastDeliveredPurchaseRow(db, regularSiblingIds, {
+              ...purchaseScope,
+              l2ExampleQuerySibling: false,
+            })
+          : null;
+      lastSiblingL2DeliveryOutsideWindow = regularRow ? purchaseInputFromL1WindowRow(regularRow, sides, ep.id) : null;
+      if (exampleQueryL2) {
+        const exampleRow = await fetchLastDeliveredPurchaseRow(db, exampleQuerySiblingIds, {
+          ...purchaseScope,
+          l2ExampleQuerySibling: true,
+        });
+        if (exampleRow && rawPurchaseMatchesListing(exampleRow, purchaseScope.listingNetwork, purchaseScope.listingPayTo)) {
+          const mapped = purchaseInputFromL1WindowRow(exampleRow, sides, ep.id);
+          lastExampleQueryL2Outside = {
+            ...mapped,
+            siblingListing: true,
+            exampleQuerySibling: true,
+          };
+        }
+      }
     }
   }
   const factsInput = {
-    ...(opts.decisionAt ? { catalogSiblingShadowEnabled: l2CatalogSiblingShadowAt(opts.decisionAt) } : {}),
+    ...(opts.decisionAt
+      ? {
+          catalogSiblingShadowEnabled: l2CatalogSiblingShadowAt(opts.decisionAt),
+          exampleQuerySiblingL2Enabled: l2ExampleQuerySiblingL2At(opts.decisionAt),
+        }
+      : {}),
     probes: ownProbes.map(({ rawMeta: _rawMeta, ...p }) => p),
     l0VerdictsBeforeWindow,
     l0HasProbeBeforeWindow,
@@ -1753,8 +1873,10 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     lastDeliveredAt,
     lastDeliveryOutsideWindow,
     lastSiblingL2DeliveryOutsideWindow,
+    lastExampleQueryL2Outside,
     siblingDeclaredSchemaByEndpointId,
     listingNetwork: ep.network ?? null,
+    listingPayTo: ep.pay_to ?? null,
   };
   const l1Timeline = l1TimelineOf(factsInput);
   const assembleOut: {
