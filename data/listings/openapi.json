@@ -4012,7 +4012,7 @@
                   "type": "string"
                 },
                 "match": {
-                  "description": "Words of q in the URL path or description of this row. not_matched has words of q that are in neither. url_adds has words the URL joins to a word of your job, such as leetspeak in leetspeak-translator. Not on GET /api/v1/paid/find.",
+                  "description": "Words of q in the URL path, URL query, description or vet402 use tags of this row. not_matched has words of q that are in none of them. url_adds has words the URL joins to a word of your job, such as leetspeak in leetspeak-translator. Not on GET /api/v1/paid/find.",
                   "items": {
                     "type": "string"
                   },
@@ -4058,6 +4058,10 @@
                 "paid_attempts_90d": {
                   "description": "Present when window_days is 90.",
                   "type": "integer"
+                },
+                "pair": {
+                  "description": "For an exchange rate job, the currency pair in the URL query of this row, such as USDT/NGN. Not on GET /api/v1/paid/find.",
+                  "type": "string"
                 },
                 "pay_with": {
                   "description": "Present with pay_network.",
@@ -4359,6 +4363,34 @@
             ],
             "type": "object"
           },
+          "other_networks": {
+            "description": "Can appear with pay_network when alternatives is empty. Chains where a seller for this job delivered in the last 30 days and the check answers ALLOW or WARN. Ask again with one of them as pay_network. Left out when the check or the delivery read fails. A missing field is not a count of chains.",
+            "items": {
+              "properties": {
+                "job_symbols": {
+                  "description": "Currency or ticker symbols from q that such a seller names in its URL or description.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "network": {
+                  "description": "CAIP-2 chain id.",
+                  "type": "string"
+                },
+                "network_name": {
+                  "description": "Name vet402 uses for that chain.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "network",
+                "network_name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "pay_with": {
             "description": "Present with pay_network. Listings that fit the job and meet the delivered bar. payable accept that asset on that chain, and not_payable do not.",
             "properties": {
@@ -4432,7 +4464,7 @@
             "type": "string"
           },
           "untested": {
-            "description": "Listings that fit q and show no paid test now.",
+            "description": "Listings that fit q and show no paid test now, closest to q first. path_template true marks a URL with a part to fill in before you call it.",
             "items": {
               "type": "object"
             },
@@ -4450,7 +4482,7 @@
             "type": "string"
           },
           "words_not_used": {
-            "description": "Words in q that no use was read from and no row has. They leave no seller out. match on a row lists the words it has.\n",
+            "description": "Words of q with no use that the first row does not have. They leave no seller out. match on a row lists the words it has.\n",
             "items": {
               "type": "string"
             },
@@ -13963,7 +13995,7 @@
     },
     "/api/v1/find": {
       "get": {
-        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a job in plain words. Returns up to three sellers that passed the delivery rule, or up to\n`limit` (1 to 10) when it is sent.\nThe handler keeps listings that fit the job and orders them by that fit, then by the\nWilson 95% lower bound, then by deliveries, then by the latest paid test. One store read\nper use word applies the 80% delivered cutoff and takes a pool by Wilson lower bound\nbefore that ranking. A job that names a listed use, such as news or exchange rate, takes one\nread instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed` and `not_read`, whose `did_you_mean` names the parameter to send for\na common guess such as `max_price`. Each alternative carries `call_with`: how to call that\nseller, built from its catalog entry when vet402 holds no example of its own. When no seller comes back,\n`no_match` says why. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. `https://vet402.com/find/weather` returns the same\nfirst three sellers as plain text, with the job after `/find/`, and uses the same per-minute limit. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
+        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a job in plain words. Returns up to three sellers that passed the delivery rule, or up to\n`limit` (1 to 10) when it is sent.\nThe handler keeps listings that fit the job and orders them by that fit and the URL path, then by how many symbols, then other words, of `q` it\nholds, then by the Wilson 95% lower bound, then by deliveries, then by the latest paid test. One store read\nper use word applies the 80% delivered cutoff and takes a pool by Wilson lower bound\nbefore that ranking. A job that names a listed use, such as news or exchange rate, takes one\nread instead, on the URL path, of up to 500 listings. An exchange rate job also reads currency pairs in URL queries. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed` and `not_read`, whose `did_you_mean` names the parameter to send for\na common guess such as `max_price`. Each alternative carries `call_with`: how to call that\nseller, built from its catalog entry when vet402 holds no example of its own. When no seller comes back,\n`no_match` says why. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. `https://vet402.com/find/weather` returns the same\nfirst three sellers as plain text, with the job after `/find/`, and uses the same per-minute limit. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
         "operationId": "findX402Alternatives",
         "parameters": [
           {
@@ -14232,7 +14264,7 @@
                     "weather"
                   ],
                   "rate_formula": "v1.1-wilson95",
-                  "rule": "Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most 2 are returned.",
+                  "rule": "Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered by fit and URL path, then by how many of your symbols, then other words, they hold, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most 2 are returned.",
                   "rule_url": "https://vet402.com/observatory/methodology#find-ranking",
                   "rules_version": "2026-12-27.2",
                   "window_days": 30

@@ -80,8 +80,8 @@ function deref(spec: Json, node: Json): Json {
 /** 既定で止まっている機能の答えの欄。短い版には載せない。 */
 const OFF_FIELD = /off by default|trust-layer|Protect registry|capability[_ ]tags/i;
 
-/** 90 日の読み直しの内訳。短い版には delivered_90d だけを載せ、残りは全体の版に任せる。 */
-const LONG_WINDOW_DETAIL = new Set(["paid_attempts_90d", "result_unseen_90d", "delivered_by_network_90d"]);
+/** 90 日の読み直しの内訳。短い版には delivered_90d だけを載せ、残りと、為替の行だけの pair は全体の版に任せる。 */
+const ONLY_IN_FULL = new Set(["paid_attempts_90d", "result_unseen_90d", "delivered_by_network_90d", "pair", "other_networks"]);
 
 /** 2 つの口の答えで同じ欄。2 回書かず、components に 1 つ置いて参照する。 */
 const SHARED_SCHEMAS = ["AnswerSummary", "CallWith"] as const;
@@ -114,7 +114,7 @@ export function shallowSchema(spec: Json, node: unknown, depth: number): Json {
   if (depth > 0 && isObj(s.properties) && Object.keys(s.properties).length > 0) {
     out.properties = Object.fromEntries(
       Object.entries(s.properties)
-        .filter(([k, v]) => !LONG_WINDOW_DETAIL.has(k) && (!isObj(v) || !OFF_FIELD.test(String(v.description ?? ""))))
+        .filter(([k, v]) => !ONLY_IN_FULL.has(k) && (!isObj(v) || !OFF_FIELD.test(String(v.description ?? ""))))
         .map(([k, v]) => [k, shallowSchema(spec, v, depth - 1)]),
     );
     if (Array.isArray(s.required)) out.required = s.required;

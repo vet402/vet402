@@ -32,7 +32,7 @@ function logEvmLaneDbRowSkip(kind: EvmLaneDbRowSkipKind): void {
 /** vet402-delivery の data/evm/roots/robinhood.json と同じ kind。 */
 export const EVM_LANE_ROOTS_KIND = "vet402-evm-roots";
 
-/** x402_endpoints.source — カタログ同期・L0/L1 候補・公開掲載数の対象外（seller_retest_request と同型）。 */
+/** x402_endpoints.source — カタログ同期・L1 候補・公開掲載数の対象外。L0 は支払った購入がある行だけ（l0CoverageTierSourceSql）。 */
 export const EVM_LANE_ENDPOINT_SOURCE = "vet402_evm_lane";
 
 export const ROBINHOOD_CAIP2 = "eip155:4663";

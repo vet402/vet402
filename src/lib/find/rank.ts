@@ -5,9 +5,22 @@
 import type { FindListing } from "@/lib/find/reads";
 import { listingFit, type JobRoles } from "@/lib/find/fit";
 import { namesSymbol } from "@/lib/find/price-symbols";
+import { leftoverHits } from "@/lib/find/terms";
+
+type FitListing = Pick<FindListing, "url" | "description" | "capabilityTags">;
 
 /** 仕事の文の記号（NGN など）を、道か説明に持つ数。 */
-const symbolHits = (listing: FindListing, symbols: readonly string[] | undefined): number => (symbols ?? []).filter((s) => namesSymbol(listing, s)).length;
+const symbolHits = (listing: FitListing, symbols: readonly string[] | undefined): number => (symbols ?? []).filter((s) => namesSymbol(listing, s)).length;
+
+/** 仕事への合い方だけの順（配達の記録は見ない）。同じなら 0。 */
+export function compareListingsByJobFit(a: FitListing, b: FitListing, job: JobRoles): number {
+  const fa = listingFit(a, job);
+  const fb = listingFit(b, job);
+  if (fb.score !== fa.score) return fb.score - fa.score;
+  if (fa.exact !== fb.exact) return fa.exact ? -1 : 1;
+  const symbols = symbolHits(b, job.symbols) - symbolHits(a, job.symbols);
+  return symbols !== 0 ? symbols : leftoverHits(b, job.leftover) - leftoverHits(a, job.leftover);
+}
 
 export const FIND_MIN_DELIVERED_RATE = 0.8;
 export const FIND_MAX_ALTERNATIVES = 3;
@@ -157,11 +170,8 @@ export function rankFindAlternatives(
       .map((s) => ({ s, fit: listingFit(s, job) }))
       .filter((row) => row.fit.kind === "full")
       .sort((a, b) => {
-        if (b.fit.score !== a.fit.score) return b.fit.score - a.fit.score;
-        if (a.fit.exact !== b.fit.exact) return a.fit.exact ? -1 : 1;
-        const ha = symbolHits(a.s, job.symbols);
-        const hb = symbolHits(b.s, job.symbols);
-        if (hb !== ha) return hb - ha;
+        const fit = compareListingsByJobFit(a.s, b.s, job);
+        if (fit !== 0) return fit;
         return cmpListing(a.s, b.s, protect, prefer);
       });
     return { alternatives: kept.slice(0, Math.min(maxAlternatives, kept.length)).map((row) => row.s), dropped };

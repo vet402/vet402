@@ -67,7 +67,7 @@ export function noMatchOf(input: { q: string | null; terms: readonly string[]; f
   if (input.terms.length === 0) {
     return {
       reason: "no_use_read",
-      message: `vet402 found no use it knows in this job, and no seller with recent deliveries whose URL or description holds these words together.${next} known_jobs lists every use.`,
+      message: `vet402 found no use it knows in this job, and no seller with recent deliveries whose URL path or description holds these words together.${next} known_jobs lists every use.`,
       closest_jobs,
     };
   }

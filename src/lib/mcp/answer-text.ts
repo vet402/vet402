@@ -99,9 +99,9 @@ const SHORT: Record<string, (out: Json) => Json> = {
     ...pick(o, ["as_of"]),
   }),
   find_x402_sellers: (o) => ({
-    ...pick(o, ["note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "excluded_block"]),
+    ...pick(o, ["note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "other_networks", "excluded_block", "window_days", "window_note"]),
     sellers: rows(o.sellers, ["url", "price_usd", "network", "delivered_on_pay_network_30d", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with", "check", "call_with", "call_with_omitted"], 10).map(shortCall),
-    untested: rows(o.untested, ["url", "price_usd", "network"], 10),
+    untested: rows(o.untested, ["url", "path_template", "price_usd", "network"], 10),
     ...pick(o, ["more_sellers", "more_sellers_note", "more_sellers_urls", "fewer_than_limit", "next_action", "truncated", "truncated_fields"]),
   }),
   check_my_x402_endpoint: (o) => ({
@@ -134,7 +134,7 @@ export const COMPACT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ],
   check_after_payment: ["summary", "payment", "payee", "delivery", "refund_basis", "as_of", "more"],
   find_x402_sellers: [
-    "note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "excluded_block",
+    "note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "other_networks", "excluded_block", "window_days", "window_note",
     "sellers", "untested", "more_sellers", "more_sellers_note", "more_sellers_urls", "fewer_than_limit", "next_action", "truncated", "truncated_fields", "more",
   ],
 };
@@ -183,7 +183,7 @@ export function compactAnswer(tool: string, out: Json, args: Json = {}): Json {
     // network は掲載の網。届いた網が違うことがある。未購入の出品は、何を売るかを読んでから選ぶ。
     const full = (out.sellers ?? []) as Json[];
     short.sellers = (short.sellers as Json[]).map((r, i) => ({ ...payCall(r, full[i]), ...pick(full[i], ["delivered_by_network", "result_unseen_30d"]) }));
-    short.untested = rows(out.untested, ["url", "price_usd", "network", "seller_description", "seller_description_untrusted"], 10);
+    short.untested = rows(out.untested, ["url", "path_template", "price_usd", "network", "seller_description", "seller_description_untrusted"], 10);
   }
   // refund_basis.about が delivery と、vet402 自身の購入では payment.from を指す。
   if (tool === "check_after_payment") short.payment = { ...(short.payment as Json), ...pick(out.payment, ["from"]) };

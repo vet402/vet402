@@ -55,13 +55,14 @@ export function notSellerRetestRequestSourceOnlySql(): SQL {
 }
 
 /**
- * L0 の coverage の回だけ: レーン写しのうち evm / keeta は候補から外す。
- * seller_retest_request と vet402_delivery_ledger は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
- * delivery_ledger は 2026-12-29 から。払わない確認の行が無いと、届き続けている出品も l0_unverified_not_probed の WARN のままになる。
+ * L0 の coverage の回だけ: keeta の写しは候補から外す。
+ * seller_retest_request・vet402_delivery_ledger・vet402_evm_lane は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
+ * delivery_ledger は 2026-12-29、evm レーンの写しは 2027-01-02 から。払わない確認の行が無いと、届き続けている出品も l0_unverified_not_probed の WARN のままになる。
+ * evm の写しの額と受取先は自分の購入の値なので、L0 は額を 402 と照らさず、payTo か network が違えば unverified にする（declaration-current.ts）。POST は空の {} を送り、400/422 なら unverified。
  * c1・c2・all と公開掲載数は notSellerRetestRequestSourceSql() のまま。
  */
 export function l0CoverageTierSourceSql(): SQL {
-  return sql`e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND ((e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}) OR ppe.endpoint_id IS NOT NULL)`;
+  return sql`e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND ((e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE} AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE}) OR ppe.endpoint_id IS NOT NULL)`;
 }
 
 /** 依頼表から id で 1 件。無ければ undefined（L0 は誤った形で叩かない）。 */
@@ -2254,6 +2255,125 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-02-01",
     amountUnits: "100000",
     sendDeclaredQuery: false,
+  },
+  // 音・動画・3D・HTML の公開の 9 本を Base で 1 回ずつ（合計 0.57 USDC・オーナー承認 2027-01-02）。売り手の申し込みでなく vet402 が決めた。
+  // 額は、下の本文をそのまま送った未払いの 402 の値（本文で変わる店がある）。音・動画・画像の素材は、各売り手が公開している見本。
+  {
+    id: "recastai-2027-01-02-sfx",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-02",
+    sellerDomain: "recastai.xyz",
+    url: "https://recastai.xyz/x402/v1/sfx",
+    method: "POST",
+    body: '{"prompt":"Three knocks on a wooden door","seconds":5}',
+    network: BASE_CAIP2,
+    payTo: "0x317a0027e16a7a15ba414dfc627b7f4025f9d44c",
+    expiresOn: "2027-01-09",
+    amountUnits: "10000",
+  },
+  {
+    id: "aispace-2027-01-02-sound-effects",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-02",
+    sellerDomain: "x402.aispace.bot",
+    url: "https://x402.aispace.bot/api/v1/audio/queue/elevenlabs-sound-effects-v2",
+    method: "POST",
+    body: '{"prompt":"Three knocks on a wooden door","duration_seconds":5}',
+    network: BASE_CAIP2,
+    payTo: "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689",
+    expiresOn: "2027-01-09",
+    amountUnits: "10000",
+  },
+  {
+    id: "libertatem-2027-01-02-audio-clean",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-02",
+    sellerDomain: "ai.libertatem.pro",
+    url: "https://ai.libertatem.pro/v1/audio/clean",
+    method: "POST",
+    body: '{"url":"https://ai.libertatem.pro/samples/noisy-meeting.mp3","format":"mp3"}',
+    network: BASE_CAIP2,
+    payTo: "0x7b13107779CfDA1bEba3289d0Fbe27310436f3E3",
+    expiresOn: "2027-01-09",
+    amountUnits: "100000",
+  },
+  {
+    id: "rengi-2027-01-02-voice",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-02",
+    sellerDomain: "rengi.dev",
+    url: "https://rengi.dev/v1/audio-tools/voice",
+    method: "POST",
+    body: '{"audioUrl":"https://rengi.dev/samples/voice-take.wav"}',
+    network: BASE_CAIP2,
+    payTo: "0x301D463c666cCb40801e11e78bc6538e671018D7",
+    expiresOn: "2027-01-09",
+    amountUnits: "100000",
+  },
+  {
+    id: "freeq-2027-01-02-photo-to-3d",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-02",
+    sellerDomain: "x402.freeq.one",
+    url: "https://x402.freeq.one/tools/photo_to_3d_fast_job",
+    method: "POST",
+    body: '{"image_url":"https://x402.freeq.one/samples/toy.png"}',
+    network: BASE_CAIP2,
+    payTo: "0x90b0dC893406d6eA63bb077ED59F5e8340f98d84",
+    expiresOn: "2027-01-09",
+    amountUnits: "150000",
+  },
+  {
+    id: "html-publish-2027-01-02-publish",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-02",
+    sellerDomain: "x402-paywall.huntercarver24.workers.dev",
+    url: "https://x402-paywall.huntercarver24.workers.dev/publish",
+    method: "POST",
+    body: '{"html":"<!doctype html><html lang=\\"en\\"><meta charset=\\"utf-8\\"><title>Test page</title><h1>Test page</h1><p>This page checks that publishing works.</p></html>","ttlHours":168}',
+    network: BASE_CAIP2,
+    payTo: "0xf18bD01dF01542D5cE1C213abefe353c515b8908",
+    expiresOn: "2027-01-09",
+    amountUnits: "10000",
+  },
+  {
+    id: "m3o-2027-01-02-apps-publish",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-02",
+    sellerDomain: "m3o.com",
+    url: "https://m3o.com/api/v1/apps/publish",
+    method: "POST",
+    body: '{"name":"Test page","html":"<!doctype html><html lang=\\"en\\"><meta charset=\\"utf-8\\"><title>Test page</title><h1>Test page</h1><p>This page checks that publishing works.</p></html>"}',
+    network: BASE_CAIP2,
+    payTo: "0x438408df3239ffd43f535f373f8ba05ab72a1848",
+    expiresOn: "2027-01-09",
+    amountUnits: "50000",
+  },
+  {
+    id: "aispace-2027-01-02-video-upscale",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-02",
+    sellerDomain: "x402.aispace.bot",
+    url: "https://x402.aispace.bot/api/v1/video/queue/topaz-video-upscale",
+    method: "POST",
+    body: '{"prompt":"Upscale this clip","duration":"auto","upscale_factor":2,"video_url":"https://x402.aispace.bot/x402/sample-clip.mp4"}',
+    network: BASE_CAIP2,
+    payTo: "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689",
+    expiresOn: "2027-01-09",
+    amountUnits: "45000",
+  },
+  {
+    id: "aispace-2027-01-02-stable-audio",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-02",
+    sellerDomain: "x402.aispace.bot",
+    url: "https://x402.aispace.bot/api/v1/audio/queue/stable-audio-25",
+    method: "POST",
+    body: '{"prompt":"Calm piano melody with soft strings, slow tempo","duration_seconds":30}',
+    network: BASE_CAIP2,
+    payTo: "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689",
+    expiresOn: "2027-01-09",
+    amountUnits: "95000",
   },
 ];
 

@@ -16,6 +16,7 @@ import { originMainFindUrlOrder } from "./helpers/find-origin-main-legacy";
 import { searchLikePattern } from "@/lib/observatory/reader";
 
 const DESC_OVERRIDES: Record<string, string> = {
+  "market brief": "Market briefs every morning",
   "image generation": "Generate an image from a text prompt.",
   "real estate": "Property and rental value data",
   summarize: "Summary of a page or PDF document",

@@ -22,6 +22,7 @@ import {
   type FindAlternativesReadContext,
 } from "@/lib/find/reads";
 import { PAY_WITH_POOL_SIZE } from "@/lib/find/pool";
+import { listedUseSql } from "@/lib/find/reads";
 import { withFilledDescriptions } from "@/lib/discovery-api/description-fill";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 
@@ -134,10 +135,10 @@ export type FoundListing = {
 
 export const FIND_UNTESTED_MAX = 3;
 
-function findHitsSql(like: string, pathRegex?: string) {
+function findHitsSql(like: string, pathRegex?: string, fxPairInUrl?: true) {
   // 用途の名指しなら path の式で読む（reads.ts findAlternativesSql と同じ）。
   const matches = pathRegex
-    ? sql`e.resource_key ~* ${pathRegex}::text`
+    ? listedUseSql(pathRegex, fxPairInUrl)
     : sql`(e.resource_key ILIKE ${like} OR e.description ILIKE ${like})`;
   return sql`
     SELECT e.id, e.resource_url, e.description, e.price_amount, e.price_asset, e.pay_to, e.network
@@ -161,8 +162,8 @@ export function foundListingFromRow(r: Record<string, unknown>): FoundListing {
   };
 }
 
-export function findUntestedSql(like: string, pathRegex?: string) {
-  const hits = findHitsSql(like, pathRegex);
+export function findUntestedSql(like: string, pathRegex?: string, fxPairInUrl?: true) {
+  const hits = findHitsSql(like, pathRegex, fxPairInUrl);
   return sql`
     WITH hits AS (${hits})
     SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.price_asset, h.pay_to, h.network,
@@ -177,8 +178,8 @@ export function findUntestedSql(like: string, pathRegex?: string) {
     LIMIT ${pathRegex ? PAY_WITH_POOL_SIZE : FIND_UNTESTED_MAX}`;
 }
 
-function findUntestedSqlWithoutTags(like: string, pathRegex?: string) {
-  const hits = findHitsSql(like, pathRegex);
+function findUntestedSqlWithoutTags(like: string, pathRegex?: string, fxPairInUrl?: true) {
+  const hits = findHitsSql(like, pathRegex, fxPairInUrl);
   return sql`
     WITH hits AS (${hits})
     SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.price_asset, h.pay_to, h.network
@@ -196,13 +197,13 @@ export async function readFindUntested(
 ): Promise<FoundListing[]> {
   const includeCapabilityTags = protectRankingBlendEnabled();
   try {
-    const untestedRaw = await db.execute(includeCapabilityTags ? findUntestedSql(like, ctx?.pathRegex) : findUntestedSqlWithoutTags(like, ctx?.pathRegex));
+    const untestedRaw = await db.execute(includeCapabilityTags ? findUntestedSql(like, ctx?.pathRegex, ctx?.fxPairInUrl) : findUntestedSqlWithoutTags(like, ctx?.pathRegex, ctx?.fxPairInUrl));
     return await withFilledDescriptions(db, rowsOf(untestedRaw).map(foundListingFromRow));
   } catch (error) {
     if (!isMissingCapabilityTagsTable(error)) throw error;
     if (ctx?.requireCapabilityTagsTable) throw new CapabilityTagsTableMissingError();
     if (!includeCapabilityTags) throw error;
-    const untestedRaw = await db.execute(findUntestedSqlWithoutTags(like, ctx?.pathRegex));
+    const untestedRaw = await db.execute(findUntestedSqlWithoutTags(like, ctx?.pathRegex, ctx?.fxPairInUrl));
     return await withFilledDescriptions(db, rowsOf(untestedRaw).map(foundListingFromRow));
   }
 }

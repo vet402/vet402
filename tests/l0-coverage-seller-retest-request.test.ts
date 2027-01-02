@@ -15,7 +15,7 @@ import { l0CoverageProbeWhereSql } from "@/lib/observatory/coverage";
 const read = (p: string) => readFileSync(p, "utf8");
 const flat = (s: string) => s.replace(/\s+/g, " ");
 
-test("l0CoverageProbeWhereSql: 依頼レーンと公開データの台帳の写しは ppe がある行だけ、evm / keeta の写しは常に除外", () => {
+test("l0CoverageProbeWhereSql: 依頼レーンと台帳・evm の写しは ppe がある行だけ、keeta の写しは常に除外", () => {
   const sql = flat(new PgDialect().sqlToQuery(l0CoverageProbeWhereSql()).sql);
   assert.match(sql, /ppe\.endpoint_id IS NOT NULL/);
   assert.match(sql, /e\.source <>/);
@@ -68,7 +68,7 @@ test("公開 rollup: metrics と l0-export は L0 行の読み取りだけ selle
   assert.doesNotMatch(delivery, /listings[\s\S]*notSellerRetestRequestSourceSql/);
 });
 
-test("l0CoverageTierSourceSql: evm / keeta の写しは無条件で除外、依頼レーンと台帳の写しは ppe で通す", () => {
+test("l0CoverageTierSourceSql: keeta は無条件で除外、依頼・台帳・evm の写しは ppe で通す", () => {
   const body = read("src/lib/observatory/seller-retest-requests.ts");
   const start = body.indexOf("export function l0CoverageTierSourceSql");
   const rest = body.slice(start + 1);
@@ -78,12 +78,11 @@ test("l0CoverageTierSourceSql: evm / keeta の写しは無条件で除外、依�
   assert.match(fn, /KEETA_LANE_ENDPOINT_SOURCE/);
   assert.match(fn, /DELIVERY_LEDGER_ENDPOINT_SOURCE/);
   assert.match(fn, /ppe\.endpoint_id IS NOT NULL/);
-  // 台帳の写しは OR ppe の括弧の中だけ（2026-12-29）。evm / keeta は括弧の外に残す。
   const q = new PgDialect().sqlToQuery(l0CoverageTierSourceSql());
   const shaped = flat(q.sql).replace(/\$(\d+)/g, (_, n) => `'${String(q.params[Number(n) - 1])}'`);
   assert.equal(
     shaped,
-    "e.source <> 'vet402_evm_lane' AND e.source <> 'vet402_keeta_lane' AND ((e.source <> 'seller_retest_request' AND e.source <> 'vet402_delivery_ledger') OR ppe.endpoint_id IS NOT NULL)",
+    "e.source <> 'vet402_keeta_lane' AND ((e.source <> 'seller_retest_request' AND e.source <> 'vet402_delivery_ledger' AND e.source <> 'vet402_evm_lane') OR ppe.endpoint_id IS NOT NULL)",
   );
 });
 

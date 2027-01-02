@@ -15,7 +15,7 @@ import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/
 import { handleCheck, type CheckHandlerOptions } from "@/lib/api/check-handler";
 import { handlePresign } from "@/lib/api/presign-handler";
 import { X402_FETCH_HOOKS } from "@/lib/docs/safe-pay-page-text";
-import { wordsInNoRow } from "@/lib/find/terms";
+import { wordsNotInFirst } from "@/lib/find/terms";
 import { answerText } from "@/lib/mcp/answer-text";
 import { checkSellerOutput } from "@/lib/mcp/schemas";
 import { registerVet402Tools, type McpDeps } from "@/lib/mcp/tools";
@@ -232,9 +232,10 @@ test("返金: 売り手の網を読んでいない時は 0 と言わず、理由
   assert.equal(checkSellerOutput.shape.refunds_not_read.safeParse("network").success, true);
 });
 
-test("find: 行の道か説明にある語は、使わなかった語に入れない", () => {
-  assert.deepEqual(wordsInNoRow(["text", "zebra"], [["weather"], ["weather", "text"]]), ["zebra"]);
-  assert.deepEqual(wordsInNoRow(["zebra"], []), ["zebra"]);
+test("find: 先頭の行にある語だけを、使わなかった語から外す", () => {
+  assert.deepEqual(wordsNotInFirst(["text", "zebra"], [["weather", "text"], ["weather"]]), ["zebra"]);
+  assert.deepEqual(wordsNotInFirst(["text", "zebra"], [["weather"], ["weather", "text"]]), ["text", "zebra"], "下の行だけが持つ語も言う");
+  assert.deepEqual(wordsNotInFirst(["zebra"], []), ["zebra"]);
 });
 
 test("MCP の text: reason が指す declared に、名前・場所・型だけがある", () => {
