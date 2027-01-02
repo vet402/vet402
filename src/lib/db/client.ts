@@ -8,6 +8,7 @@ import { drizzle as drizzlePostgres, type PostgresJsDatabase } from "drizzle-orm
 import postgres from "postgres";
 import { createHash } from "node:crypto";
 import * as schema from "./schema";
+import { batchingNeonClient } from "./read-batch";
 
 type AppDatabase = NeonHttpDatabase<typeof schema> | PostgresJsDatabase<typeof schema>;
 
@@ -115,7 +116,7 @@ export function getDb(): AppDatabase | null {
     if (refusal) throw new Error(`db: ${refusal}`);
     const t0 = performance.now();
     if (isNeonDatabaseUrl(url)) {
-      const sql = neon(url);
+      const sql = batchingNeonClient(neon(url));
       db = drizzleNeon(sql, { schema });
     } else {
       const client = postgres(url, { max: 10 });

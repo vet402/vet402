@@ -649,9 +649,13 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
   return (await readEndpointDetailWithLookup(id))?.detail ?? null;
 }
 
-/** getEndpointDetail と同じ答えに、判定カードが読む出品の行（EndpointLookupRow）を添える。文の数は getEndpointDetail と同じ。 */
+/**
+ * getEndpointDetail と同じ答えに、判定カードが読む出品の行（EndpointLookupRow）を添える。文の数は getEndpointDetail と同じ。
+ * alongside は出品の行の直後に、残りの読みと同時に始める。投げない処理だけを渡す。
+ */
 export async function readEndpointDetailWithLookup(
   id: string,
+  alongside?: (resourceKey: string) => Promise<unknown>,
 ): Promise<{ detail: NonNullable<EndpointDetail>; lookup: EndpointLookupRow } | null> {
   if (!UUID_RE.test(id)) return null;
   const db = getDb();
@@ -669,7 +673,7 @@ export async function readEndpointDetailWithLookup(
       .limit(1);
     if (!e) return null;
 
-    const probes = await db
+    const probesPromise = db
       .select({
         probedAt: x402L0Probes.probedAt,
         method: x402L0Probes.method,
@@ -689,7 +693,7 @@ export async function readEndpointDetailWithLookup(
       .orderBy(desc(x402L0Probes.probedAt), desc(x402L0Probes.id))
       .limit(30);
 
-    const events = await db
+    const eventsPromise = db
       .select({
         eventType: x402DelistingEvents.eventType,
         detectedOn: x402DelistingEvents.detectedOn,
@@ -702,68 +706,77 @@ export async function readEndpointDetailWithLookup(
       .orderBy(desc(x402DelistingEvents.createdAt))
       .limit(30);
 
-    // L1 history is additive and may predate its migration — tolerate absence.
-    let purchases: NonNullable<EndpointDetail>["purchases"] = [];
-    let l1Totals: PaidAttemptTotals = EMPTY_PAID_TOTALS;
-    try {
-      const raw = await db
-        .select({
-          id: x402L1Purchases.id,
-          attemptedAt: x402L1Purchases.attemptedAt,
-          status: x402L1Purchases.status,
-          amountUnits: x402L1Purchases.amountUnits,
-          asset: x402L1Purchases.asset,
-          txHash: x402L1Purchases.txHash,
-          network: x402L1Purchases.network,
-          httpStatusPaid: x402L1Purchases.httpStatusPaid,
-          latencyMs: x402L1Purchases.latencyMs,
-          l2Schema: x402L1Purchases.l2Schema,
-          authNonce: x402L1Purchases.authNonce,
-          settlementVerified: x402L1Purchases.settlementVerified,
-          payloadNonEmpty: x402L1Purchases.payloadNonEmpty,
-          lateSettlement: sql<unknown>`${x402L1Purchases.rawResponseMeta}->'lateSettlement'`,
-          circleGateway: sql<unknown>`${x402L1Purchases.rawResponseMeta}->'circleGateway'`,
-          l2Detail: sql<unknown>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN ${x402L1Purchases.rawResponseMeta}->'l2' END`,
-          l2BodyHead: sql<string | null>`CASE WHEN ${x402L1Purchases.l2Schema} = 'mismatch' AND jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'bodyHead', 500) END`,
-          l2ContentType: sql<string | null>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'contentType', 60) END`,
-          answerCheck: sql<unknown>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN ${x402L1Purchases.rawResponseMeta}->'answerCheck' END`,
-          // 2026-12-22 費用の第2段 P2: 取り消しの時刻（loadRevokedAtByPurchaseId と同じ条件）と件数（countPaidAttempts と同じ数）を
-          // この文の列で読み、別の 2 本を省く。返す形は前と同じ。
-          revokedAtRaw: sql<string | Date | null>`${sql.raw(purchaseRevokedAtSubquery("x402_l1_purchases"))}`,
-          paidTotals: sql<unknown>`${paidAttemptTotalsJsonSql(id)}`,
-        })
-        .from(x402L1Purchases)
-        .where(
-          and(
-            eq(x402L1Purchases.endpointId, id),
-            inArray(x402L1Purchases.status, [...PAID_ATTEMPT_STATUSES]),
-            sql`${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}`,
-          ),
-        )
-        .orderBy(desc(x402L1Purchases.attemptedAt))
-        .limit(20);
-      const revoked = new Map<string, string>();
-      for (const r of raw) {
-        const iso = toIsoUtc(r.revokedAtRaw);
-        if (iso) revoked.set(r.id, iso);
+    const purchasesPromise = (async (): Promise<{
+      purchases: NonNullable<EndpointDetail>["purchases"];
+      l1Totals: PaidAttemptTotals;
+    }> => {
+      // L1 history is additive and may predate its migration — tolerate absence.
+      let purchases: NonNullable<EndpointDetail>["purchases"] = [];
+      let l1Totals: PaidAttemptTotals = EMPTY_PAID_TOTALS;
+      try {
+        const raw = await db
+          .select({
+            id: x402L1Purchases.id,
+            attemptedAt: x402L1Purchases.attemptedAt,
+            status: x402L1Purchases.status,
+            amountUnits: x402L1Purchases.amountUnits,
+            asset: x402L1Purchases.asset,
+            txHash: x402L1Purchases.txHash,
+            network: x402L1Purchases.network,
+            httpStatusPaid: x402L1Purchases.httpStatusPaid,
+            latencyMs: x402L1Purchases.latencyMs,
+            l2Schema: x402L1Purchases.l2Schema,
+            authNonce: x402L1Purchases.authNonce,
+            settlementVerified: x402L1Purchases.settlementVerified,
+            payloadNonEmpty: x402L1Purchases.payloadNonEmpty,
+            lateSettlement: sql<unknown>`${x402L1Purchases.rawResponseMeta}->'lateSettlement'`,
+            circleGateway: sql<unknown>`${x402L1Purchases.rawResponseMeta}->'circleGateway'`,
+            l2Detail: sql<unknown>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN ${x402L1Purchases.rawResponseMeta}->'l2' END`,
+            l2BodyHead: sql<string | null>`CASE WHEN ${x402L1Purchases.l2Schema} = 'mismatch' AND jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'bodyHead', 500) END`,
+            l2ContentType: sql<string | null>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'contentType', 60) END`,
+            answerCheck: sql<unknown>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN ${x402L1Purchases.rawResponseMeta}->'answerCheck' END`,
+            // 2026-12-22 費用の第2段 P2: 取り消しの時刻（loadRevokedAtByPurchaseId と同じ条件）と件数（countPaidAttempts と同じ数）を
+            // この文の列で読み、別の 2 本を省く。返す形は前と同じ。
+            revokedAtRaw: sql<string | Date | null>`${sql.raw(purchaseRevokedAtSubquery("x402_l1_purchases"))}`,
+            paidTotals: sql<unknown>`${paidAttemptTotalsJsonSql(id)}`,
+          })
+          .from(x402L1Purchases)
+          .where(
+            and(
+              eq(x402L1Purchases.endpointId, id),
+              inArray(x402L1Purchases.status, [...PAID_ATTEMPT_STATUSES]),
+              sql`${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}`,
+            ),
+          )
+          .orderBy(desc(x402L1Purchases.attemptedAt))
+          .limit(20);
+        const revoked = new Map<string, string>();
+        for (const r of raw) {
+          const iso = toIsoUtc(r.revokedAtRaw);
+          if (iso) revoked.set(r.id, iso);
+        }
+        purchases = attachPurchaseStageFields(
+          withSettledTier(
+            raw.map(({ id: _id, payloadNonEmpty: _p, revokedAtRaw: _r, paidTotals: _t, ...row }) => row),
+            e.declaredSchema,
+          ).map((p, i) => ({
+            ...p,
+            id: raw[i]!.id,
+            payloadNonEmpty: raw[i]!.payloadNonEmpty,
+            authNonce: raw[i]!.authNonce,
+          })),
+          revoked,
+        );
+        // 購入が 0 件なら件数も全部 0（同じ絞り込み）。
+        l1Totals = paidAttemptTotalsOf(raw.length > 0 ? jsonObjectOf(raw[0]!.paidTotals) : undefined);
+      } catch (error) {
+        if (!isMissingSchemaError(error)) throw error;
       }
-      purchases = attachPurchaseStageFields(
-        withSettledTier(
-          raw.map(({ id: _id, payloadNonEmpty: _p, revokedAtRaw: _r, paidTotals: _t, ...row }) => row),
-          e.declaredSchema,
-        ).map((p, i) => ({
-          ...p,
-          id: raw[i]!.id,
-          payloadNonEmpty: raw[i]!.payloadNonEmpty,
-          authNonce: raw[i]!.authNonce,
-        })),
-        revoked,
-      );
-      // 購入が 0 件なら件数も全部 0（同じ絞り込み）。
-      l1Totals = paidAttemptTotalsOf(raw.length > 0 ? jsonObjectOf(raw[0]!.paidTotals) : undefined);
-    } catch (error) {
-      if (!isMissingSchemaError(error)) throw error;
-    }
+      return { purchases, l1Totals };
+    })();
+
+    const [probes, events, purchaseBlock] = await Promise.all([probesPromise, eventsPromise, purchasesPromise, alongside?.(e.resourceKey)]);
+    const { purchases, l1Totals } = purchaseBlock;
 
     const lookup: EndpointLookupRow = {
       observatory_id: e.id,
