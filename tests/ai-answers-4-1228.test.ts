@@ -134,9 +134,19 @@ test("check: 過去の記録と今する事を普通の文で言い、ほかの�
   const s = beforePaySummary(record(), { mouth: "rest" });
   assert.match(s.answer, /^Compare the 402 first\. Past purchases: ALLOW\. /);
   const near = (network: string, relation = "other_network") => ({ relation, network, about: "", url: "", method: "GET", last_delivered_at: null, record_url: "", check_url: "" });
-  const other = beforePaySummary(record({ related_listings: [near(BASE, "same_host"), near("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp")] }), {}).answer;
-  assert.match(other, / A separate record on Solana is in related_listings\.$/);
+  const withOther = record({ related_listings: [near(BASE, "same_host"), near("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp")] });
+  const other = beforePaySummary(withOther, {}).answer;
+  assert.match(other, / A separate record on Solana is in related_listings\. It is not in the numbers above\. To read it, ask again with network solana\.$/);
+  assert.match(beforePaySummary(withOther, { sent: { network: "base" } }).answer, / A separate record on Solana is in related_listings\.$/);
+  const odd = beforePaySummary(record({ related_listings: [near("eip155:999999")] }), {}).answer;
+  assert.match(odd, /ask again with network eip155:999999\.$/);
   assert.doesNotMatch(s.answer, /separate record/);
+});
+
+test("check: 払ってよい時も、送られた条件が店の返した 402 の物である事を条件にする", () => {
+  const s = beforePaySummary(record(), { sent: { network: "base", pay_to: SELLER, asset: USDC, amount: "7000" } });
+  assert.equal(s.do, "pay");
+  assert.match(s.next, /^Pay this one offer, under your own limit, if the terms you sent are from the 402 the seller returned to you\. Terms copied from a vet402 answer are a past purchase\. /);
 });
 
 test("短い答え: 網の番号・資産・402 と同じ桁の額を 1 行で言い、クエリは記録に入らないと言う", () => {

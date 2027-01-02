@@ -132,10 +132,14 @@ function lastText(input: BeforePayInput): string {
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
 }
 
-/** 同じ URL の、ほかの網の記録がある時だけ、その網を 1 つ言う。 */
-function otherNetworkText(rows: BeforePayInput["related_listings"]): string {
+/** 同じ URL の、ほかの網の記録がある時だけ、その網を 1 つ言う。網を名指さずに聞かれた時は、その記録の読み方も言う（2 つの網の回数を 1 つに混ぜて答えた AI がいた・2027-01-03）。 */
+function otherNetworkText(rows: BeforePayInput["related_listings"], sent: SentTerms): string {
   const other = rows?.find((r) => r.relation === "other_network" && r.network);
-  return other ? ` A separate record on ${publicChainLabel(other.network!)} is in related_listings.` : "";
+  if (!other) return "";
+  const label = publicChainLabel(other.network!);
+  const slug = label.toLowerCase();
+  const name = canonicalNetworkId(slug) === canonicalNetworkId(other.network!) ? slug : other.network!;
+  return ` A separate record on ${label} is in related_listings.${sent.network ? "" : ` It is not in the numbers above. To read it, ask again with network ${name}.`}`;
 }
 
 /**
@@ -313,7 +317,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   }
   // 聞かれた網の条件が無い時は、その事を判定の語より先に言う。
   const noneHere = input.verified_terms === null && input.other_network_delivery !== undefined;
-  const rest = `${strength} ${NOT_TESTED}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
+  const rest = `${strength} ${NOT_TESTED}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings, sent)}`;
   const allow = `${verdictWords} ${lastText(input)}${rest}`;
   const row = sentOfferRow(input, sent);
   if (row && offerFit(row, input) === "not_checked") return { answer: `${offerNotCheckedText([row], input)} ${allow}`, do: "ask_user", next: OFFER_NOT_CHECKED_NEXT };
@@ -352,7 +356,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     canonicalNetworkId(sent.network!) === canonicalNetworkId(input.verified_terms.network)
       ? "The network, pay_to and asset you sent match this record"
       : "vet402 has a delivered purchase to this pay_to on the network you sent";
-  return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit.${canonicalNetworkId(sent.network!) === "eip155:8453" ? ` ${PERSON_SIGNS}` : ""} ${AFTER}` };
+  return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit, if the terms you sent are from the 402 the seller returned to you. Terms copied from a vet402 answer are a past purchase.${canonicalNetworkId(sent.network!) === "eip155:8453" ? ` ${PERSON_SIGNS}` : ""} ${AFTER}` };
 }
 
 export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions = {}): AnswerSummary {
