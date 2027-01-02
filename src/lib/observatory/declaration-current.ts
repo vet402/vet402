@@ -6,12 +6,15 @@
 // DELIST_MIN_STRONG_PASSES 回以上なら、カタログに載っている宣言は更新されていないとみなす。
 // cdp 以外・last_seen_at が無い行は常に「今のもの」。
 //
+// vet402_evm_lane の写しは、宣言そのものが無い（自分の購入の値）ので、照合だけを省く（attachDeclarationFreshness）。
+//
 // L0 の価格・payTo/network 照合の省略、旧規則測り直し（l0-rule-change.ts）の判定、
 // プローブ対象の読み込みは、すべてここを参照する。
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
 import { DELIST_MIN_STRONG_PASSES } from "./catalog-cursor";
 import { CATALOG_SOURCE } from "./catalog-source";
+import { EVM_LANE_ENDPOINT_SOURCE } from "./evm-lane-ingest";
 import type { ProbeTarget } from "./l0-probe";
 
 export { DELIST_MIN_STRONG_PASSES as DECLARATION_NOT_CURRENT_MIN_STRONG_PASSES };
@@ -19,6 +22,8 @@ export { DELIST_MIN_STRONG_PASSES as DECLARATION_NOT_CURRENT_MIN_STRONG_PASSES }
 export type DeclarationNotCurrentMeta = {
   lastSeenAt: string;
   strongPassesSince: number;
+  /** 売り手の宣言ではなく、vet402 の最後の購入の額と受取先である行。 */
+  copiedFromPurchase?: true;
 };
 
 export type DeclarationFreshnessInput = {
@@ -95,6 +100,12 @@ export function attachDeclarationFreshness(
       : lastSeenRaw === null || lastSeenRaw === undefined
         ? null
         : String(lastSeenRaw);
+  // evm レーンの写しの額と受取先は、売り手の宣言ではなく自分の最後の購入。値上げや為替の計算し直しを売り手の fail にしない
+  // （2027-01-02・本物の 28 件に当てて、払える店が price_mismatch になるのを見た）。受取先や網が違えば unverified。
+  if (source === EVM_LANE_ENDPOINT_SOURCE) {
+    const seen = lastSeenAt instanceof Date ? lastSeenAt.toISOString() : (lastSeenAt ?? "");
+    return { ...target, source, declarationNotCurrent: { lastSeenAt: seen, strongPassesSince: 0, copiedFromPurchase: true } };
+  }
   const notCurrent = declarationNotCurrentMeta({ source, lastSeenAt, strongPassesSinceLastSeen });
   if (!notCurrent) return { ...target, source };
   return { ...target, source, declarationNotCurrent: notCurrent };

@@ -42,6 +42,7 @@ import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggreg
 import { PAID_ATTEMPT_STATUSES } from "./reader";
 import { operatorExclusionPredicate } from "./operator-sql";
 import { DELIVERY_LEDGER_ENDPOINT_SOURCE } from "./delivery-ledger-source";
+import { EVM_LANE_ENDPOINT_SOURCE } from "./evm-lane-ingest";
 import { notSellerRetestRequestSourceOnlySql } from "./seller-retest-requests";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -143,8 +144,9 @@ function partsAndAggCte(day: string) {
         AND ${operatorExclusionPredicate("e")}
         -- 依頼レーンの L0 行は公開の日次 L0 件数に入れない（seller_retest_request の endpoint 由来の probe のみ）。
         AND ${notSellerRetestRequestSourceOnlySql()}
-        -- 台帳の写し（vet402_delivery_ledger）も coverage の回で測る（2026-12-29）。/state の件数と同じく日次にも入れない。
+        -- 台帳・evm レーンの写しも coverage の回で測る（2026-12-29 / 2027-01-02）。/state の件数と同じく日次にも入れない。
         AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}
+        AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE}
       GROUP BY 1
       UNION ALL
       SELECT

@@ -55,13 +55,14 @@ export function notSellerRetestRequestSourceOnlySql(): SQL {
 }
 
 /**
- * L0 の coverage の回だけ: レーン写しのうち evm / keeta は候補から外す。
- * seller_retest_request と vet402_delivery_ledger は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
- * delivery_ledger は 2026-12-29 から。払わない確認の行が無いと、届き続けている出品も l0_unverified_not_probed の WARN のままになる。
+ * L0 の coverage の回だけ: keeta の写しは候補から外す。
+ * seller_retest_request・vet402_delivery_ledger・vet402_evm_lane は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
+ * delivery_ledger は 2026-12-29、evm レーンの写しは 2027-01-02 から。払わない確認の行が無いと、届き続けている出品も l0_unverified_not_probed の WARN のままになる。
+ * evm の写しの額と受取先は自分の購入の値なので、L0 は額を 402 と照らさず、payTo か network が違えば unverified にする（declaration-current.ts）。POST は空の {} を送り、400/422 なら unverified。
  * c1・c2・all と公開掲載数は notSellerRetestRequestSourceSql() のまま。
  */
 export function l0CoverageTierSourceSql(): SQL {
-  return sql`e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND ((e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}) OR ppe.endpoint_id IS NOT NULL)`;
+  return sql`e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND ((e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE} AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE}) OR ppe.endpoint_id IS NOT NULL)`;
 }
 
 /** 依頼表から id で 1 件。無ければ undefined（L0 は誤った形で叩かない）。 */
