@@ -683,7 +683,7 @@ const payer = createPayer({
 - `signal` stops both vet402 reads, and the hook then throws the signal's reason.
 - The thrown `Vet402BeforePayRefused` message is at most 200 characters and quotes no merchant text.
 - A URL vet402 does not list, a local URL and vet402's own API pass through. WARN passes unless `refuseWarn: true`.
-- When vet402 cannot be read, `onLookupError: "allow"` (default) lets the payment through and `"refuse"` throws.
+- When vet402 cannot be read, `onLookupError: "allow"` (default) lets the payment through and `"refuse"` throws. `"refuse"` also throws when `resource` is missing or is not an absolute URL.
 - The lookup sends the paid URL to vet402.com, without credential-like query names.
 
 ### Before an x402 client signs (`vet402BeforeSign`, 0.15.1)

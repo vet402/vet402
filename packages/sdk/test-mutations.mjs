@@ -1482,6 +1482,42 @@ const MUTATIONS = [
     replace: "/* MUTANT */",
     tests: ["test/journal-once.test.mjs"],
   },
+  {
+    id: "M177",
+    what: "the time may go back when this clock is behind the newest hold",
+    rule: "hire-by-name clock skew tolerance",
+    file: "src/hire-by-name/nested-ledger.ts",
+    find: "? null : newest;",
+    replace: "? null : /* MUTANT */ facts.now_ms;",
+    tests: ["test/hire-by-name.test.mjs"],
+  },
+  {
+    id: "M178",
+    what: "same URL keeps the first vet402 verdict",
+    rule: "one-approval cautious verdict merge",
+    file: "src/one-approval/candidates-find.ts",
+    find: "prev !== undefined && caution(prev.verdict) >= caution(shop.verdict) ?",
+    replace: "prev !== undefined /* MUTANT */ ?",
+    tests: ["test/one-approval-find.test.mjs"],
+  },
+  {
+    id: "M179",
+    what: "non-bank day uses date_mismatch",
+    rule: "fx_reference not_a_bank_day",
+    file: "src/scored-buyer/kinds/fx-reference.ts",
+    find: "problem: \"not_a_bank_day\"",
+    replace: "problem: /* MUTANT */ \"date_mismatch\"",
+    tests: ["test/scored-fx-reference.test.mjs"],
+  },
+  {
+    id: "M180",
+    what: "a resource that is no URL passes vet402BeforePay under refuse",
+    rule: "before-pay url_not_looked_up",
+    file: "src/before-pay.ts",
+    find: '&& !URL.canParse(url)',
+    replace: '&& /* MUTANT */ false',
+    tests: ["test/before-pay.test.mjs"],
+  },
 ];
 
 // ---------- 分けて回す（CI 用） ----------

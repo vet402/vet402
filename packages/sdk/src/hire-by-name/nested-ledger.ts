@@ -5,6 +5,8 @@ const AMOUNT_RE = /^(0|[1-9][0-9]{0,77})$/;
 const MAX_DEPTH = 3;
 const MAX_HOLDS = 1000;
 const ROOT = "root";
+/** How far the newest hold may be ahead of this clock. Two processes on one ledger rarely agree to the millisecond. */
+const CLOCK_SKEW_TOLERANCE_MS = 5_000;
 
 /** Every move a hold can make. An unknown, committed or released hold stays as it is. */
 const MOVES: Readonly<Record<Exclude<LedgerOp["kind"], "open">, { from: HoldState; to: HoldState }>> = {
@@ -87,10 +89,21 @@ function plainCopy(value: unknown): unknown {
   }
 }
 
-/** New money may move only while the mandate is in force, by a clock that has not gone back. */
+/**
+ * The time a step counts with: the newest hold when this clock is a little behind it, so the time never goes back.
+ * It is never earlier than the caller's own clock, so nothing expires later than it did.
+ */
+function clockOf(ledger: Ledger, facts: LedgerFacts): number | null {
+  if (typeof facts !== "object" || facts === null || !isTime(facts.now_ms)) return null;
+  const newest = Math.max(facts.now_ms, ...Object.values(ledger.holds).map((h) => h.created_at_ms));
+  return newest - facts.now_ms > CLOCK_SKEW_TOLERANCE_MS ? null : newest;
+}
+
+/** New money may move only while the mandate is in force, by the time of `clockOf`. */
 function notInForce(ledger: Ledger, facts: LedgerFacts): LedgerFail | null {
-  if (typeof facts !== "object" || facts === null || !isTime(facts.now_ms) || Object.values(ledger.holds).some((h) => h.created_at_ms > facts.now_ms)) return fail("clock_invalid");
-  if (facts.now_ms >= ledger.root.expires_at_ms) return fail("mandate_expired");
+  const now = clockOf(ledger, facts);
+  if (now === null) return fail("clock_invalid");
+  if (now >= ledger.root.expires_at_ms) return fail("mandate_expired");
   if (facts.revocation === "revoked") return fail("mandate_revoked");
   if (facts.revocation !== "active") return fail("revocation_check_unavailable");
   return null;
@@ -122,7 +135,7 @@ function open(ledger: Ledger, op: Extract<LedgerOp, { kind: "open" }>, facts: Le
       requested_atomic: amount.toString(),
     };
   }
-  return withHold(ledger, op.hold_id, { parent: op.parent, amount_atomic: op.amount_atomic, state: "reserved", created_at_ms: facts.now_ms });
+  return withHold(ledger, op.hold_id, { parent: op.parent, amount_atomic: op.amount_atomic, state: "reserved", created_at_ms: clockOf(ledger, facts)! });
 }
 
 /**

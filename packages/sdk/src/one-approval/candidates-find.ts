@@ -18,6 +18,8 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 type Row = Record<string, unknown>;
 const isObject = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
 const same = (a: unknown, b: string): boolean => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
+/** ALLOW, then WARN, then everything else. */
+const caution = (verdict: string): number => (verdict === "ALLOW" ? 0 : verdict === "WARN" ? 1 : 2);
 
 /** What vet402 says about a listed shop, or null for a row that cannot become a candidate. */
 function listed(row: unknown): { url: string; verdict: string; pay_to: string } | null {
@@ -95,7 +97,12 @@ export function candidatesFromFind(input: {
     const shops = new Map<string, NonNullable<ReturnType<typeof listed>>>();
     for (const row of rows) {
       const shop = listed(row);
-      if (shop !== null && !refunds.has(shop.url) && !shops.has(shop.url) && shops.size < MAX_SHOPS) shops.set(shop.url, blocked.has(shop.url) ? { ...shop, verdict: "BLOCK" } : shop);
+      if (shop === null || refunds.has(shop.url)) continue;
+      const prev = shops.get(shop.url);
+      if (prev !== undefined && !same(prev.pay_to, shop.pay_to)) continue;
+      const verdict = blocked.has(shop.url) ? "BLOCK" : prev !== undefined && caution(prev.verdict) >= caution(shop.verdict) ? prev.verdict : shop.verdict;
+      if (prev === undefined && shops.size >= MAX_SHOPS) continue;
+      shops.set(shop.url, { ...shop, verdict });
     }
     const read = await Promise.all([...shops.values()].map(async ({ url, verdict, pay_to }) => {
       const price_units = await priceOf(url, pay_to);

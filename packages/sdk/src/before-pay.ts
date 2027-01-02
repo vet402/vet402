@@ -10,7 +10,8 @@
  * - The thrown message is at most 200 characters, names vet402 and a vet402 reason code, and never quotes merchant text.
  * - A URL vet402 does not list, a local or non-HTTP URL, and vet402's own API pass through.
  * - When vet402 cannot be read (timeout, 429, 5xx), `onLookupError` decides: "allow" (default) lets the payment
- *   through, "refuse" throws. A `network` vet402 does not know always throws `invalid_network`.
+ *   through, "refuse" throws. "refuse" also throws `url_not_looked_up` when `resource` is missing or is no URL.
+ *   A `network` vet402 does not know always throws `invalid_network`.
  */
 import { checkVet402Resource } from "./vet402-resource-check.js";
 
@@ -72,7 +73,11 @@ export function vet402BeforePay(options: Vet402BeforePayOptions = {}): (input: V
   const onLookupError = options.onLookupError ?? "allow";
   return async ({ resource, signal }) => {
     throwIfAborted(signal);
-    const r = await checkVet402Resource(String(resource ?? ""), {
+    const url = String(resource ?? "");
+    if (onLookupError === "refuse" && !URL.canParse(url)) {
+      throw new Vet402BeforePayRefused(beforePayMessage("unavailable", "url_not_looked_up"), null, "url_not_looked_up");
+    }
+    const r = await checkVet402Resource(url, {
       method,
       ...(options.network === undefined ? {} : { network: options.network }),
       apiBase: options.apiBase,

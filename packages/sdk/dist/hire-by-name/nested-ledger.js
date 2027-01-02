@@ -3,6 +3,8 @@ const AMOUNT_RE = /^(0|[1-9][0-9]{0,77})$/;
 const MAX_DEPTH = 3;
 const MAX_HOLDS = 1000;
 const ROOT = "root";
+/** How far the newest hold may be ahead of this clock. Two processes on one ledger rarely agree to the millisecond. */
+const CLOCK_SKEW_TOLERANCE_MS = 5_000;
 /** Every move a hold can make. An unknown, committed or released hold stays as it is. */
 const MOVES = {
     release_unstarted: { from: "reserved", to: "released" },
@@ -85,11 +87,22 @@ function plainCopy(value) {
         return null;
     }
 }
-/** New money may move only while the mandate is in force, by a clock that has not gone back. */
+/**
+ * The time a step counts with: the newest hold when this clock is a little behind it, so the time never goes back.
+ * It is never earlier than the caller's own clock, so nothing expires later than it did.
+ */
+function clockOf(ledger, facts) {
+    if (typeof facts !== "object" || facts === null || !isTime(facts.now_ms))
+        return null;
+    const newest = Math.max(facts.now_ms, ...Object.values(ledger.holds).map((h) => h.created_at_ms));
+    return newest - facts.now_ms > CLOCK_SKEW_TOLERANCE_MS ? null : newest;
+}
+/** New money may move only while the mandate is in force, by the time of `clockOf`. */
 function notInForce(ledger, facts) {
-    if (typeof facts !== "object" || facts === null || !isTime(facts.now_ms) || Object.values(ledger.holds).some((h) => h.created_at_ms > facts.now_ms))
+    const now = clockOf(ledger, facts);
+    if (now === null)
         return fail("clock_invalid");
-    if (facts.now_ms >= ledger.root.expires_at_ms)
+    if (now >= ledger.root.expires_at_ms)
         return fail("mandate_expired");
     if (facts.revocation === "revoked")
         return fail("mandate_revoked");
@@ -130,7 +143,7 @@ function open(ledger, op, facts) {
             requested_atomic: amount.toString(),
         };
     }
-    return withHold(ledger, op.hold_id, { parent: op.parent, amount_atomic: op.amount_atomic, state: "reserved", created_at_ms: facts.now_ms });
+    return withHold(ledger, op.hold_id, { parent: op.parent, amount_atomic: op.amount_atomic, state: "reserved", created_at_ms: clockOf(ledger, facts) });
 }
 /**
  * One step on the ledger. It never changes its input. commit, settle_unknown and release_unstarted record what already
