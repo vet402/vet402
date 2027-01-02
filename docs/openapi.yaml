@@ -12864,7 +12864,7 @@ components:
         words_not_used_note: { type: string, description: Says that a seller below may not cover those words. }
         price_usd_note:
           type: string
-          description: Present when a row's price_usd differs from last_delivered_paid_usd. price_usd is the seller's listed price. last_delivered_paid_usd is what vet402 paid for the last delivered answer in the window.
+          description: Present when price_usd and last_delivered_paid_usd differ on any row, and left out when the answer has price_note for a named pay network. price_usd is the seller's listed price. last_delivered_paid_usd is what vet402 paid for the last delivered answer in the window.
         how_to_use:
           type: string
           description: How to read call_with. It also names the fields to send to GET /api/v1/check. Present when alternatives has a row.
@@ -12936,7 +12936,7 @@ components:
               last_delivered_network: { type: string }
               last_delivered_paid_usd:
                 type: number
-                description: What vet402 paid on chain for that same delivery, in USD. Left out when the asset is not readable as dollars.
+                description: What vet402 paid on chain for that same delivery, in USD. Left out when the network, asset or amount cannot be read as dollars.
               record_url: { type: string, format: uri }
               check:
                 type: object

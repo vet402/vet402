@@ -92,6 +92,11 @@ test("MCP find_x402_sellers に同じ欄", async () => {
   assert.equal(out.price_usd_note, LAST_DELIVERED_PAID_NOTE);
 });
 
+test("額が違う行が先頭でなくても注記を出す", () => {
+  const same = { price_usd: 0.03, last_delivered_paid_usd: 0.03 };
+  assert.deepEqual(findPriceUsdNote([same, { price_usd: 0.03, last_delivered_paid_usd: 0.01 }], undefined), { price_usd_note: LAST_DELIVERED_PAID_NOTE });
+});
+
 test("払う網を名指した答えでは、その網の注記だけにする", () => {
   assert.deepEqual(findPriceUsdNote([{ price_usd: 0.03, last_delivered_paid_usd: 0.01 }], "price_usd on each row is the price on this network."), {});
 });

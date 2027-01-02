@@ -115,6 +115,35 @@ if (!TEST_DB) {
     assert.equal(out.get(id)!.lastDeliveredPaidUsd, 0.001);
   });
 
+  for (const [name, newer] of [
+    ["決済済みでも HTTP が 2xx でない", { days: 1, http: 500 }],
+    ["決済済みでも本文が空", { days: 1, payload: false }],
+    ["窓の外", { days: 31 }],
+  ] as const) {
+    test(`${name}購入の額は出さない`, async () => {
+      await wipe();
+      const id = await endpoint("left-out.example");
+      await buy(id, { ...newer, spent: "9000" });
+      await buy(id, { days: 10, spent: "1000" });
+      const { readListingDetails, db } = await env();
+      assert.equal((await readListingDetails(db, [id], 30)).get(id)!.lastDeliveredPaidUsd, 0.001);
+    });
+  }
+
+  test("同じ時刻・同じ網の 2 件では、入れた順によらず同じ 1 件の額", async () => {
+    const { readListingDetails, db, sql } = await env();
+    const got: (number | undefined)[] = [];
+    for (const order of [["1000", "9000"], ["9000", "1000"]]) {
+      await wipe();
+      const id = await endpoint("twins.example");
+      const at = new Date(Date.now() - 86_400_000);
+      for (const spent of order) await buy(id, { days: 1, at, spent });
+      await db.execute(sql`UPDATE x402_l1_purchases SET id = ('00000000-0000-4000-8000-00000000' || spent_units)::uuid`);
+      got.push((await readListingDetails(db, [id], 30)).get(id)!.lastDeliveredPaidUsd);
+    }
+    assert.deepEqual(got, [0.001, 0.001]);
+  });
+
   test("BNB の 18 桁 USDC", async () => {
     await wipe();
     const id = await endpoint("bnb.example");

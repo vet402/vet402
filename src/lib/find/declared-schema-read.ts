@@ -82,7 +82,7 @@ export function listingDetailSql(ids: readonly string[], windowDays: number, wit
          AND pu.attempted_at > now() - (${windowDays}::int * interval '1 day')
          AND ${sql.raw(publicPurchaseVisible("pu"))}
          AND ${sql.raw(deliveredPredicate("pu"))}
-       ORDER BY pu.attempted_at DESC, coalesce(pu.network, 'unknown') ASC
+       ORDER BY pu.attempted_at DESC, coalesce(pu.network, 'unknown') ASC, pu.id ASC
        LIMIT 1
     ) lp ON true
     -- 宣言の無い行（vet402 が帳簿から足した行など）は、同じ resource_key・同じ method の別の行の宣言を読む。

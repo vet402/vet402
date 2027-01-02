@@ -1442,7 +1442,7 @@ export const findSellersOutput = z
           capability_tags: z.union([z.array(z.string()), z.null()]).optional(),
           capability_tags_reason: z.literal("capability_tags_unavailable").optional(),
           last_attempt_at: z.string().nullable(),
-          last_delivered_at: z.string().optional().describe("Newest delivery in the window."),
+          last_delivered_at: z.string().optional().describe("Newest delivered paid test in the window. Left out when it could not be read."),
           last_delivered_network: z.string().optional().describe("Chain of that delivery."),
           last_delivered_paid_usd: z.number().optional(),
           record_url: z.string(),
