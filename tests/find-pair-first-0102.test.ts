@@ -26,7 +26,7 @@ test("そのままの組が、ドルを読み替えた組より先。頼まれ�
   const pool = [...GENERIC, row(NGN, null, 30), row(USD_NGN, null), row(EUR, null)];
   assert.deepEqual(rank("USD to NGN rate", pool).slice(0, 2), [USD_NGN, NGN]);
   assert.deepEqual(rank("USDT to NGN rate", pool).slice(0, 2), [NGN, USD_NGN]);
-  for (const q of ["USD to KES rate", "USD exchange rate", "currency exchange rate", "EUR GBP JPY exchange rate"]) assert.ok(rank(q, pool).every((url) => url.includes("/exchange-rate")), q);
+  for (const q of ["USD to KES rate", "USD exchange rate", "currency exchange rate", "EUR GBP JPY exchange rate"]) assert.deepEqual(rank(q, pool).map((url) => url.includes("/exchange-rate")), [true, true, true], q);
 });
 
 test("組の読み: 両側に別々に当たる時だけ", () => {
@@ -42,12 +42,16 @@ test("組の読み: 両側に別々に当たる時だけ", () => {
   assert.equal(pairAsked(NGN, ["usd", "ngn", "kes"]), 0, "3 つの通貨は、1 つの組では答えられない");
   assert.equal(pairAsked("https://fx.example/exchange-rate", ["usd", "ngn"]), 0);
   assert.equal(pairAsked(NGN, undefined), 0);
+  for (const coin of ["USDC", "USDG", "USAT", "PYUSD", "FDUSD", "DAI"]) {
+    assert.equal(pairAsked(`https://x.example/q?from=${coin}&to=NGN`, ["usd", "ngn"]), 1, coin);
+    assert.equal(pairAsked(`https://x.example/q?from=NGN&to=${coin}`, ["usd", "ngn"]), 1, coin);
+  }
 });
 
 test("有料の find の順は変えない", () => {
   const pool = [...GENERIC, row(NGN, "Exchange rate quote for NGN"), row("https://paid.example/v1/fx/quote?from=USDT&to=NGN", "Exchange rate quote for NGN")];
   const now = rank("USDT to NGN rate", pool, { pathOnly: true });
-  assert.ok(now.every((url) => !url.includes("to=NGN")));
+  assert.deepEqual(now.map((url) => url.includes("to=NGN")), [false, false, false]);
   assert.deepEqual(now, rank("USDT to NGN rate", pool, { pathOnly: true, currencies: undefined }));
 });
 
