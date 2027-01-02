@@ -1,6 +1,7 @@
 // find-jobs-0102: real-job coverage, 90-day fallback, ticker price, symbol order (unit; DB in .pg).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { handleFind } from "@/lib/find/find-handler";
 import { findMayUseFallbackWindow } from "@/lib/find/find-rank-pass";
 import { FIND_FALLBACK_WINDOW_DAYS, FIND_WINDOW_DAYS } from "@/lib/find/rank";
@@ -109,7 +110,7 @@ test("90 日の読みでも、30 日の中で試した掲載は戻さない", as
   const answer = async (...listings: FindListing[]) =>
     (await (await handleFind(new Request("https://vet402.com/api/v1/find?q=Toyota%20financials"), {
       findAlternatives: async (_l, _n, ctx) => ({ fetchedAt: "2026-12-20T00:00:00.000Z", listings: ctx?.windowDays === 90 ? listings : [] }),
-    }, { allowLimit: true, completeUrl: true, shortRule: true })).json());
+    }, { allowLimit: true, completeUrl: true, shortRule: true, lookBack: true })).json());
   const mixed = await answer(at("2026-12-01T00:00:00.000Z", "recent"), at("2026-11-01T00:00:00.000Z", "old"));
   assert.deepEqual(mixed.alternatives.map((a: { observatory_id?: string; record_url: string }) => a.record_url.split("/").pop()), ["old"]);
   assert.equal(mixed.window_days, 90);
@@ -123,7 +124,7 @@ test("記号の順番は無料の答えだけ。有料の答えは今までの�
   const withNgn = row("/b/exchange-rate", "NGN exchange rate", 10, 10, "b");
   const without = row("/a/exchange-rate", "exchange rate", 10, 10, "a");
   const first = async (free: boolean) => {
-    const res = await handleFind(new Request("https://vet402.com/x?q=USD%20NGN%20exchange%20rate"), { findAlternatives: async () => ({ fetchedAt: "2026-12-20T00:00:00.000Z", listings: [without, withNgn] }) }, free ? { allowLimit: true, completeUrl: true, shortRule: true } : {});
+    const res = await handleFind(new Request("https://vet402.com/x?q=USD%20NGN%20exchange%20rate"), { findAlternatives: async () => ({ fetchedAt: "2026-12-20T00:00:00.000Z", listings: [without, withNgn] }) }, free ? { allowLimit: true, completeUrl: true, shortRule: true, lookBack: true } : {});
     return (await res.json()).alternatives[0].url;
   };
   assert.equal(await first(true), withNgn.url);
@@ -149,6 +150,7 @@ test("90-day read runs only when 30-day pool is empty and not filtered", async (
     allowLimit: true,
     completeUrl: true,
     shortRule: true,
+    lookBack: true,
   });
   const body = await res.json();
   assert.equal(body.window_days, FIND_FALLBACK_WINDOW_DAYS);
@@ -173,7 +175,7 @@ test("30-day hits skip 90-day read", async () => {
       return { fetchedAt: "2026-12-20T00:00:00.000Z", listings: [smart] };
     },
     listingDetails: async () => new Map(),
-  }, { allowLimit: true, completeUrl: true, shortRule: true });
+  }, { allowLimit: true, completeUrl: true, shortRule: true, lookBack: true });
   const body = await res.json();
   assert.equal(body.window_days, FIND_WINDOW_DAYS);
   assert.ok(body.alternatives.length >= 1);
@@ -190,7 +192,7 @@ test("pay_with filter empty does not widen window", async () => {
         return { fetchedAt: "2026-12-20T00:00:00.000Z", listings: [] };
       },
     },
-    { allowLimit: true, completeUrl: true, shortRule: true },
+    { allowLimit: true, completeUrl: true, shortRule: true, lookBack: true },
   );
   await res.json();
   assert.equal(reads.filter((r) => r.windowDays === FIND_FALLBACK_WINDOW_DAYS).length, 0);
@@ -208,7 +210,7 @@ test("paid find answer is stable across repeated calls", async () => {
 test("used car job stays empty with closest_jobs hint", async () => {
   const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=used%20car%20dealership%20business%20data%20United%20States"), {
     findAlternatives: async () => ({ fetchedAt: "2026-12-20T00:00:00.000Z", listings: [] }),
-  }, { allowLimit: true, completeUrl: true, shortRule: true });
+  }, { allowLimit: true, completeUrl: true, shortRule: true, lookBack: true });
   const body = await res.json();
   assert.equal(body.alternatives.length, 0);
   assert.equal(body.query_terms.length, 0);
@@ -230,7 +232,7 @@ test("30 日の候補が BLOCK で消えた時は広げない", async () => {
       return { fetchedAt: "2026-12-20T00:00:00.000Z", listings: [row("/api/company-financials", "Company income statement", 9, 10)] };
     },
     checkRows: async (batch) => new Map(batch.map((b) => [b.observatoryId, { recommendation: "BLOCK", reason_codes: ["l0_fail"], checked_at: "2026-12-20T00:00:00.000Z" }])) as never,
-  }, { allowLimit: true, completeUrl: true, shortRule: true });
+  }, { allowLimit: true, completeUrl: true, shortRule: true, lookBack: true });
   const body = await res.json();
   assert.equal(body.alternatives.length, 0);
   assert.equal(body.excluded_block, 1);
@@ -242,7 +244,7 @@ test("90 日も 0 件なら 30 日の答えのまま。90 日側の BLOCK の数
   const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=Toyota%20financials"), {
     findAlternatives: async (_l, _n, ctx) => ({ fetchedAt: "2026-12-20T00:00:00.000Z", listings: ctx?.windowDays === 90 ? [old] : [] }),
     checkRows: async (batch) => new Map(batch.map((b) => [b.observatoryId, { recommendation: "BLOCK", reason_codes: ["l0_fail"], checked_at: "2026-12-20T00:00:00.000Z" }])) as never,
-  }, { allowLimit: true, completeUrl: true, shortRule: true });
+  }, { allowLimit: true, completeUrl: true, shortRule: true, lookBack: true });
   const body = await res.json();
   assert.equal(body.window_days, 30);
   assert.equal(body.window_note, undefined);
@@ -270,4 +272,16 @@ test("J16 company beside words of a financial statement is company financials, a
     assert.deepEqual(termsOfJob(q), ["company financials"], q);
   }
   for (const q of ["company info", "company whale", "company liquidity pool"]) assert.deepEqual(termsOfJob(q), ["company"], q);
+});
+
+test("90 日を読むのは lookBack を渡す入口だけ。渡すのは GET /api/v1/find だけ", async () => {
+  const windows: (number | undefined)[] = [];
+  const deps = { findAlternatives: async (_l: string, _n: number, ctx?: { windowDays?: number }) => { windows.push(ctx?.windowDays); return { fetchedAt: "2026-12-20T00:00:00.000Z", listings: [] }; } };
+  const ask = (options: object) => handleFind(new Request("https://vet402.com/api/v1/find?q=smart%20money%20flows"), deps, options);
+  await ask({ allowLimit: true, completeUrl: true, shortRule: true });
+  assert.ok(windows.length > 0 && !windows.includes(FIND_FALLBACK_WINDOW_DAYS));
+  await ask({ allowLimit: true, completeUrl: true, shortRule: true, lookBack: true });
+  assert.ok(windows.includes(FIND_FALLBACK_WINDOW_DAYS));
+  const passes = (p: string) => /lookBack: true/.test(readFileSync(p, "utf8"));
+  assert.deepEqual(["src/app/api/v1/find/route.ts", "src/app/api/v1/paid/find/route.ts", "src/lib/discovery-api/search.ts", "src/lib/mcp/tools.ts"].map(passes), [true, false, false, false]);
 });

@@ -12978,7 +12978,7 @@ components:
           description: How rows are chosen and ordered. One sentence. With explain=1, the full rule.
         rule_url: { type: string, format: uri, description: The page with the full rule. }
         method_url: { type: string, format: uri }
-        window_days: { type: integer, description: "30, or 90 when the 30-day list was empty. On the free find only, when no filter was set, BLOCK removed no seller and the 90-day read found a seller." }
+        window_days: { type: integer, description: "30, or 90 when the 30-day list was empty. On GET /api/v1/find only, when no filter was set, BLOCK removed no seller and the 90-day read found a seller." }
         window_note:
           type: string
           description: Present when window_days is 90.

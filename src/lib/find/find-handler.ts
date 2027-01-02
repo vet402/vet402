@@ -164,6 +164,8 @@ export type FindHandlerOptions = {
   completeUrl?: boolean;
   /** rule を 1 文にして rule_url を足し、全文は explain=1 の時だけ返す。 */
   shortRule?: boolean;
+  /** 30 日に 1 件も無い時に 90 日を読む。window_note を出せる GET /api/v1/find だけが渡す。 */
+  lookBack?: boolean;
 };
 
 const FIND_LIMIT_ERROR = `limit must be sent once, as a whole number from 1 to ${FIND_LIMIT_MAX}, for example limit=5. Leave it out to get up to ${FIND_MAX_ALTERNATIVES} sellers.`;
@@ -579,7 +581,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
 
     const tryFallback =
       findMayUseFallbackWindow(
-        options.shortRule === true,
+        options.shortRule === true && options.lookBack === true,
         basis,
         payWith,
         callFilter,
