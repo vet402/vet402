@@ -3419,7 +3419,7 @@ paths:
         `keyless_daily_limit` has no `summary`. It is the price of one vet402 check, and the 402 of the seller is separate.
         Counts against the same per-IP rate limit as `GET /api/v1/resolve`.
         Without an API key, the first 1,000 calls per IP each UTC day are free on `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`, counted together. The /check page and the MCP tools except check_x402_seller have a separate count of 100. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
-        After that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.
+        After that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing that answers for the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.
         Responses are not shared
         across callers (`Cache-Control: private, no-store`) because
         `RateLimit-Remaining` is per IP.
@@ -3435,6 +3435,8 @@ paths:
         **active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,
         then `id`). If that chain has no active listing, `recommendation` is null,
         `network_unmatched` is true, and the other listings are in `same_resource_listings`.
+        From 2027-01-05, a question naming Celo can get a verdict from a listing on another
+        chain whose 402 accepts USDC on Celo (rules 2027-01-05.1).
         When `network` is omitted, the primary prefers an **active** listing on the SDK
         default chain (Base, `eip155:8453`) before the same pick order across all siblings.
         A pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,
@@ -3562,7 +3564,7 @@ paths:
         and `GET /api/v1/resources/{resourceId}/decision`.
         After that the call answers
         402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base) for a URL vet402 has a verdict for.
-        A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
+        A URL vet402 has no verdict for (not in the catalog, or no listing that answers for the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
         daily cap per IP does not apply: each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
         On the Free plan, the first 1,000 decision calls per account each UTC day are free and draw no unit, counted together with
         `GET /api/v1/resources/{resourceId}/decision`. When both are used the call answers 429 `rate_limit_exceeded` with the
@@ -3888,7 +3890,9 @@ paths:
         `GET /api/v1/check?network=`. When no listing is active on that chain,
         `recommendation` is null and `network_unmatched` is true, with
         `delivered_on_network` naming the newest delivered purchase vet402 made there, or
-        null when there is none.
+        null when there is none. From 2027-01-05, a question naming Celo (eip155:42220)
+        can get a verdict from a listing on another chain whose 402 accepts USDC on Celo. The
+        conditions are in the decision rules (`rules_version` 2027-01-05.1).
         An unrecognized `network` or `payment_requirements.network` on an item answers
         `error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`
         for an unknown chain. Those elements do not consume quota.
@@ -6904,8 +6908,9 @@ paths:
             Optional CAIP-2 or published slug. When several listings share the same
             URL and method, chooses the active row on that chain, the same way as
             `GET /api/v1/check`. If that chain has no active listing and another chain
-            has one, `resource` is that other listing and `network_unmatched` is true.
-            The decision route with the same `network` then answers recommendation null.
+            has one, `resource` is that other listing and `network_unmatched` is true, unless
+            that listing answers for Celo under rules 2027-01-05.1. When `network_unmatched`
+            is true, the decision route with the same `network` answers recommendation null.
             Omitting `network` prefers active Base before the pick order. Invalid values are 400 `invalid_network`.
       responses:
         "200":
@@ -7426,7 +7431,9 @@ paths:
             body is recommendation null, network_unmatched true, degraded false,
             reason_codes [], and delivered_on_network with the newest delivered purchase
             vet402 made there, null when there is none, or read_unavailable true when
-            vet402 cannot read its records. An unrecognized value is 400 invalid_network. Omitted
+            vet402 cannot read its records. From 2027-01-05, a question naming Celo can get a
+            verdict from a listing on another chain whose 402 accepts USDC on Celo (rules
+            2027-01-05.1). An unrecognized value is 400 invalid_network. Omitted
             network prefers the active Base listing.
         - in: query
           name: allow_without_l1

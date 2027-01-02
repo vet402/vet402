@@ -68,6 +68,7 @@ import {
   selectReprobePriority,
   DELISTED_FAIL_PRIORITY_CLASS,
 } from "./reprobe-priority";
+import { countDeliveredCadenceUnprobeable } from "./l0-delivered-cadence";
 
 type ObservatoryDb = NonNullable<ReturnType<typeof getDb>>;
 
@@ -112,6 +113,8 @@ export type ProbeBatchSummary = {
   candidateSelectCalls?: number;
   /** coverage の回: 主 SELECT が切れたとき fallback で走ったか。 */
   selection?: "primary" | "fallback";
+  /** 届いた seller_retest_request のうち依頼表と結び付かず L0 できない件数（公開面には出さない）。 */
+  deliveredCadenceUnprobeable?: number;
 };
 
 type Candidate = {
@@ -698,6 +701,13 @@ export async function runL0ProbeBatch(
   if (coverageTier) {
     summary.candidateSelectCalls = candidateSelectCallsForSummary;
     summary.selection = selectionForSummary;
+  }
+  if (!skipPriority) {
+    try {
+      summary.deliveredCadenceUnprobeable = await countDeliveredCadenceUnprobeable();
+    } catch (error) {
+      logServerErrorSafe("l0.delivered-cadence-unprobeable-count", error);
+    }
   }
   return summary;
 }

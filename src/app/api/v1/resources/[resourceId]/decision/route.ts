@@ -20,6 +20,9 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
+import { celoAcceptMaterial, isCeloNamedNetwork, type CeloAcceptMaterial } from "@/lib/answer/celo-accept-verdict";
+import { applyPayToSanctionsToSellerAnswer } from "@/lib/decision/payto-sanctions-enforce";
+import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getEndpointWithNetwork, getResource, getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
@@ -50,7 +53,7 @@ import { errorBody } from "@/lib/api/error-body";
 import { ignoredQuery } from "@/lib/api/ignored-query";
 import { withNetworkCap } from "@/lib/answer-summary/network-cap";
 import { twinOfDecision } from "@/lib/decision/twin-hold";
-import { evidenceAgeOnNetwork, scopeToNetwork, type TwinVerdict } from "@/lib/decision/network-terms";
+import { evidenceAgeOnNetwork, scopeOnDeclared, scopeToNetwork, type TwinVerdict } from "@/lib/decision/network-terms";
 import { DECISION_QUERY, payLead, spendingLimitLead, suggestDecisionQuery } from "@/lib/decision/pay-lead";
 
 export { DECISION_KEYLESS_LIMIT };
@@ -347,11 +350,23 @@ async function executeResourceDecisionGet(
   });
   // レシートは配る直前に付ける。保存するのは判定本体だけ（鍵が無いときは本文が増えない）。
   // NextResponse.json の引数に withCallerPolicy を置く（presentDecision を通してから配る、という既存の検査）。
+  let shownToCaller: DecisionResult | null = null;
   const jsonDecision = async (result: DecisionResult): Promise<NextResponse> => {
     // F19: alternatives never break the decision; any failure answers []. Unconfirmed candidates are decided
     // for at most ALTERNATIVE_CONFIRM_BUDGET_MS (2026-12-07: the first answer used to be [] every time).
     // 候補は、呼び手に見せる判定で引く（聞かれた網で届いていない ALLOW は WARN として出る）。
-    const shown = onNamedNetwork(result, await twinOf(result));
+    let payerResult = result;
+    if (celoDecisionPlan && namedNetworkPick.network && roleRaw === "payer") {
+      const known = new Set((payerResult.pay_to_flags ?? []).map((f) => f.pay_to.toLowerCase()));
+      const extra = payToFlagsOf([...celoDecisionPlan.declaredPayTos]).filter((f) => !known.has(f.pay_to.toLowerCase()));
+      payerResult = applyPayToSanctionsToSellerAnswer({
+        ...payerResult,
+        pay_to_flags: [...(payerResult.pay_to_flags ?? []), ...extra],
+        reason_codes: payerResult.reason_codes ?? [],
+        reasons: payerResult.reasons ?? [],
+      });
+    }
+    const shown = onNamedNetwork(payerResult, await twinOf(payerResult));
     let alternatives: DecisionResult["alternatives"] = [];
     if (roleRaw === "payer" && wantsVerdictAlternatives(shown.recommendation)) {
       try {
@@ -384,6 +399,7 @@ async function executeResourceDecisionGet(
     }
     // inputShapeHash: a decision stored before 2026-12-06 has no key. null, never missing.
     const body: DecisionResult = { ...shown, alternatives, inputShapeHash: result.inputShapeHash ?? null };
+    shownToCaller = body;
     return NextResponse.json(
       withLead(await attachVerdictReceipt(withCallerPolicy(body), decisionReceiptSignInput(body, {
         resourceId,
@@ -397,6 +413,22 @@ async function executeResourceDecisionGet(
 
   const networkParsed = parseListingNetworkQuery(params.get("network"));
   if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
+  const namedNetworkPick = networkParsed.pickOpts;
+  let celoDecisionPlan: CeloAcceptMaterial | null = null;
+  if (roleRaw === "payer" && isCeloNamedNetwork(namedNetworkPick.network)) {
+    try {
+      const anchor = await getResource(resourceId);
+      if (anchor) celoDecisionPlan = await celoAcceptMaterial(anchor, namedNetworkPick.network!, new Date());
+    } catch (error) {
+      logServerErrorSafe("decision.celo_accept", error);
+      return fail(caller, 503, "decision_unavailable");
+    }
+  }
+
+  /** 判定の対象の掲載。名指しの網の行が無く、別の網の掲載の 402 が Celo を受け付けていれば、その掲載を Celo として読む。 */
+  const loadSubject = async () =>
+    (await getResourceWithNetwork(resourceId, namedNetworkPick)) ??
+    (celoDecisionPlan ? { ref: celoDecisionPlan.anchor, network: namedNetworkPick.network ?? null } : null);
 
   /**
    * 網を名指しした問いには、その網の購入の条件だけを渡す。保存するのは絞る前の判定（名簿の照合が全部の受取先を見る）。
@@ -405,14 +437,15 @@ async function executeResourceDecisionGet(
   const onNamedNetwork = (result: DecisionResult, hold: { own: string | null; twin: TwinVerdict } | null): DecisionResult => {
     const named = networkParsed.pickOpts.network ?? hold?.own;
     if ((!named && !hold) || result.role !== "payer") return result;
-    const scope = scopeToNetwork(result, named, hold?.twin);
+    const ownScope = scopeToNetwork(result, named, hold?.twin);
+    const scope = celoDecisionPlan ? scopeOnDeclared(ownScope, celoDecisionPlan.declaredPayTos) : ownScope;
     const own = { ...result, evidence_age: evidenceAgeOnNetwork(result.evidence_age, scope.other), verified_terms: scope.terms, ...(scope.other ? { other_network_delivery: scope.other } : {}) };
     // allow_without_l1=true は「配達の記録が無くても判定する」という呼び手の指定なので、その網の配達が無い事では下げない。
     return allowWithoutL1 ? own : withNetworkCap(own, scope, networkParsed.pickOpts.network, result.scoredAt);
   };
   /** 網の指定が無く、最後に買った網がこの掲載の網でない時だけ、その網の同じ URL の掲載の判定を読む（check と同じ決まり）。読めなければ UNREAD。 */
   const twinOf = async (result: DecisionResult) =>
-    networkParsed.pickOpts.network ? null : twinOfDecision(resourceId, result, async () => (await getResourceWithNetwork(resourceId))?.network ?? null, { apiKeyId, session: manualListSession });
+    namedNetworkPick.network ? null : twinOfDecision(resourceId, result, async () => (await getResourceWithNetwork(resourceId))?.network ?? null, { apiKeyId, session: manualListSession });
 
   const idemKey = request.headers.get("idempotency-key");
   const idemParts = { resourceId, role: roleRaw, payerId, callerPolicy, allowWithoutL1, callerDialect: dialectRaw };
@@ -421,9 +454,9 @@ async function executeResourceDecisionGet(
    * 違えば再送せず計算し直す。名簿か出品を読めなければ投げる（呼び出し側が 503 にする）。
    */
   const savedMatchesManualLists = async (saved: DecisionResult): Promise<boolean> => {
-    const loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
+    const loaded = await loadSubject();
     if (!loaded) return false;
-    const wallets = sellerWalletsForManualList(loaded.ref, saved);
+    const wallets = [...sellerWalletsForManualList(loaded.ref, saved), ...(celoDecisionPlan?.declaredPayTos ?? [])];
     const payerWallet = payerId ? (parsePartyId(payerId)?.address ?? null) : null;
     if (payerWallet) wallets.push(payerWallet);
     const listed = await manualListSession.isSellerBlacklisted(apiKeyId, wallets);
@@ -463,7 +496,7 @@ async function executeResourceDecisionGet(
   }
 
   try {
-    const loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
+    const loaded = await loadSubject();
     if (!loaded) {
       if (networkParsed.pickOpts.network && (await getResource(resourceId))) {
         // 判定が無い 200（not_found と同じ）。保存しない。枠は毎回戻す。再送は計算し直す。
@@ -514,7 +547,7 @@ async function executeResourceDecisionGet(
               callerMaterial,
               ...(caller.kind === "keyless" ? { skipScore: true } : {}),
             },
-            { apiKeyId, resource: ref, session: manualListSession },
+            { apiKeyId, resource: ref, session: manualListSession, declaredPayTos: celoDecisionPlan?.declaredPayTos },
           )
         : await decidePayeeWithManualList(
             decide,
@@ -556,22 +589,26 @@ async function executeResourceDecisionGet(
     else {
       const usageChain = usageChainOf(loaded.network);
       recordDecisionUsage(caller.ctx.apiKeyId, usageChain);
-      const logSpec = decisionLogFromResourceDecision(result, loaded.network ?? undefined);
-      const sellerUrl = decisionLogCanonicalSellerUrl(result) ?? decisionLogCanonicalSellerUrl({ canonical_url: ref.canonical_url });
+      // 2026-12-07: 鍵つきも鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
+      recordKeyedClientUsage(request.headers, "decision", caller.ctx.apiKeyId);
+      recordRestHostLookup(request.headers, ref.canonical_url, true);
+    }
+    const res = finish(caller, await jsonDecision(result));
+    // 判定の記録には、呼び手に見せた判定を書く（名指しの網で下げた WARN・名簿で止めた BLOCK を、下げる前の ALLOW で残さない）。
+    if (caller.kind === "keyed") {
+      const given: DecisionResult = shownToCaller ?? result;
+      const logSpec = decisionLogFromResourceDecision(given, loaded.network ?? undefined);
+      const sellerUrl = decisionLogCanonicalSellerUrl(given) ?? decisionLogCanonicalSellerUrl({ canonical_url: ref.canonical_url });
       if (logSpec && sellerUrl) {
         recordDecisionLog({
           apiKeyId: caller.ctx.apiKeyId,
           sellerUrl,
           entry: "resource_decision",
           ...logSpec,
-          payTo: decisionLogPayTo(result, undefined),
+          payTo: decisionLogPayTo(given, undefined),
         });
       }
-      // 2026-12-07: 鍵つきも鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
-      recordKeyedClientUsage(request.headers, "decision", caller.ctx.apiKeyId);
-      recordRestHostLookup(request.headers, ref.canonical_url, true);
     }
-    const res = finish(caller, await jsonDecision(result));
     res.headers.set("Server-Timing", `decision;dur=${(performance.now() - t0).toFixed(1)}`);
     return res;
   } catch (error) {
