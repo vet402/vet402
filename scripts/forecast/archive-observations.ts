@@ -49,19 +49,24 @@ function readCompleteArchive(path: string): boolean {
   }
 }
 
+/** One page. Only 429, 5xx and a lost connection are tried again, once. A redirect is refused, because only the first address was checked. */
 async function fetchPage(url: string): Promise<{ ok: true; text: string } | { ok: false }> {
-  const attempt = async (): Promise<{ ok: true; text: string } | { ok: false }> => {
-    const res = await fetch(url, { headers: { Accept: "application/geo+json", "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (res.status === 429 || (res.status >= 500 && res.status <= 599)) {
-      return { ok: false as const };
+  const attempt = async (): Promise<{ ok: true; text: string } | { ok: false; again: boolean }> => {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: "application/geo+json", "User-Agent": USER_AGENT },
+        redirect: "manual",
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) return { ok: false, again: res.status === 429 || res.status >= 500 };
+      const cap = await readBodyCappedDetailed(res, PAGE_MAX_BYTES);
+      return cap.error !== null || cap.bytes > PAGE_MAX_BYTES ? { ok: false, again: false } : { ok: true, text: cap.text };
+    } catch {
+      return { ok: false, again: true };
     }
-    if (!res.ok) return { ok: false };
-    const cap = await readBodyCappedDetailed(res, PAGE_MAX_BYTES);
-    if (cap.error !== null || cap.bytes > PAGE_MAX_BYTES) return { ok: false };
-    return { ok: true, text: cap.text };
   };
-  const first = await attempt().catch(() => ({ ok: false as const }));
-  if (first.ok) return first;
+  const first = await attempt();
+  if (first.ok || !first.again) return first;
   await new Promise((r) => setTimeout(r, 1000));
   return attempt();
 }

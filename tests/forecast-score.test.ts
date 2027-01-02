@@ -427,9 +427,11 @@ test("a day with only its first report gives no highest temperature and no error
   });
   try {
     // The first report alone reaches the start, so the day is saved. The score then finds the gap and gives no number.
-    await archiveMain(["", "", "--dir", dir, "--station", STATION, "--now", String(now)]);
-    const report = buildScoreReport({ readText, purchases: trioPurchases(), anchors: {}, dir, now_ms: Date.now() });
-    assert.ok(report.station_days.every((d) => d.observed_value_dc === null));
+    assert.equal(await archiveMain(["", "", "--dir", dir, "--station", STATION, "--now", String(now)]), 0);
+    assert.ok(existsSync(join(dir, "observations", STATION, `${LOCAL_DAY}.json`)));
+    const report = buildScoreReport({ readText, purchases: trioPurchases(), anchors: {}, dir, now_ms: now });
+    assert.equal(report.station_days.length, 1);
+    assert.equal(report.station_days[0]!.observed_value_dc, null);
     assert.ok(report.shops.every((s) => s.error_dc_count === 0 && s.unscored_days.total === 1));
   } finally {
     restore.mock.restore();
@@ -497,5 +499,40 @@ test("broken rows and a broken anchors file give reasons and a report", () => {
     const report = buildScoreReport({ readText, purchases: rows, anchors: anchors as never, dir: "/nonexistent", now_ms: NOW });
     assert.deepEqual(report.skipped.map((s) => s.reason), ["id_invalid", "row_invalid", "row_invalid", "body_not_kept:unknown"]);
     assert.deepEqual(report.station_days.map((d) => [d.proof, d.answer_status]), [["local_only", "incomplete"]]);
+  }
+});
+
+test("a page that cannot be read: what is tried again, and the day named in the error", async () => {
+  const now = WIN.end_ms + 3 * H + 1;
+  const cases: [string, () => Response, number][] = [
+    ["404", () => new Response("no", { status: 404 }), 1],
+    ["redirect to another host", () => new Response(null, { status: 302, headers: { location: "https://evil.example/obs" } }), 1],
+    ["503", () => new Response("busy", { status: 503 }), 2],
+    ["lost connection", () => { throw new TypeError("fetch failed"); }, 2],
+  ];
+  for (const [name, answer, perDay] of cases) {
+    const dir = mkdtempSync(join(tmpdir(), "fc-page-"));
+    const urls: string[] = [];
+    const errors: string[] = [];
+    const redirects = new Set<unknown>();
+    const mocks = [
+      mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        urls.push(String(input));
+        redirects.add(init?.redirect);
+        return answer();
+      }),
+      mock.method(process.stderr, "write", (t: unknown) => { errors.push(String(t)); return true; }),
+      mock.method(console, "error", (...t: unknown[]) => { errors.push(t.join(" ")); }),
+    ];
+    try {
+      assert.equal(await archiveMain(["", "", "--dir", dir, "--station", STATION, "--now", String(now)]), 1, name);
+      assert.equal(urls.length, new Set(urls).size * perDay, name);
+      assert.deepEqual([...redirects], ["manual"]);
+      assert.ok(errors.join("").includes(`fetch_failed:${STATION}:${LOCAL_DAY}`), `${name}: ${errors.join("")}`);
+      assert.equal(existsSync(join(dir, "observations", STATION, `${LOCAL_DAY}.json`)), false, name);
+    } finally {
+      for (const m of mocks) m.mock.restore();
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
