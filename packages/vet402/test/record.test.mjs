@@ -68,7 +68,7 @@ function chain({ amount = 10_000, back = [], chainId = 8453 } = {}) {
     return { status: "0x1", logs: [log([AUTHORIZATION_USED_TOPIC, word(ACCOUNT.address), nonce], "0x", 4), moved(ACCOUNT.address, SHOP, amount, 5)] };
   };
 }
-async function rpcServer(answer, use) {
+async function rpcServer(answer, run) {
   const seen = [];
   const server = createServer(async (req, res) => {
     let body = "";
@@ -80,7 +80,7 @@ async function rpcServer(answer, use) {
   });
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   try {
-    return await use(`http://127.0.0.1:${server.address().port}/v3/${SECRET}`, seen);
+    return await run(`http://127.0.0.1:${server.address().port}/v3/${SECRET}`, seen);
   } finally {
     server.closeAllConnections();
     await new Promise((ok) => server.close(ok));
