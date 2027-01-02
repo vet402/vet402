@@ -604,7 +604,8 @@ function normalizedQuoteUrl(resourceUrl) {
 function isHanNumeralContinuation(char) {
     return ZH_DIGIT_CHARS.has(char);
 }
-function extractSurfaceNumbers(text) {
+/** @internal shared with quote-check, not in the package exports */
+export function extractSurfaceNumbers(text) {
     const found = [];
     const lower = text.toLowerCase();
     for (const w of EN_NUMBER_WORDS) {

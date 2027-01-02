@@ -27,6 +27,9 @@ export const DELISTED_FAIL_PRIORITY_CLASS = 3;
 /** Protect seller terms: reprobe active listings whose latest L0 probe is older than this (S14 A2). */
 export const PROTECT_TERMS_PRIORITY_CLASS = 4;
 export const PROTECT_TERMS_STALE_PROBE_HOURS = 20;
+
+/** 直近に届いた active の出品でプローブが古い組（l0-delivered-cadence.ts）。protect の後・残り枠のみ。 */
+export const DELIVERED_CADENCE_PRIORITY_CLASS = 5;
 /** delisted_at がこの日数以内の出品だけ測り直す。 */
 export const DELISTED_FAIL_REPROBE_DAYS = 30;
 /** delisted の公開 fail は、最新プローブからこの時間以上たったものだけ（1 出品 1 日 1 回まで）。 */

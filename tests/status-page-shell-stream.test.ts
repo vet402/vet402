@@ -14,12 +14,11 @@ async function delayedThirtyDayHistoryBody() {
   return createElement("p", null, `${DAYS_MARKER} 2026-12-01 00:00 UTC.`);
 }
 
-async function readStreamText(stream: ReadableStream<Uint8Array>): Promise<{ html: string; events: { ms: number; chunk: string }[] }> {
+async function readStreamText(stream: ReadableStream<Uint8Array>, started: number): Promise<{ html: string; events: { ms: number; chunk: string }[] }> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let html = "";
   const events: { ms: number; chunk: string }[] = [];
-  const started = performance.now();
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -53,8 +52,10 @@ async function StatusShellStreamFixture() {
 }
 
 test("/status shell HTML streams before a delayed 30-day history read", { timeout: 15_000 }, async () => {
+  // The delay starts with the render, so the clock starts there too. Started at the first read, it came up short on a busy machine.
+  const started = performance.now();
   const stream = await renderToReadableStream(createElement(StatusShellStreamFixture));
-  const { html, events } = await readStreamText(stream);
+  const { html, events } = await readStreamText(stream, started);
   const shellMs = indexWhenAccContains(events, SHELL_MARKER);
   const daysMs = indexWhenAccContains(events, DAYS_MARKER);
   assert.notEqual(shellMs, null, "shell marker missing from stream");
