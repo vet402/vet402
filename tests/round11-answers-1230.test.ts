@@ -102,6 +102,28 @@ test("summary.next of pay names the tool for a person to sign, on Base only", ()
   assert.doesNotMatch(on(CELO!).next, /approval tool|safePay/);
 });
 
+test("an asset sent by name is never a match, and a higher amount is still held", () => {
+  const vt = terms(BASE!);
+  const ask = (over: Record<string, string>, input = {}) => beforePaySummary({ ...base, verified_terms: vt, ...input } as never, { sent: { network: BASE, pay_to: PAY_TO, asset: "USDC", amount: "2000", ...over } as never });
+  for (const asset of ["USDC", "usdc"]) {
+    const high = ask({ asset, amount: "5000000" });
+    assert.equal(high.do, "ask_user");
+    assert.match(high.answer, /^Hold this payment\. You sent the asset by name\. Read as the USDC of the last delivered purchase, the amount is higher\. /);
+    for (const amount of ["2000", "1", "0"]) {
+      const same = ask({ asset, amount });
+      assert.equal(same.do, "compare_first", amount);
+      assert.match(same.answer, /^Compare the 402 first\. You sent the asset by name, and any token can carry a name\. /);
+      assert.match(same.next, /^Call again with the asset address written in the 402 you hold\. verified_terms\.asset is the one vet402 paid with\./);
+    }
+  }
+  const other = ask({ asset: "EURC", amount: "5000000" });
+  assert.deepEqual([other.do, other.answer.includes("The asset you sent is not the asset of its last delivered purchase.")], ["compare_first", true]);
+  assert.equal(ask({ pay_to: `0x${"b".repeat(40)}` }).do, "do_not_pay", "受取先の違いが先");
+  assert.equal(ask({ asset: USDC, amount: "5000000" }).do, "ask_user");
+  assert.equal(ask({ asset: USDC }).do, "pay");
+  assert.notEqual(ask({ network: CELO! }).do, "pay");
+});
+
 test("/find alone lists the jobs with 200, and a dropped query string is said on line 1", async () => {
   for (const p of ["/find", "/find/"]) {
     const res = await proxy(new NextRequest(`https://vet402.com${p}`));
