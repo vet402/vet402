@@ -138,8 +138,8 @@ test("check: 過去の記録と今する事を普通の文で言い、ほかの�
   const other = beforePaySummary(withOther, {}).answer;
   assert.match(other, / A separate record on Solana is in related_listings\. It is not in the numbers above\. To read it, ask again with network solana\.$/);
   assert.match(beforePaySummary(withOther, { sent: { network: "base" } }).answer, / A separate record on Solana is in related_listings\.$/);
-  const odd = beforePaySummary(record({ related_listings: [near("eip155:999999")] }), {}).answer;
-  assert.match(odd, /ask again with network eip155:999999\.$/);
+  const odd = beforePaySummary(record({ related_listings: [near("eip155:42161")] }), {}).answer;
+  assert.match(odd, /ask again with network eip155:42161\.$/);
   assert.doesNotMatch(s.answer, /separate record/);
 });
 

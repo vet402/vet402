@@ -138,7 +138,7 @@ function otherNetworkText(rows: BeforePayInput["related_listings"], sent: SentTe
   if (!other) return "";
   const label = publicChainLabel(other.network!);
   const slug = label.toLowerCase();
-  const name = canonicalNetworkId(slug) === canonicalNetworkId(other.network!) ? slug : other.network!;
+  const name = !slug.includes(" ") && canonicalNetworkId(slug) === canonicalNetworkId(other.network!) ? slug : other.network!;
   return ` A separate record on ${label} is in related_listings.${sent.network ? "" : ` It is not in the numbers above. To read it, ask again with network ${name}.`}`;
 }
 
