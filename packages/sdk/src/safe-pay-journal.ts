@@ -135,7 +135,7 @@ const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const BYTES32_RE = /^0x[0-9a-fA-F]{64}$/;
 const UINT_RE = /^[0-9]+$/;
 
-type RpcCaller = (method: string, params: unknown[]) => Promise<unknown>;
+export type RpcCaller = (method: string, params: unknown[]) => Promise<unknown>;
 
 export function rpcCaller(fetchFn: typeof fetch, rpcUrl: string, timeoutMs: number): RpcCaller {
   let id = 0;
