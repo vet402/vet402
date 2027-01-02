@@ -49,7 +49,7 @@ const FAIL_REASON_ROWS: readonly {
     got402: true,
     fact: "The 402 body read stopped before the envelope was read in full.",
   },
-  { code: "stale_declaration", got402: true, fact: "The 402 payTo or network differs from a stale catalog declaration." },
+  { code: "stale_declaration", got402: true, fact: "The 402 payTo or network differs from a stale catalog declaration or from the last vet402 purchase." },
 ];
 
 const explain = (failReason: string | null) =>

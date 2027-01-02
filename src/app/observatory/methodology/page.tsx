@@ -284,7 +284,10 @@ export default async function ObservatoryMethodologyPage() {
           <code>payTo</code> or network would contradict that stale declaration, the probe is recorded{" "}
           <strong>unverified</strong> (<code>stale_declaration</code>), not <strong>pass</strong> or{" "}
           <strong>fail</strong>. The probe still records whether <code>402</code> came back and whether{" "}
-          <code>accepts</code> parses.
+          <code>accepts</code> parses. A listing with source <code>vet402_evm_lane</code> is measured the same
+          way, because it stores the price and <code>payTo</code> of the last vet402 purchase in place of a
+          seller declaration. A <code>vet402_delivery_ledger</code> listing is still compared with its stored
+          price, <code>payTo</code> and network.
         </p>
 
         <h2 className="sec-head">

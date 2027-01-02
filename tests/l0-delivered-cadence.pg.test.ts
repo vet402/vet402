@@ -77,7 +77,15 @@ if (!TEST_DB) {
 
   test("どの source でも 41h probe は選ばれ、39h は選ばれない", async () => {
     const { db, endpoint, probe, delivered, selectReprobePriority } = await setup();
-    const sources = ["cdp_bazaar", "circle_discovery", "vet402_delivery_ledger", "seller_retest_request", "pay_skills", "a_catalog_added_later"] as const;
+    const sources = [
+      "cdp_bazaar",
+      "circle_discovery",
+      "vet402_delivery_ledger",
+      "vet402_evm_lane",
+      "seller_retest_request",
+      "pay_skills",
+      "a_catalog_added_later",
+    ] as const;
     const picked: string[] = [];
     const skipped: string[] = [];
     for (const source of sources) {
