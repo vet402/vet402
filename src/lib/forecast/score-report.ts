@@ -1,13 +1,14 @@
 import { compareText } from "./compare.js";
+import { civilPrevDay } from "./local-date.js";
 import { parseForecast } from "../../../packages/sdk/dist/scored-buyer/forecast.js";
 import { localDayWindow } from "../../../packages/sdk/dist/scored-buyer/local-day.js";
+import { observeFromArchive } from "../../../packages/sdk/dist/scored-buyer/observe-archive.js";
 import { pairedDays } from "../../../packages/sdk/dist/scored-buyer/paired.js";
 import { stationPlace } from "../../../packages/sdk/dist/scored-buyer/places.js";
 import { scoreForecast } from "../../../packages/sdk/dist/scored-buyer/score.js";
 import type { AnswerResult, Forecast, PairedInput, ProofResult } from "../../../packages/sdk/dist/scored-buyer/types.js";
 import { materializePicks } from "./build-picks.js";
 import { dedupePurchaseRows } from "./dedupe-purchases.js";
-import { loadObservationAnswer, type ReadText } from "./observation-archive.js";
 import { proofFromReceiptAnchors } from "./receipt-proof.js";
 import type { AnchorsMap, PurchaseRow, SkippedPurchase } from "./types.js";
 
@@ -23,19 +24,34 @@ type BuiltForecast = {
   forecast: Forecast;
   proof: ProofResult;
   answer: AnswerResult;
+  unreadable: boolean;
   baseline: AnswerResult | null;
   local_day: string;
   shop_tx: Map<string, string | null>;
 };
 
-function buildForecasts(input: {
+/** What was observed on one local day. `unreadable` is a saved file that cannot be read, and never the same as not saved yet. */
+type DayAnswer = { answer: AnswerResult; unreadable: boolean };
+
+async function observeLocalDay(observe: ReturnType<typeof observeFromArchive>, station: string, local_date: string): Promise<DayAnswer> {
+  const place = stationPlace(station);
+  const win = place === null ? null : localDayWindow(local_date, place.timeZone);
+  if (win === null) return { answer: { status: "incomplete" }, unreadable: false };
+  try {
+    return { answer: await observe({ station, local_date, from_ms: win.start_ms, to_ms: win.end_ms }), unreadable: false };
+  } catch {
+    return { answer: { status: "incomplete" }, unreadable: true };
+  }
+}
+
+async function buildForecasts(input: {
   picks: ReturnType<typeof materializePicks>["picks"];
   anchors: AnchorsMap;
   dir: string;
-  readText: ReadText;
   now_ms: number;
   skipped: SkippedPurchase[];
-}): BuiltForecast[] {
+}): Promise<BuiltForecast[]> {
+  const observe = observeFromArchive({ folder: input.dir, nowMs: () => input.now_ms });
   const groups = new Map<string, typeof input.picks>();
   for (const p of input.picks) {
     const gk = `${p.station}\t${p.period_start_ms}\t${p.period_end_ms}\t${p.local_day}`;
@@ -80,16 +96,12 @@ function buildForecasts(input: {
       anchors: input.anchors,
       start_ms,
     });
-    const { answer, baseline } = loadObservationAnswer({
-      dir: input.dir,
-      readText: input.readText,
-      question,
-      local_day,
-      now_ms: input.now_ms,
-    });
+    const { answer, unreadable } = await observeLocalDay(observe, station, local_day);
+    const prevDay = civilPrevDay(local_day);
+    const baseline = prevDay === null ? null : (await observeLocalDay(observe, station, prevDay)).answer;
     const shop_tx = new Map<string, string | null>();
     for (const p of list) shop_tx.set(p.shop, p.tx_hash);
-    out.push({ forecast: parsed.forecast, proof, answer, baseline, local_day, shop_tx });
+    out.push({ forecast: parsed.forecast, proof, answer, unreadable, baseline, local_day, shop_tx });
   }
   out.sort(
     (a, b) =>
@@ -100,7 +112,8 @@ function buildForecasts(input: {
   return out;
 }
 
-function answerReason(a: AnswerResult): string {
+function answerReason({ answer: a, unreadable }: DayAnswer): string {
+  if (unreadable) return "answer_unreadable";
   if (a.status === "unscored") return `unscored:${a.reason}`;
   return a.status;
 }
@@ -141,17 +154,16 @@ export type ScoreReport = {
   skipped: SkippedPurchase[];
 };
 
-export function buildScoreReport(input: {
+export async function buildScoreReport(input: {
   purchases: readonly unknown[];
   anchors: AnchorsMap;
   dir: string;
-  readText: ReadText;
   now_ms: number;
-}): ScoreReport {
+}): Promise<ScoreReport> {
   const { kept, dropped_duplicate_id, skipped: unreadable } = dedupePurchaseRows(input.purchases);
   const { picks, skipped } = materializePicks(kept);
   skipped.push(...unreadable);
-  const built = buildForecasts({ picks, anchors: input.anchors, dir: input.dir, readText: input.readText, now_ms: input.now_ms, skipped });
+  const built = await buildForecasts({ picks, anchors: input.anchors, dir: input.dir, now_ms: input.now_ms, skipped });
 
   const shopStats = new Map<
     string,
@@ -193,7 +205,8 @@ export function buildScoreReport(input: {
 
     let observed_value_dc: number | null = null;
     let answer_reason: string | null = null;
-    if (row.answer.status === "scored") observed_value_dc = row.answer.value_dc;
+    if (row.unreadable) answer_reason = "answer_unreadable";
+    else if (row.answer.status === "scored") observed_value_dc = row.answer.value_dc;
     else if (row.answer.status === "unscored") answer_reason = row.answer.reason;
 
     station_days.push({
@@ -203,7 +216,7 @@ export function buildScoreReport(input: {
       proof_tx_hashes: proofTx,
       picks: pickRows,
       observed_value_dc,
-      answer_status: row.answer.status,
+      answer_status: row.unreadable ? "answer_unreadable" : row.answer.status,
       answer_reason,
     });
 
@@ -231,7 +244,7 @@ export function buildScoreReport(input: {
         st.error_dc_sum += err;
         st.error_dc_count += 1;
       } else {
-        const reason = answerReason(row.answer);
+        const reason = answerReason(row);
         st.unscored.set(reason, (st.unscored.get(reason) ?? 0) + 1);
       }
       if (scored.baseline_error_dc !== null && !baselineCounted.has(dk)) {

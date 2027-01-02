@@ -24,6 +24,10 @@
     "./roles": {
       "types": "./dist/roles.d.ts",
       "import": "./dist/roles.js"
+    },
+    "./purchase-record": {
+      "types": "./dist/purchase-record.d.ts",
+      "import": "./dist/purchase-record.js"
     }
   },
   "scripts": {

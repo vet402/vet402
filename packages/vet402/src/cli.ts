@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // npx vet402 check <url> [--json]   read vet402's purchase record (calls vet402.com)
+// npx vet402 record <receipt.json> --journal <folder> [--rpc <https url>] [--out <file.html>] [--json]
 // npx vet402 lint <url> [options]   unpaid L0 probe of your own URL (no vet402 call, no ledger write)
 // npx vet402 audit <path> [--live <url>] [--json]   static scan of local seller code (no network unless --live or --advisories)
 // npx vet402 init [--yes | --dry-run] [--file <path>] [--remove] | --mcp   leave a note for AI agents in this project (no network)
@@ -11,6 +12,7 @@
 //   init exit: 0 written, nothing to change or --dry-run, 2 not written because nobody agreed, 3 refused, usage or file error
 //   setup exit: 0 done, nothing to change or --dry-run, 2 not written because nobody agreed, 3 refused, usage error or not finished
 //   wallet exit: 0 read, 2 a part could not be read, 3 no wallet, usage or file error
+//   record exit: 0 proven purchase, 1 contradicts, 2 not proven or answer unknown, 3 usage, files or read error
 import { check, type CheckResult } from "./check.js";
 // lint is loaded only when the lint command runs, so `check` keeps working with an older @vet402/sdk.
 import type { LintDeclaration, LintResult } from "./lint.js";
@@ -25,6 +27,7 @@ const DAILY_LIMIT_HELP =
   "To go on now, create a free key at https://vet402.com/signup and set it as VET402_API_KEY.";
 const LINT_USAGE =
   "usage: npx vet402 lint <url> [--method GET|POST] [--pay-to ADDR] [--network NET] [--price-amount AMT] [--price-asset ASSET] [--json]";
+const RECORD_USAGE = "usage: npx vet402 record <receipt.json> --journal <folder> [--rpc <https url>] [--out <file.html>] [--json]";
 const AUDIT_USAGE = "usage: npx vet402 audit <path> [--live <url>] [--advisories] [--json] [--sarif]";
 
 export function exitCodeOf(r: CheckResult): number {
@@ -220,7 +223,11 @@ export async function main(argv: string[], out = process.stdout, err = process.s
   if (cmd === "setup") return runSetup(argv.slice(1), out, err, deps);
   if (cmd === "wallet") return runWallet(argv.slice(1), out, err, deps);
   if (cmd === "role") return runRole(argv.slice(1), out, err, { env: deps.env, home: deps.home });
-  err.write(`${CHECK_USAGE}\n${LINT_USAGE}\n${AUDIT_USAGE}\n${INIT_USAGE}\n${SETUP_USAGE}\n${WALLET_USAGE}\n`);
+  if (cmd === "record") {
+    const { runRecord } = await import("./record.js");
+    return runRecord(argv.slice(1), out, err);
+  }
+  err.write(`${CHECK_USAGE}\n${LINT_USAGE}\n${AUDIT_USAGE}\n${INIT_USAGE}\n${SETUP_USAGE}\n${WALLET_USAGE}\n${RECORD_USAGE}\n`);
   return 3;
 }
 

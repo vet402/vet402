@@ -29,7 +29,10 @@ function parseArgs(argv: string[]): {
     }
   }
   if (!dir || !purchasesPath || !anchorsPath || !out) {
-    throw new Error("usage: score.ts --dir <path> --purchases <json> --anchors <json> --out <json> [--now <ms>]");
+    throw new Error("usage: score.ts --dir <absolute-path> --purchases <json> --anchors <json> --out <json> [--now <ms>]");
+  }
+  if (!dir.startsWith("/")) {
+    throw new Error("--dir must be an absolute path");
   }
   const purchases = JSON.parse(readFileSync(purchasesPath, "utf8")) as unknown;
   const anchors = JSON.parse(readFileSync(anchorsPath, "utf8")) as AnchorsMap;
@@ -37,12 +40,15 @@ function parseArgs(argv: string[]): {
   return { dir, purchases, anchors, out, now_ms };
 }
 
-export function main(argv: string[]): void {
+export async function main(argv: string[]): Promise<void> {
   const { dir, purchases, anchors, out, now_ms } = parseArgs(argv);
-  const report = buildScoreReport({ purchases, anchors, dir, now_ms, readText: (path) => readFileSync(path, "utf8") });
+  const report = await buildScoreReport({ purchases, anchors, dir, now_ms });
   writeFileSync(out, stableJsonStringify(report), "utf8");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv);
+  main(process.argv).catch((e) => {
+    process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
+    process.exitCode = 1;
+  });
 }
