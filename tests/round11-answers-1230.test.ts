@@ -93,8 +93,9 @@ test("summary.next of pay names the tool for a person to sign, on Base only", ()
   const on = (n: string) => beforePaySummary({ ...base, verified_terms: { ...terms(n), asset: sent(n).asset } } as never, { sent: sent(n) });
   assert.equal(on(BASE!).do, "pay");
   assert.match(on(BASE!).next, /use the payment approval tool at https:\/\/vet402\.com\/mcp/);
+  assert.match(on(BASE!).next, /safePay in the npm package @vet402\/sdk .*https:\/\/vet402\.com\/docs\/safe-pay\.md/);
   assert.equal(on(CELO!).do, "pay");
-  assert.doesNotMatch(on(CELO!).next, /approval tool/);
+  assert.doesNotMatch(on(CELO!).next, /approval tool|safePay/);
 });
 
 test("/find alone lists the jobs with 200, and a dropped query string is said on line 1", async () => {
