@@ -28,13 +28,13 @@ function assertRetestNext(catalog: readonly SellerRetestRequest[], id: string, n
 /** 2027-01-02 に足した音・動画・3D・HTML の公開の 9 本: id・URL・受取先・額。 */
 const MEDIA_0102 = [
   ["recastai-2027-01-02-sfx", "https://recastai.xyz/x402/v1/sfx", "0x317a0027e16a7a15ba414dfc627b7f4025f9d44c", "10000"],
-  ["aispace-2027-01-02-sound-effects", "https://x402.aispace.bot/api/v1/audio/queue/elevenlabs-sound-effects-v2", "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689", "10000"],
+  ["aispace-2027-01-02-sound-effects", "https://x402.aispace.bot/api/v1/audio/queue/elevenlabs-sound-effects-v2", "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689", "30000"],
   ["libertatem-2027-01-02-audio-clean", "https://ai.libertatem.pro/v1/audio/clean", "0x7b13107779CfDA1bEba3289d0Fbe27310436f3E3", "100000"],
   ["rengi-2027-01-02-voice", "https://rengi.dev/v1/audio-tools/voice", "0x301D463c666cCb40801e11e78bc6538e671018D7", "100000"],
   ["freeq-2027-01-02-photo-to-3d", "https://x402.freeq.one/tools/photo_to_3d_fast_job", "0x90b0dC893406d6eA63bb077ED59F5e8340f98d84", "150000"],
   ["html-publish-2027-01-02-publish", "https://x402-paywall.huntercarver24.workers.dev/publish", "0xf18bD01dF01542D5cE1C213abefe353c515b8908", "10000"],
   ["m3o-2027-01-02-apps-publish", "https://m3o.com/api/v1/apps/publish", "0x438408df3239ffd43f535f373f8ba05ab72a1848", "50000"],
-  ["aispace-2027-01-02-video-upscale", "https://x402.aispace.bot/api/v1/video/queue/topaz-video-upscale", "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689", "45000"],
+  ["aispace-2027-01-02-video-upscale", "https://x402.aispace.bot/api/v1/video/queue/topaz-video-upscale", "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689", "125000"],
   ["aispace-2027-01-02-stable-audio", "https://x402.aispace.bot/api/v1/audio/queue/stable-audio-25", "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689", "95000"],
 ] as const;
 
@@ -2191,19 +2191,21 @@ test("2027-01-02: Xynaptic の 1 本は Base の 0.10 USDC で、売り手の申
   assert.equal(publicRetestRequestsForHost("api.xynaptic.io").length, 1);
 });
 
-test("2027-01-02: 音・動画・3D・HTML の公開の 9 本は Base で合計 0.57 USDC、本文は JSON で、素材は売り手の見本だけ", async () => {
+test("2027-01-02: 音・動画・3D・HTML の公開の 9 本は Base で、期限を切った 1 本を除き合計 0.57 USDC、本文は JSON で、素材は売り手の見本だけ", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
   const { publicRetestRequestsForHost } = await import("@/lib/observatory/seller-retest-public");
   const { isAddress } = await import("viem");
   const rows = SELLER_RETEST_REQUESTS.slice(-MEDIA_0102.length);
   assert.deepEqual(rows.map((r) => [r.id, r.url, r.payTo, r.amountUnits]), MEDIA_0102.map((row) => [...row]));
-  assert.equal(rows.reduce((n, r) => n + Number(r.amountUnits), 0), 570_000);
+  // libertatem settles only with a signature of 3600 seconds, and L1 signs for 300 at most: its row is ended, not bought.
+  const ended = (r: (typeof rows)[number]) => r.sellerDomain === "ai.libertatem.pro";
+  assert.equal(rows.filter((r) => !ended(r)).reduce((n, r) => n + Number(r.amountUnits), 0), 570_000);
   for (const r of rows) {
     const gate = sellerRequestGateOf(r);
     assert.deepEqual([gate.requestedBy, gate.network, gate.expectedPayTo, gate.maxAmountUnits], ["vet402", "eip155:8453", r.payTo, BigInt(r.amountUnits!)], r.id);
     assert.ok(isAddress(r.payTo), r.id);
-    assert.deepEqual([r.method, r.expiresOn, r.sellerDomain], ["POST", "2027-01-09", new URL(r.url).host], r.id);
+    assert.deepEqual([r.method, r.expiresOn, r.sellerDomain], ["POST", ended(r) ? "2027-01-02" : "2027-01-09", new URL(r.url).host], r.id);
     const body = JSON.parse(r.body!) as Record<string, unknown>;
     for (const key of ["url", "audioUrl", "image_url", "video_url"]) if (body[key] !== undefined) assert.equal(new URL(String(body[key])).host, r.sellerDomain, `${r.id} ${key}`);
     if (body.html !== undefined) assert.doesNotMatch(String(body.html), /vet402|<script|https?:/i, r.id);

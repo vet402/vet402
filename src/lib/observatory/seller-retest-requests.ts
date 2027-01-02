@@ -2256,8 +2256,9 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     amountUnits: "100000",
     sendDeclaredQuery: false,
   },
-  // 音・動画・3D・HTML の公開の 9 本を Base で 1 回ずつ（合計 0.57 USDC・オーナー承認 2027-01-02）。売り手の申し込みでなく vet402 が決めた。
-  // 額は、下の本文をそのまま送った未払いの 402 の値（本文で変わる店がある）。音・動画・画像の素材は、各売り手が公開している見本。
+  // 音・動画・3D・HTML の公開の 9 本を Base で 1 回ずつ（オーナー承認 2027-01-02・合計 1.5 USDC まで）。売り手の申し込みでなく vet402 が決めた。
+  // 本文は、402 が例を宣言していればその例のまま（違う本文は seller_request_body_mismatch で買わない）。額は、その本文を送った未払いの 402 の値。
+  // libertatem は期限を切って外した。3600 秒有効な署名が要り、L1 の署名は 300 秒まで。音・動画・画像の素材は、各売り手が公開している見本。
   {
     id: "recastai-2027-01-02-sfx",
     requestedBy: "vet402",
@@ -2278,11 +2279,11 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     sellerDomain: "x402.aispace.bot",
     url: "https://x402.aispace.bot/api/v1/audio/queue/elevenlabs-sound-effects-v2",
     method: "POST",
-    body: '{"prompt":"Three knocks on a wooden door","duration_seconds":5}',
+    body: '{"model":"elevenlabs-sound-effects-v2","prompt":"Upbeat lo-fi hip hop with a warm vinyl texture, 90 BPM","duration_seconds":22}',
     network: BASE_CAIP2,
     payTo: "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689",
     expiresOn: "2027-01-09",
-    amountUnits: "10000",
+    amountUnits: "30000",
   },
   {
     id: "libertatem-2027-01-02-audio-clean",
@@ -2294,7 +2295,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     body: '{"url":"https://ai.libertatem.pro/samples/noisy-meeting.mp3","format":"mp3"}',
     network: BASE_CAIP2,
     payTo: "0x7b13107779CfDA1bEba3289d0Fbe27310436f3E3",
-    expiresOn: "2027-01-09",
+    expiresOn: "2027-01-02",
     amountUnits: "100000",
   },
   {
@@ -2330,7 +2331,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     sellerDomain: "x402-paywall.huntercarver24.workers.dev",
     url: "https://x402-paywall.huntercarver24.workers.dev/publish",
     method: "POST",
-    body: '{"html":"<!doctype html><html lang=\\"en\\"><meta charset=\\"utf-8\\"><title>Test page</title><h1>Test page</h1><p>This page checks that publishing works.</p></html>","ttlHours":168}',
+    body: '{"html":"<!doctype html><title>Q3 report</title><h1>Q3 report</h1><p>Revenue is up.</p>","ttlHours":24}',
     network: BASE_CAIP2,
     payTo: "0xf18bD01dF01542D5cE1C213abefe353c515b8908",
     expiresOn: "2027-01-09",
@@ -2343,7 +2344,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     sellerDomain: "m3o.com",
     url: "https://m3o.com/api/v1/apps/publish",
     method: "POST",
-    body: '{"name":"Test page","html":"<!doctype html><html lang=\\"en\\"><meta charset=\\"utf-8\\"><title>Test page</title><h1>Test page</h1><p>This page checks that publishing works.</p></html>"}',
+    body: '{"html":"<html><body><h1>Hello</h1></body></html>","name":"Hello"}',
     network: BASE_CAIP2,
     payTo: "0x438408df3239ffd43f535f373f8ba05ab72a1848",
     expiresOn: "2027-01-09",
@@ -2356,11 +2357,11 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     sellerDomain: "x402.aispace.bot",
     url: "https://x402.aispace.bot/api/v1/video/queue/topaz-video-upscale",
     method: "POST",
-    body: '{"prompt":"Upscale this clip","duration":"auto","upscale_factor":2,"video_url":"https://x402.aispace.bot/x402/sample-clip.mp4"}',
+    body: '{"model":"topaz-video-upscale","prompt":"A paper boat sailing down a rain-soaked street, slow motion","duration":"auto","upscale_factor":4,"video_url":"https://x402.aispace.bot/x402/sample-clip.mp4"}',
     network: BASE_CAIP2,
     payTo: "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689",
     expiresOn: "2027-01-09",
-    amountUnits: "45000",
+    amountUnits: "125000",
   },
   {
     id: "aispace-2027-01-02-stable-audio",
@@ -2369,7 +2370,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     sellerDomain: "x402.aispace.bot",
     url: "https://x402.aispace.bot/api/v1/audio/queue/stable-audio-25",
     method: "POST",
-    body: '{"prompt":"Calm piano melody with soft strings, slow tempo","duration_seconds":30}',
+    body: '{"model":"stable-audio-25","prompt":"Upbeat lo-fi hip hop with a warm vinyl texture, 90 BPM","duration_seconds":190}',
     network: BASE_CAIP2,
     payTo: "0xA7f3Ad0E69F61864092FAbBa6Cee00AF6e584689",
     expiresOn: "2027-01-09",
