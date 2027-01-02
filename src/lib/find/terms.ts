@@ -505,7 +505,7 @@ function mergeJob(
 function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
   const before = parseWith(tokens, loneWords, ADDED_USES);
   if (before.terms.length === 0) return parseWith(tokens, loneWords);
-  // 「company financials」だけは、今まで company としか読めていなかったので、広い方の語を置き換える。
+  // company とだけ読めた文で、決算の語に当たったときだけ、company を company financials の1つに置き換える。
   if (before.terms.length > 1 || before.terms[0] !== "company") return before;
   const wider = parseWith(tokens, loneWords, COMPANY_REREAD_SKIPS);
   return wider.uses.some((u) => u.key === "company financials") ? wider : before;
