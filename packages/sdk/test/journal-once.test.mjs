@@ -346,7 +346,7 @@ async function processes(count, args) {
   const root = tempDir();
   const go = join(root, "go");
   const running = Array.from({ length: count }, (_, i) => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CHILD, JSON.stringify({ ...args, dir: join(root, "payments"), go, me: `${i + 1}` })], { stdio: ["ignore", "pipe", "inherit"] });
+    const child = spawn(process.execPath, [CHILD, JSON.stringify({ ...args, count, dir: join(root, "payments"), go, me: `${i + 1}` })], { stdio: ["ignore", "pipe", "inherit"] });
     let out = "";
     child.stdout.on("data", (chunk) => { out += chunk; });
     child.on("error", reject);

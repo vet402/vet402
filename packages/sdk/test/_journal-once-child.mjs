@@ -4,7 +4,7 @@ import { createFilePaymentJournal, setRecordLockPauseAfterGetForTests, setRecord
 import { withFileLock } from "../dist/file-spend-ledger.js";
 
 const args = JSON.parse(process.argv[2]);
-const { dir, mode, me, go, rounds, lock, key: oneKey, nonce: oneNonce, pause } = args;
+const { dir, mode, me, go, count, rounds, lock, key: oneKey, nonce: oneNonce, pause } = args;
 const journal = createFilePaymentJournal(dir);
 const nonceOf = (n) => `0x${`${me}${n.toString(16).padStart(8, "0")}`.padStart(64, "0")}`;
 const recordOf = (key, nonce) => ({
@@ -46,13 +46,13 @@ if (mode === "create_one" || mode === "create_pause") {
 }
 writeFileSync(`${go}.ready-${me}`, "");
 while (!existsSync(go) || readFileSync(go, "utf8") === "") await new Promise((resolve) => { setTimeout(resolve, 1); });
-const startAt = Number(readFileSync(go, "utf8"));
 const out = [];
 if (mode === "create") {
   // Every process asks for the same new keys in the same order.
   for (let n = 0; n < rounds; n += 1) {
-    // All of them begin a round in the same millisecond.
-    while (Date.now() < startAt + n * 80) { /* spin */ }
+    // No process begins a round before every process has come to it, however busy the computer is.
+    writeFileSync(`${go}.round-${n}-${me}`, "");
+    for (let other = 1; other <= count; other += 1) while (!existsSync(`${go}.round-${n}-${other}`)) { /* spin */ }
     const key = `vet402:request:${n.toString(16).padStart(64, "0")}`;
     out.push(await journal.create(key, recordOf(key, nonceOf(n)), null));
   }

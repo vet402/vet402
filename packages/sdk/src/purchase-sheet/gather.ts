@@ -1,9 +1,10 @@
 import { profileForCaip2 } from "../chain-profile.js";
 import { ERC20_TRANSFER_TOPIC, readTransferLogs } from "../pay-or-refuse.js";
 import { decodePaymentRequired } from "../safe-pay-delivery.js";
-import { AUTHORIZATION_USED_TOPIC, recordIsWellFormed, type RpcCaller, type SafePayJournalRecord } from "../safe-pay-journal.js";
+import { recordIsWellFormed, type RpcCaller, type SafePayJournalRecord } from "../safe-pay-journal.js";
 import { verifySafePayReceipt, ZERO_BYTES32, type SafePayReceipt } from "../safe-pay-receipt.js";
 import { normalizeAccept, sameAddress } from "../terms-match.js";
+import { hex, num, quantity, readLog, settledTransfer, topic, Unreadable, type Log } from "./payment-log.js";
 import type { PurchaseParts, SheetTransfer } from "./sheet.js";
 
 export type GatherNote =
@@ -32,27 +33,6 @@ export type GatherDeps = {
   /** Pass one that reads the chain when the payer is a contract wallet. */
   verifyReceipt?: (receipt: SafePayReceipt) => Promise<{ valid: boolean }>;
 };
-
-class Unreadable extends Error {}
-function hex(v: unknown): bigint {
-  if (typeof v !== "string" || !/^0x[0-9a-fA-F]{1,64}$/.test(v)) throw new Unreadable();
-  return BigInt(v);
-}
-function num(v: unknown): number {
-  const n = Number(hex(v));
-  if (!Number.isSafeInteger(n)) throw new Unreadable();
-  return n;
-}
-const quantity = (n: number): string => `0x${n.toString(16)}`;
-const topic = (address: string): string => `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
-
-type Log = { address: string; topics: string[]; data: unknown; index: number; tx: string; block: number };
-function readLog(v: unknown): Log {
-  const log = v as Record<string, unknown> | null;
-  const { address, topics, transactionHash } = log ?? {};
-  if (typeof address !== "string" || typeof transactionHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(transactionHash) || !Array.isArray(topics) || !topics.every((t) => typeof t === "string")) throw new Unreadable();
-  return { address, topics: topics.map((t: string) => t.toLowerCase()), data: log?.data, index: num(log?.logIndex), tx: transactionHash.toLowerCase(), block: num(log?.blockNumber) };
-}
 
 /**
  * Reads what `purchaseSheet` needs for one payment of `safePay`: the buyer's signed receipt, the journal record and the chain.
@@ -120,19 +100,8 @@ async function gather({ receipt, journal, lookForRefund }: GatherInput, deps: Ga
   let paid: Log | undefined;
   try {
     if (num(await rpc("eth_chainId", [])) !== chain.chainId) throw new Unreadable();
-    const got = (await rpc("eth_getTransactionReceipt", [m.txHash])) as { status?: unknown; logs?: unknown } | null;
-    const status = got === null ? 0 : num(got.status);
-    if (status > 1) throw new Unreadable();
-    if (got !== null && status === 1) {
-      if (!Array.isArray(got.logs)) throw new Unreadable();
-      const logs = got.logs.map(readLog).sort((a, b) => a.index - b.index);
-      if (logs.some((l) => l.tx !== m.txHash.toLowerCase())) throw new Unreadable();
-      const used = logs.find((l) => sameAddress(l.address, asset) && l.topics[0] === AUTHORIZATION_USED_TOPIC && l.topics[1] === topic(m.payer) && l.topics[2] === journal.nonce.toLowerCase());
-      // One transaction can hold several payments of one payer. The token reports an authorization and then its own transfer,
-      // so the first transfer after this authorization is the only one that can be this payment.
-      const sent = used && logs.find((l) => l.index > used.index && sameAddress(l.address, asset) && l.topics[0] === ERC20_TRANSFER_TOPIC && l.topics[1] === topic(m.payer));
-      if (sent && isMove(sent, m.payer, payTo)) paid = sent;
-    }
+    const sent = settledTransfer(await rpc("eth_getTransactionReceipt", [m.txHash]), m.txHash, { asset, payer: m.payer, nonce: journal.nonce });
+    if (sent && isMove(sent, m.payer, payTo)) paid = sent;
     if (paid) parts.payment = await transfer(paid, m.payer, payTo);
     else notes.push("payment_not_found");
   } catch {

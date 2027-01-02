@@ -16,15 +16,3 @@ export type SkippedPurchase = {
   seller_request_id: string;
   reason: string;
 };
-
-export type ObservationArchiveFile = {
-  v: 1;
-  station: string;
-  day: string;
-  start_ms: number;
-  end_ms: number;
-  fetched_at_ms: number;
-  complete: boolean;
-  pages: readonly string[];
-  pages_sha256: readonly string[];
-};
