@@ -56,6 +56,7 @@ if (!TEST_DB) {
     endpointId: string,
     over: {
       days: number;
+      at?: Date;
       spent: string;
       amount?: string;
       status?: string;
@@ -69,7 +70,7 @@ if (!TEST_DB) {
     const { db, schema } = await env();
     await db.insert(schema.x402L1Purchases).values({
       endpointId,
-      attemptedAt: new Date(Date.now() - over.days * 86_400_000),
+      attemptedAt: over.at ?? new Date(Date.now() - over.days * 86_400_000),
       status: over.status ?? "settled",
       httpStatusPaid: over.http ?? 200,
       payloadNonEmpty: over.payload ?? true,
@@ -86,10 +87,22 @@ if (!TEST_DB) {
     await wipe();
     const id = await endpoint("newer.example");
     await buy(id, { days: 10, spent: "1000" });
-    await buy(id, { days: 2, spent: "2000" });
+    await buy(id, { days: 2, spent: "2000", amount: "2500" });
     const { readListingDetails, db } = await env();
     const out = await readListingDetails(db, [id], 30);
     assert.equal(out.get(id)!.lastDeliveredPaidUsd, 0.002);
+  });
+
+  test("同じ時刻に 2 つの網で届いた時も、日時・網・額は 1 件の購入から", async () => {
+    await wipe();
+    const id = await endpoint("tie.example");
+    const at = new Date(Date.now() - 86_400_000);
+    await buy(id, { days: 1, at, spent: "7000", network: "eip155:8453" });
+    await buy(id, { days: 1, at, spent: "10000000000000000", network: BNB, asset: USDC_BNB });
+    const { readListingDetails, db } = await env();
+    const d = (await readListingDetails(db, [id], 30)).get(id)!;
+    assert.deepEqual([d.lastDeliveredAt, d.lastDeliveredNetwork, d.lastDeliveredPaidUsd], [at.toISOString(), BNB, 0.01]);
+    assert.deepEqual(d.deliveredByNetwork, { [BASE]: 1, [BNB]: 1 });
   });
 
   test("新しい方が届かなかった時は拾わない", async () => {
@@ -115,7 +128,9 @@ if (!TEST_DB) {
     const id = await endpoint("jpyc.example");
     await buy(id, { days: 1, spent: "3000000000000000000", network: "eip155:137", asset: JPYC });
     const { readListingDetails, db } = await env();
-    assert.equal((await readListingDetails(db, [id], 30)).get(id)!.lastDeliveredPaidUsd, undefined);
+    const d = (await readListingDetails(db, [id], 30)).get(id)!;
+    assert.equal(d.lastDeliveredNetwork, "eip155:137", "届いた購入としては読む");
+    assert.ok(!("lastDeliveredPaidUsd" in d));
   });
 
   test("伏せている購入は数えない", async () => {

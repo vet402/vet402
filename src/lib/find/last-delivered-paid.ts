@@ -16,6 +16,7 @@ export function findPriceUsdNote(rows: readonly PriceRow[], payWithNote: string 
   if (!rows.some((r) => typeof r.last_delivered_paid_usd === "number" && typeof r.price_usd === "number" && r.price_usd !== r.last_delivered_paid_usd)) {
     return {};
   }
-  if (payWithNote && payWithNote !== LAST_DELIVERED_PAID_NOTE) return {};
+  // 払う網を名指した答えの注記は「price_usd はその網の額」と言う。掲載の額と言うこの注記とは両立しない。
+  if (payWithNote) return {};
   return { price_usd_note: LAST_DELIVERED_PAID_NOTE };
 }

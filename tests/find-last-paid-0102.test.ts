@@ -3,10 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handleFind } from "@/lib/find/find-handler";
 import { LAST_DELIVERED_PAID_NOTE, findPriceUsdNote, lastDeliveredPaidFields } from "@/lib/find/last-delivered-paid";
-import { rankFindAlternatives } from "@/lib/find/rank";
 import type { ListingDetail } from "@/lib/find/declared-schema-read";
 import type { FindListing } from "@/lib/find/reads";
-import { jobOf } from "@/lib/find/terms";
 import { findSellers } from "@/lib/mcp/tools";
 
 delete process.env.DATABASE_URL;
@@ -94,12 +92,15 @@ test("MCP find_x402_sellers に同じ欄", async () => {
   assert.equal(out.price_usd_note, LAST_DELIVERED_PAID_NOTE);
 });
 
-test("有料 find の順は変えない", () => {
-  const pool = [
-    row({ url: "https://a.example/x", delivered30d: 5 }),
-    row({ url: "https://b.example/x", delivered30d: 50 }),
-  ];
-  const free = rankFindAlternatives(pool, null, 2, jobOf("weather")).alternatives.map((s) => s.url);
-  const paid = rankFindAlternatives(pool, null, 2, { ...jobOf("weather"), pathOnly: true }).alternatives.map((s) => s.url);
-  assert.deepEqual(free, paid);
+test("払う網を名指した答えでは、その網の注記だけにする", () => {
+  assert.deepEqual(findPriceUsdNote([{ price_usd: 0.03, last_delivered_paid_usd: 0.01 }], "price_usd on each row is the price on this network."), {});
+});
+
+test("有料の find には欄も注記も出さない", async () => {
+  const listing = row({ url: "https://shop.example/weather" });
+  const res = await handleFind(new Request("https://vet402.com/api/v1/paid/find?q=weather"), { ...mockWorld(listing, detail(0.01)), db: null } as never, { allowLimit: true });
+  const body = (await res.json()) as { alternatives: Record<string, unknown>[] };
+  assert.equal(body.alternatives.length, 1);
+  assert.equal(body.alternatives[0]!.last_delivered_at, AS_OF);
+  assert.doesNotMatch(JSON.stringify(body), /last_delivered_paid_usd|price_usd_note/);
 });
