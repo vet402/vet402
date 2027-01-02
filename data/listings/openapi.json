@@ -4278,7 +4278,7 @@
             "type": "array"
           },
           "left_out": {
-            "description": "Counts per reason for listings that fit the job, meet the delivered bar and accept the named asset, but have no row left after call=plain_get and max_usd. Omitted when max_usd is not sent. All zero on an early empty response.",
+            "description": "Counts per reason of listings left out. They fit the job and meet the delivered bar, and have no row left. With pay_network, they also accept the named asset, and call=plain_get and max_usd left them out. With max_usd alone, over_max counts a price_usd or last_delivered_paid_usd above max_usd, and bad_amount counts a price_usd that could not be read. Omitted when max_usd is not sent. All zero on an early empty response.",
             "properties": {
               "bad_amount": {
                 "type": "integer"
