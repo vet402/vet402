@@ -8,7 +8,7 @@ export const BUDGET_ZERO_SELLER_RETEST_CATALOG_ENTRY = {
   url: "https://char-skip.example/retest",
   method: "GET",
   network: "eip155:8453",
-  expiresOn: "2027-01-01",
+  expiresOn: "2099-12-31",
   amountUnits: "3000",
 } as const;
 
