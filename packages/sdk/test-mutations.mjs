@@ -1509,6 +1509,15 @@ const MUTATIONS = [
     replace: "problem: /* MUTANT */ \"date_mismatch\"",
     tests: ["test/scored-fx-reference.test.mjs"],
   },
+  {
+    id: "M180",
+    what: "a resource that is no URL passes vet402BeforePay under refuse",
+    rule: "before-pay url_not_looked_up",
+    file: "src/before-pay.ts",
+    find: '&& !URL.canParse(url)',
+    replace: '&& /* MUTANT */ false',
+    tests: ["test/before-pay.test.mjs"],
+  },
 ];
 
 // ---------- 分けて回す（CI 用） ----------

@@ -63,6 +63,24 @@ test("unlisted URL passes; unreadable vet402 passes by default and refuses with 
   await assert.rejects(hook(down(), { onLookupError: "refuse" })({ resource: SELLER }), /vet402 could not be read/);
 });
 
+test("refuse: a resource that is missing or no URL stops, and no request is sent", async () => {
+  const unreadable = [undefined, null, "", "seller.test/paid", "/paid", { url: SELLER }];
+  for (const resource of unreadable) {
+    const n = net();
+    await assert.rejects(hook(n, { onLookupError: "refuse" })({ resource }), (e) => {
+      assert.ok(e instanceof Vet402BeforePayRefused);
+      assert.equal(e.reasonCode, "url_not_looked_up");
+      assert.equal(e.recommendation, null);
+      return true;
+    });
+    await hook(n)({ resource });
+    assert.equal(n.calls.length, 0);
+  }
+  for (const resource of [SELLER, "http://seller.test/paid", "http://127.0.0.1:8080/paid", "https://api.vet402.test/api/v1/check", "mcp://tool/forecast"]) {
+    await hook(net(), { onLookupError: "refuse" })({ resource });
+  }
+});
+
 test("local URLs and vet402's own API are never looked up", async () => {
   const n = net();
   await hook(n)({ resource: "http://127.0.0.1:8080/paid" });
