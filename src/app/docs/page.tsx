@@ -19,6 +19,7 @@ export const metadata: Metadata = pageMetadata({
 const LINKS = [
   { href: "/docs/wallet", label: DOCS_WALLET_TITLE },
   { href: "/docs/get-found", label: DOCS_GET_FOUND_TITLE },
+  { href: "/docs/sellers.md", label: "vet402 for x402 sellers" },
   { href: "/docs/api", label: DOCS_API_OG_TITLE },
   { href: "/docs/mcp", label: DOCS_MCP_OG_TITLE },
   { href: "/docs/receipts", label: DOCS_RECEIPTS_TITLE },
@@ -41,7 +42,9 @@ export default function DocsIndexPage() {
             <li key={link.href}>
               <Link href={link.href} className="doc-link">
                 {link.label}
-              </Link>
+              </Link>{" "}
+              {/* Tools that turn a page into text drop link targets, so the path is text too. */}
+              <code className="inline-block whitespace-nowrap">{link.href}</code>
             </li>
           ))}
         </ul>
