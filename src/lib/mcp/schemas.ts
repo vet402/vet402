@@ -1422,6 +1422,7 @@ export const findSellersOutput = z
     fewer_than_limit: z.string().optional().describe("Why fewer sellers than limit are listed."),
     max_usd: z.string().optional(),
     over_max_usd: z.number().int().optional().describe("Sellers left out because they ask for more than max_usd."),
+    max_usd_note: z.string().optional(),
     sellers: z.array(
       z
         .object({

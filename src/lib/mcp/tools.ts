@@ -86,7 +86,7 @@ import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaratio
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import { parseCallFilter, payAssetForMaxUsd, type LeftOutCounts } from "@/lib/find/call-filter";
-import { rankListingMaxUsd } from "@/lib/find/max-usd-listing";
+import { idsNeedingPaidUsd, maxUsdNote, rankListingMaxUsd, untestedWithinMaxUsd } from "@/lib/find/max-usd-listing";
 import { payFilterMessage } from "@/lib/find/pay-filter-help";
 import { FIND_PROTECT_TERMS_UNAVAILABLE } from "@/lib/protect-terms/copy";
 import { shownCheck, shownOthers, checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
@@ -1773,12 +1773,12 @@ export async function findSellers(
         discoveryFilterActive: filterActive,
         termsFilterActive,
         // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
-        ...(payWith ? { payWithActive: true } : {}),
+        ...(payWith || listingMaxOnly ? { payWithActive: true } : {}),
         ...(pathRegex ? { pathRegex } : {}),
         ...(fxPairInUrl ? { fxPairInUrl } : {}),
       } as const)
-    : payWith || pathRegex
-      ? { ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
+    : payWith || listingMaxOnly || pathRegex
+      ? { ...(payWith || listingMaxOnly ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
       : undefined;
   const sellerRegistration = blendOn
     ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
@@ -1830,27 +1830,14 @@ export async function findSellers(
   let payWithTop: Record<string, unknown> = {};
   let left: { notPayable?: number; leftOut?: LeftOutCounts } = {};
   if (listingMaxOnly && callParse.value) {
-    const details = await listingDetailsOrEmpty(deps.listingDetails ?? null, [...new Set(listings.map((s) => s.observatoryId))]);
-    const out = rankListingMaxUsd(listings, {
-      excludeUrl: null,
-      job,
-      protectRanking,
-      cap: readCap,
-      callFilter: callParse.value,
-      details,
-    });
+    const capOpts = { excludeUrl: null, job, protectRanking, cap: readCap, callFilter: callParse.value };
+    const details = await listingDetailsOrEmpty(deps.listingDetails ?? null, idsNeedingPaidUsd(listings, capOpts));
+    const maxOpts = { ...capOpts, details };
+    const out = rankListingMaxUsd(listings, maxOpts);
     ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
     fitCount = out.fitCount;
     left = { leftOut: out.leftOut };
-    payWithTop = { max_usd: callParse.value.maxUsd, over_max_usd: out.leftOut.over_max };
-    const maxOpts = {
-      excludeUrl: null as string | null,
-      job,
-      protectRanking,
-      cap: readCap,
-      callFilter: callParse.value,
-      details,
-    };
+    payWithTop = { max_usd: callParse.value.maxUsd, over_max_usd: out.leftOut.over_max, ...maxUsdNote(details) };
     rankWithout = (blocked) =>
       blocked.size === 0 ? out.alternatives : rankListingMaxUsd(withoutBlocked(listings, blocked), maxOpts).alternatives;
   } else if (payWith) {
@@ -1900,10 +1887,7 @@ export async function findSellers(
   }
   if (listingMaxOnly && callParse.value) {
     const cap = callParse.value.maxUsd;
-    untestedPool = untestedPool.filter((s) => {
-      const price = listingPriceUsd(s.priceAmount, s.priceAsset, s.network);
-      return price !== null && price <= Number(cap);
-    });
+    untestedPool = untestedPool.filter((s) => untestedWithinMaxUsd(s, cap));
   }
   // 払える案内は配達の実績がある出品だけを返す（未購入の出品は accepts を照合しても実績が無い）。
   // 語ごと・用途ごとに読んだ候補を並べてから切る。GET /api/v1/find と同じ件数。

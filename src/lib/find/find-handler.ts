@@ -2,6 +2,7 @@
 // FindDeps、FIND_RULE、handleFind を export する。
 // 入口: FindDeps、FIND_RULE、handleFind。
 // ============================================================
+import { untestedWithinMaxUsd } from "@/lib/find/max-usd-listing";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import type { QueryRoute } from "@/lib/api/query-fault";
 import { withNoindex } from "@/lib/api/public-read-robots";
@@ -291,11 +292,7 @@ async function untestedOf(
           seen.add(s.url) &&
           listingFit(s, job).kind === "full" &&
           (pay === null
-            ? listingMaxUsd === null ||
-              (() => {
-                const price = listingPriceUsd(s.priceAmount, s.priceAsset, s.network);
-                return price !== null && price <= Number(listingMaxUsd);
-              })()
+            ? listingMaxUsd === null || untestedWithinMaxUsd(s, listingMaxUsd)
             : listedWithin(s, pay)),
       );
     const rows = untestedByFit(input, fit, job).slice(0, UNTESTED_SHOWN);
@@ -549,8 +546,8 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       : undefined;
     // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
     const readCtx: FindAlternativesReadContext | undefined =
-      payWith || pathRegex
-        ? { ...baseReadCtx, ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
+      payWith || callFilter?.listingPriceOnly || pathRegex
+        ? { ...baseReadCtx, ...(payWith || callFilter?.listingPriceOnly ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
         : baseReadCtx;
     const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;

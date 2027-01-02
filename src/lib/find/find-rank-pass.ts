@@ -20,7 +20,7 @@ import { payPickOf, payWithSummary, rankPayable, readPayWithRecords, type PayWit
 import type { LeftOutCounts } from "@/lib/find/call-filter";
 import type { ParsedJob } from "@/lib/find/terms";
 import type { CallFilterActive } from "@/lib/find/call-filter";
-import { rankListingMaxUsd } from "@/lib/find/max-usd-listing";
+import { idsNeedingPaidUsd, maxUsdNote, rankListingMaxUsd } from "@/lib/find/max-usd-listing";
 import { PAY_WITH_PRICE_NOTE } from "@/lib/find/price-usd";
 import type { DeclaredSchemaReader, ListingDetailReader } from "@/lib/find/declared-schema-read";
 import { listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails } from "@/lib/find/declared-schema-read";
@@ -98,27 +98,19 @@ export async function runFindRankPass(input: {
     const reader: ListingDetailReader =
       depsListingDetails ??
       ((ids, days = FIND_WINDOW_DAYS) => (db ? readListingDetails(db, ids, days) : Promise.resolve(new Map())));
-    const details = await listingDetailsOrEmpty(
-      (ids) => reader(ids, payWindowDays),
-      [...new Set(pool.map((s) => s.observatoryId))],
-    );
-    const out = rankListingMaxUsd(pool, {
-      excludeUrl,
-      job,
-      protectRanking,
-      cap: readCap,
-      callFilter,
-      details,
-    });
+    const capOpts = { excludeUrl, job, protectRanking, cap: readCap, callFilter };
+    const details = await listingDetailsOrEmpty((ids) => reader(ids, payWindowDays), idsNeedingPaidUsd(pool, capOpts));
+    const maxOpts = { ...capOpts, details };
+    const out = rankListingMaxUsd(pool, maxOpts);
     ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
     fitCount = out.fitCount;
     left = { leftOut: out.leftOut };
     callFilterTop = {
       max_usd: callFilter.maxUsd,
+      ...maxUsdNote(details),
       left_out: out.leftOut,
       ...(optionsShortRule ? { kept: out.kept } : {}),
     };
-    const maxOpts = { excludeUrl, job, protectRanking, cap: readCap, callFilter, details };
     rankWithout = (blocked) =>
       blocked.size === 0 ? out.alternatives : rankListingMaxUsd(withoutBlocked(pool, blocked), maxOpts).alternatives;
   } else if (payWith) {

@@ -89,7 +89,7 @@ test("max_usd 単独は 200。上限以下・読めない価格・最後の払�
     ["https://cheap.example/weather"],
   );
   assert.equal(body.max_usd, "0.05");
-  assert.ok(body.left_out.over_max >= 2);
+  assert.equal(body.left_out.over_max, 2);
   assert.equal(body.left_out.bad_amount, 1);
 });
 
@@ -199,4 +199,69 @@ test("MCP と REST の並びが同じ", async () => {
     m.sellers.map((s) => s.url),
     rb.alternatives.map((a) => a.url),
   );
+});
+
+test("上限ちょうどは残り、最小単位が1つ上なら外れる", async () => {
+  const listings = [row("equal", { priceAmount: "50000" }), row("above", { priceAmount: "50001" }), row("paidequal"), row("paidabove")];
+  const details = new Map([["paidequal", detail(0.05)], ["paidabove", detail(0.050001)]]);
+  const body = (await (await rest("weather", listings, details, "max_usd=0.05&limit=10")).json()) as { alternatives: { url: string }[] };
+  assert.deepEqual(body.alternatives.map((a) => a.url).sort(), ["https://equal.example/weather", "https://paidequal.example/weather"]);
+});
+
+test("払った額が読めない時は掲載の額だけで絞り、そう書く。読めた時は書かない", async () => {
+  const listings = [row("cheap", { priceAmount: "20000" }), row("dear", { priceAmount: "60000" })];
+  const broken = { ...world(listings, new Map()), listingDetails: async () => Promise.reject(new Error("down")) };
+  const r = (await (await handleFind(new Request("https://vet402.com/api/v1/find?q=weather&max_usd=0.05"), broken as never, FREE)).json()) as { alternatives: { url: string }[]; max_usd_note?: string };
+  assert.deepEqual(r.alternatives.map((a) => a.url), ["https://cheap.example/weather"]);
+  assert.match(String(r.max_usd_note), /listed price alone/);
+  const m = await findSellers({ ...broken, now: () => new Date(AS_OF) } as never, { query: "weather", max_usd: "0.05" });
+  if (typeof m === "string") assert.fail(m);
+  assert.deepEqual([m.sellers.map((s) => s.url), m.max_usd_note, m.over_max_usd], [["https://cheap.example/weather"], r.max_usd_note, 1]);
+  const ok = (await (await rest("weather", listings, new Map(), "max_usd=0.05")).json()) as { max_usd_note?: string };
+  assert.equal(ok.max_usd_note, undefined);
+});
+
+test("MCP の untested も同じ上限で絞り、読めない額は出さない", async () => {
+  const u = (id: string, priceAmount: string | null) => ({ observatoryId: id, url: `https://${id}.example/weather`, resourceKey: `${id}.example/weather`, description: "Weather API", priceAsset: USDC, priceAmount, network: BASE });
+  const w = { ...world([], new Map()), findUntested: async () => [u("u-cheap", "10000"), u("u-dear", "100000"), u("u-none", null)], now: () => new Date(AS_OF) };
+  const m = await findSellers(w as never, { query: "weather", max_usd: "0.05" });
+  if (typeof m === "string") assert.fail(m);
+  assert.deepEqual(m.untested.map((s) => s.url), ["https://u-cheap.example/weather"]);
+});
+
+test("REST と MCP は広い幅で候補を読み、払った額は掲載の額が上限以下の店だけ読む", async () => {
+  const listings = [row("cheap", { priceAmount: "20000" }), row("dear", { priceAmount: "60000" }), row("other", { url: "https://other.example/translate", resourceKey: "other.example/translate", description: "Translate text" })];
+  for (const mouth of ["rest", "mcp"]) {
+    const wide: unknown[] = [];
+    const ids: string[][] = [];
+    const w = {
+      ...world(listings, new Map()),
+      findAlternatives: async (_l: string, a: unknown, b?: unknown) => {
+        const ctx = (b ?? a) as { payWithActive?: boolean } | undefined;
+        wide.push(ctx?.payWithActive);
+        return { fetchedAt: AS_OF, listings };
+      },
+      listingDetails: async (i: readonly string[]) => (ids.push([...i]), new Map()),
+      now: () => new Date(AS_OF),
+    };
+    if (mouth === "rest") await handleFind(new Request("https://vet402.com/api/v1/find?q=weather&max_usd=0.05"), w as never, FREE);
+    else await findSellers(w as never, { query: "weather", max_usd: "0.05" });
+    assert.ok(wide.length > 0 && wide.every((x) => x === true), mouth);
+    assert.deepEqual(ids[0], ["cheap"], mouth);
+  }
+});
+
+test("上位が BLOCK で外れても、上限以下の次の店で埋め、上限を超える店では埋めない", async () => {
+  const id = (i: number) => `s${String(i).padStart(2, "0")}`;
+  const listings = Array.from({ length: 40 }, (_, i) => row(id(i), { priceAmount: i % 2 === 0 ? "20000" : "90000", delivered30d: 90 - i, paidAttempts30d: 90 - i }));
+  const check = async (rows: readonly { observatoryId: string }[]) =>
+    new Map(rows.map((r) => [r.observatoryId, { recommendation: Number(r.observatoryId.slice(1)) < 10 ? ("BLOCK" as const) : ("ALLOW" as const), reason_codes: [], checked_at: AS_OF }]));
+  // REST は checkRows、MCP は checkFindRows という名で受ける。
+  const w = { ...world(listings, new Map()), checkRows: check, checkFindRows: check, now: () => new Date(AS_OF) };
+  const want = [10, 12, 14].map((i) => `https://${id(i)}.example/weather`);
+  const r = (await (await handleFind(new Request("https://vet402.com/api/v1/find?q=weather&max_usd=0.05&limit=3"), w as never, FREE)).json()) as { alternatives: { url: string }[] };
+  assert.deepEqual(r.alternatives.map((a) => a.url), want);
+  const m = await findSellers(w as never, { query: "weather", max_usd: "0.05", limit: 3 });
+  if (typeof m === "string") assert.fail(m);
+  assert.deepEqual(m.sellers.map((a) => a.url), want);
 });
