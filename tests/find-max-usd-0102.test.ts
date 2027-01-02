@@ -265,3 +265,10 @@ test("上位が BLOCK で外れても、上限以下の次の店で埋め、上�
   if (typeof m === "string") assert.fail(m);
   assert.deepEqual(m.sellers.map((a) => a.url), want);
 });
+
+test("MCP も、額で外した数と額が読めない数を分けて返す", async () => {
+  const listings = [row("noprice", { priceAsset: null, priceAmount: null }), row("paidhigh")];
+  const m = await findSellers({ ...world(listings, new Map([["paidhigh", detail(0.08)]])), now: () => new Date(AS_OF) } as never, { query: "weather", max_usd: "0.05" });
+  if (typeof m === "string") assert.fail(m);
+  assert.deepEqual([m.sellers.length, m.over_max_usd, m.left_out], [0, 1, { over_max: 1, bad_amount: 1 }]);
+});

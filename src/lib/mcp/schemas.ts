@@ -1421,7 +1421,8 @@ export const findSellersOutput = z
       .describe("Sellers vet402 checked for this answer that were not BLOCK and did not fit within limit."),
     fewer_than_limit: z.string().optional().describe("Why fewer sellers than limit are listed."),
     max_usd: z.string().optional(),
-    over_max_usd: z.number().int().optional().describe("Sellers left out because they ask for more than max_usd."),
+    over_max_usd: z.number().int().optional().describe("Sellers left out by max_usd. With pay_network, they ask for more on that chain. Without it, price_usd or the last delivered purchase is above max_usd."),
+    left_out: z.object({ over_max: z.number().int(), bad_amount: z.number().int() }).optional().describe("With max_usd and no pay_network. bad_amount: sellers with no readable price_usd."),
     max_usd_note: z.string().optional(),
     sellers: z.array(
       z

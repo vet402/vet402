@@ -13050,7 +13050,7 @@ components:
           description: Present only when the amounts of past purchases could not be read, so max_usd was compared with the listed price alone.
         left_out:
           type: object
-          description: Counts per reason for listings that fit the job, meet the delivered bar and accept the named asset, but have no row left after call=plain_get and max_usd. Omitted when max_usd is not sent. All zero on an early empty response.
+          description: Counts per reason for listings that fit the job and meet the delivered bar, but have no row left. With pay_network, they also accept the named asset, and call=plain_get and max_usd left them out. With max_usd alone, over_max counts a price_usd or last_delivered_paid_usd above max_usd, and bad_amount counts a price_usd that could not be read. Omitted when max_usd is not sent. All zero on an early empty response.
           required: [not_get, input_required, unknown, bad_amount, over_max]
           properties:
             not_get: { type: integer }

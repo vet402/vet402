@@ -1837,7 +1837,7 @@ export async function findSellers(
     ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
     fitCount = out.fitCount;
     left = { leftOut: out.leftOut };
-    payWithTop = { max_usd: callParse.value.maxUsd, over_max_usd: out.leftOut.over_max, ...maxUsdNote(details) };
+    payWithTop = { max_usd: callParse.value.maxUsd, over_max_usd: out.leftOut.over_max, left_out: { over_max: out.leftOut.over_max, bad_amount: out.leftOut.bad_amount }, ...maxUsdNote(details) };
     rankWithout = (blocked) =>
       blocked.size === 0 ? out.alternatives : rankListingMaxUsd(withoutBlocked(listings, blocked), maxOpts).alternatives;
   } else if (payWith) {
