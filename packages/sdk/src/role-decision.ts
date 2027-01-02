@@ -673,7 +673,8 @@ function isHanNumeralContinuation(char: string): boolean {
   return ZH_DIGIT_CHARS.has(char);
 }
 
-function extractSurfaceNumbers(text: string): string[] {
+/** @internal shared with quote-check, not in the package exports */
+export function extractSurfaceNumbers(text: string): string[] {
   const found: string[] = [];
   const lower = text.toLowerCase();
 
