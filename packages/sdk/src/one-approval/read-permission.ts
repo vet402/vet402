@@ -55,7 +55,7 @@ export async function readPermission(input: ReadPermissionInput): Promise<ReadPe
   const { terms, neededUnits, nowMs, readers, spentUnits } = input;
   if (!clockOk(nowMs) || neededUnits <= 0n || spentUnits === "unknown") return { status: "unknown" };
 
-  if (nowMs >= terms.expiresAtMs) {
+  if (nowMs >= terms.expires_at_ms) {
     return { status: "ok", usableUnits: 0n, shortfall: "terms_expired" };
   }
 

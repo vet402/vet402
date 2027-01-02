@@ -209,6 +209,12 @@ jobs:
       - name: pytest
         working-directory: packages/python-sdk
         run: python -m pytest -q
+      - name: Install the payment client (editable, with test extras)
+        working-directory: packages/python-pay
+        run: python -m pip install -e ".[dev]"
+      - name: pytest (payment client)
+        working-directory: packages/python-pay
+        run: python -m pytest -q
 
   # 2026-08-19. The `test` job runs the pure modules with no DB, so 14 suites
   # that need Postgres SKIP there — including the two that guard the highest
