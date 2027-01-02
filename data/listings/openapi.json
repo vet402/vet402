@@ -12600,7 +12600,7 @@
     },
     "/api/v1/delivery/by-resource": {
       "get": {
-        "description": "Key-less read of vet402 L1 delivery facts for a Bazaar `resource` URL in the last\n30 days. The `url` query is normalized the same way vet402 keys its catalog (HTTPS, lowercase\nhost, trailing slash on the path removed, volatile query keys stripped). Optional\n`method` narrows to one HTTP verb from the Bazaar listing, otherwise GET then POST.\n`delivery` is null when no matching sellers.json snapshot row exists for that resource,\nnot a zero object. Values are copied from the same snapshot as `GET /api/v1/delivery/sellers.json`.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`\n(`v1.1-wilson95`), `window_days`, and `as_of`. Spec:\nhttps://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
+        "description": "Key-less read of vet402 L1 delivery facts for a Bazaar `resource` URL in the last\n30 days. The `url` query is normalized the same way vet402 keys its catalog (HTTPS, lowercase\nhost, trailing slash on the path removed, volatile query keys stripped). Optional\n`method` narrows to one HTTP verb from the Bazaar listing, otherwise GET then POST.\nOptional `network` is a CAIP-2 id or published slug. When present, only the feed row on\nthat chain is returned. When that chain has no row, `delivery` is null and no other chain\nis substituted. The response includes top-level `network` (CAIP-2) when `network` was sent.\n`delivery` is null when no matching sellers.json snapshot row exists for that resource,\nnot a zero object. Values are copied from the same snapshot as `GET /api/v1/delivery/sellers.json`.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`\n(`v1.1-wilson95`), `window_days`, and `as_of`. Spec:\nhttps://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
         "operationId": "getBazaarDeliveryByResource",
         "parameters": [
           {
@@ -12617,6 +12617,14 @@
             "description": "HTTP method from the Bazaar listing (for example GET or POST).",
             "in": "query",
             "name": "method",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional CAIP-2 id or published slug. Selects the feed row on that chain only.",
+            "in": "query",
+            "name": "network",
             "schema": {
               "type": "string"
             }
@@ -12643,6 +12651,10 @@
                       ]
                     },
                     "disclaimer": {
+                      "type": "string"
+                    },
+                    "network": {
+                      "description": "CAIP-2 chain id echoed when the client sent `network`. Omitted when `network` was not sent.",
                       "type": "string"
                     },
                     "rate_formula": {
@@ -12688,7 +12700,7 @@
                 }
               }
             },
-            "description": "invalid_url, invalid_method, or invalid_query"
+            "description": "invalid_url, invalid_method, invalid_network, or invalid_query"
           },
           "429": {
             "description": "Rate limited"

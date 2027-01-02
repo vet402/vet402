@@ -923,7 +923,7 @@ allow:
   {
     method: "GET",
     path: "/api/v1/delivery/by-resource?url=",
-    note: "Bazaar delivery field for one resource URL (canonicalUrl rules). Key-less, 30/min. Values match one row from the same snapshot as sellers.json. `delivery` is null when no feed row matches. Optional `method`. Spec: /docs/bazaar-delivery-field.md.",
+    note: "Bazaar delivery field for one resource URL (canonicalUrl rules). Key-less, 30/min. Values match one row from the same snapshot as sellers.json. `delivery` is null when no feed row matches. Optional `method` and `network` (CAIP-2 or slug; strict chain match, no fallback). Spec: /docs/bazaar-delivery-field.md.",
     response: `{
   "url": "https://api.example.com/v1/data",
   "delivery": {

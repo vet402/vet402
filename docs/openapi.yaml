@@ -2394,6 +2394,9 @@ paths:
         30 days. The `url` query is normalized the same way vet402 keys its catalog (HTTPS, lowercase
         host, trailing slash on the path removed, volatile query keys stripped). Optional
         `method` narrows to one HTTP verb from the Bazaar listing, otherwise GET then POST.
+        Optional `network` is a CAIP-2 id or published slug. When present, only the feed row on
+        that chain is returned. When that chain has no row, `delivery` is null and no other chain
+        is substituted. The response includes top-level `network` (CAIP-2) when `network` was sent.
         `delivery` is null when no matching sellers.json snapshot row exists for that resource,
         not a zero object. Values are copied from the same snapshot as `GET /api/v1/delivery/sellers.json`.
         30 requests per minute per IP. Response includes `rules_version`, `rate_formula`
@@ -2410,6 +2413,10 @@ paths:
           name: method
           schema: { type: string }
           description: HTTP method from the Bazaar listing (for example GET or POST).
+        - in: query
+          name: network
+          schema: { type: string }
+          description: Optional CAIP-2 id or published slug. Selects the feed row on that chain only.
       responses:
         "200":
           description: Delivery field or null
@@ -2420,6 +2427,9 @@ paths:
                 required: [url, delivery, rules_version, rate_formula, window_days, as_of]
                 properties:
                   url: { type: string, format: uri, description: Canonical resource URL vet402 matched. }
+                  network:
+                    type: string
+                    description: CAIP-2 chain id echoed when the client sent `network`. Omitted when `network` was not sent.
                   delivery:
                     oneOf:
                       - type: "null"
@@ -2430,7 +2440,7 @@ paths:
                   as_of: { type: string, format: date-time }
                   disclaimer: { type: string }
         "400":
-          description: invalid_url, invalid_method, or invalid_query
+          description: invalid_url, invalid_method, invalid_network, or invalid_query
           content:
             application/json:
               schema: { $ref: "#/components/schemas/QueryErrorResponse" }
