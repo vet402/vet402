@@ -114,6 +114,14 @@ const COMPARE_NONE = "vet402 has no terms on that network to compare the 402 wit
 const AFTER = "After paying, check the transaction with check_after_payment or POST https://vet402.com/api/v1/after-pay.";
 /** 承認の頁は Base の USDC だけなので、その網の答えにだけ足す。 */
 const PERSON_SIGNS = "To have a person sign it in their own wallet, use the payment approval tool at https://vet402.com/mcp.";
+/**
+ * safePay の既定の払い手は Base の USDC なので、その答えにだけ足す。無いと、エージェントは売り手の 402 に書かれた道具で払う
+ * （2027-01-03）。fallback の既定は別の売り手へ払うことがあるので、この売り手だけに払う指定も言う。
+ */
+const CODE_PAYS =
+  'To pay it from code with your own wallet, use safePay in the npm package @vet402/sdk. It compares the 402 with vet402\'s record again and signs at most one payment per call. With fallback: "off" it pays this seller or nobody. The guide: https://vet402.com/docs/safe-pay.md.';
+const baseUsdc = (asset: string): boolean =>
+  payableAssetsOnNetwork("eip155:8453").some((a) => a.symbol === "USDC" && a.ids.some((id) => id.toLowerCase() === asset.toLowerCase()));
 
 function lastText(input: BeforePayInput): string {
   const vt = input.verified_terms;
@@ -356,7 +364,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     canonicalNetworkId(sent.network!) === canonicalNetworkId(input.verified_terms.network)
       ? "The network, pay_to and asset you sent match this record"
       : "vet402 has a delivered purchase to this pay_to on the network you sent";
-  return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit, if the terms you sent are from the 402 the seller returned to you. Terms copied from find_x402_sellers or verified_terms are those of a past purchase.${canonicalNetworkId(sent.network!) === "eip155:8453" ? ` ${PERSON_SIGNS}` : ""} ${AFTER}` };
+  return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit, if the terms you sent are from the 402 the seller returned to you. Terms copied from find_x402_sellers or verified_terms are those of a past purchase.${canonicalNetworkId(sent.network!) === "eip155:8453" ? `${baseUsdc(sent.asset!) ? ` ${CODE_PAYS}` : ""} ${PERSON_SIGNS}` : ""} ${AFTER}` };
 }
 
 export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions = {}): AnswerSummary {
