@@ -12,7 +12,7 @@
 //     フォームは record_subscriptions（kind = dispute）。メールだけでは無い。
 //     異議は (a)(a') が使わなかった枠だけを使う（異議を大量に出しても公開 fail の測り直しを押し出せない）。
 // (d) 直近 30 日に届いた active で、最後の L0 が 40 時間より古い出品（l0-delivered-cadence.ts・組 5）。
-//     cdp_bazaar / circle_discovery / vet402_delivery_ledger / 形の分かる seller_retest_request。
+//     どの source も載せる。seller_retest_request は、依頼の形で送れる行だけ。
 //     宣言ずれ・旧規則・異議・delisted・protect より後で、残り枠だけ（枠の上限は同じ 50・5）。
 // (c) 目録から外れた（delisted）公開 fail（2026-12-21 DL1・DELISTED_FAIL_PRIORITY_CLASS）。delisted_at が
 //     DELISTED_FAIL_REPROBE_DAYS（30）日以内、直近 2 回が連続 fail、最新プローブから DELISTED_FAIL_MIN_PROBE_AGE_HOURS（24）時間以上。

@@ -4,7 +4,6 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "./blind";
 import { deliveredPredicate } from "./delivery";
-import { DELIVERY_LEDGER_ENDPOINT_SOURCE } from "./delivery-ledger-source";
 import {
   SELLER_RETEST_REQUEST_SOURCE,
   sellerRetestRequestCatalog,
@@ -18,8 +17,6 @@ export const DELIVERED_CADENCE_PROBE_STALE_HOURS = 40;
 export const DELIVERED_CADENCE_DELIVERY_WINDOW_DAYS = 30;
 
 export { DELIVERED_CADENCE_PRIORITY_CLASS } from "./reprobe-priority-const";
-
-const CATALOG_SOURCES = ["cdp_bazaar", "circle_discovery"] as const;
 
 function sellerRequestCatalogArraySql(): SQL {
   const ids = sellerRetestRequestCatalog().map((r) => r.id);
@@ -50,17 +47,10 @@ export function sellerRetestProbeableSql(endpointAlias = "e"): SQL {
   )`;
 }
 
-/**
- * この優先組に載せられる source。cdp_bazaar / circle_discovery / delivery_ledger /
- * 形が分かる seller_retest_request だけ。
- */
+/** source は問わない。seller_retest_request だけは、依頼の形（method・本文・クエリ）で送れる行に限る（送る形は probe-runner の probeTargetFor）。 */
 export function deliveredCadenceSourceEligibleSql(endpointAlias = "e"): SQL {
   const e = sql.raw(endpointAlias);
-  return sql`(
-    ${e}.source IN (${sql.join(CATALOG_SOURCES.map((s) => sql`${s}`), sql`, `)})
-    OR ${e}.source = ${DELIVERY_LEDGER_ENDPOINT_SOURCE}
-    OR (${e}.source = ${SELLER_RETEST_REQUEST_SOURCE} AND ${sellerRetestProbeableSql(endpointAlias)})
-  )`;
+  return sql`(${e}.source <> ${SELLER_RETEST_REQUEST_SOURCE} OR ${sellerRetestProbeableSql(endpointAlias)})`;
 }
 
 /** reprobePrioritySql の e / latest だけを想定（notPathTemplateSql は e 固定）。 */
@@ -69,8 +59,7 @@ export function deliveredCadencePriorityEligibleSql(latestAlias = "latest"): SQL
   return sql`(
     e.status = 'active'
     AND ${notPathTemplateSql()}
-    AND ${latest}.probed_at IS NOT NULL
-    AND ${latest}.probed_at < now() - make_interval(hours => ${DELIVERED_CADENCE_PROBE_STALE_HOURS})
+    AND (${latest}.probed_at IS NULL OR ${latest}.probed_at < now() - make_interval(hours => ${DELIVERED_CADENCE_PROBE_STALE_HOURS}))
     AND ${deliveredCadenceDeliveredPurchaseSql("e")}
     AND ${deliveredCadenceSourceEligibleSql("e")}
   )`;

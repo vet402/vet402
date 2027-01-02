@@ -75,9 +75,9 @@ if (!TEST_DB) {
     return { db, sql, rows, endpoint, probe, delivered, selectReprobePriority, countDeliveredCadenceUnprobeable, reprobePrioritySql };
   }
 
-  test("4 source: 41h probe は選ばれ、39h は選ばれない", async () => {
+  test("どの source でも 41h probe は選ばれ、39h は選ばれない", async () => {
     const { db, endpoint, probe, delivered, selectReprobePriority } = await setup();
-    const sources = ["cdp_bazaar", "circle_discovery", "vet402_delivery_ledger", "seller_retest_request"] as const;
+    const sources = ["cdp_bazaar", "circle_discovery", "vet402_delivery_ledger", "seller_retest_request", "pay_skills", "a_catalog_added_later"] as const;
     const picked: string[] = [];
     const skipped: string[] = [];
     for (const source of sources) {
@@ -87,6 +87,11 @@ if (!TEST_DB) {
       });
       await probe(stale, 41);
       picked.push(stale);
+      const never = await endpoint({ key: `${source}-never`, url: `https://${source}-never.example/p`, source });
+      await delivered(never, {
+        sellerRequestId: source === "seller_retest_request" ? "kristo-2026-12-06-signal" : undefined,
+      });
+      picked.push(never);
       const fresh = await endpoint({ key: `${source}-fresh`, url: `https://${source}-fresh.example/p`, source });
       await delivered(fresh, {
         sellerRequestId: source === "seller_retest_request" ? "kristo-2026-12-06-signal" : undefined,
