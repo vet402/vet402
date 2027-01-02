@@ -113,7 +113,7 @@ if (!TEST_DB) {
     assert.ok(!decision.reason_codes.includes("l0_unverified_not_probed"));
   });
 
-  test("台帳の写し: 決済した購入があれば払わない確認を通り ALLOW、購入なしと evm レーンの写しは測らない", async () => {
+  test("台帳と evm の写し: 決済した購入があれば払わない確認を通る、購入なし・settle_failed は測らない。evm は値段を照らさず、受取先と網の違いは unverified", async () => {
     const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
     const { loadSellerFacts } = await import("@/lib/decision/seller-facts");
     const { decidePayer } = await import("@/lib/decision/rules");
@@ -125,44 +125,77 @@ if (!TEST_DB) {
     await db.execute(
       sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, x402_l1_purchases`,
     );
-    const add = async (host: string, source: string, bought: boolean) => {
+    const rh = "eip155:4663";
+    const usdg = "0x5fc5360d0400a0fd4f2af552add042d716f1d168";
+    const add = async (
+      host: string,
+      source: string,
+      opts: { bought?: boolean; status?: string; method?: "GET" | "POST"; network?: string } = {},
+    ) => {
+      const method = opts.method ?? "GET";
+      const network = opts.network ?? chain;
       const resourceUrl = `https://${host}.example/v1/data`;
       const id = randomUUID();
-      await db
-        .insert(schema.x402Endpoints)
-        .values({ id, resourceUrl, resourceKey: `${host}.example/v1/data`, method: "GET", source, network: chain, payTo, status: "active" });
-      if (bought) {
+      await db.insert(schema.x402Endpoints).values({
+        id,
+        resourceUrl,
+        resourceKey: `${host}.example/v1/data`,
+        method,
+        source,
+        network,
+        payTo,
+        priceAmount: "5000",
+        priceAsset: network === rh ? usdg : "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        status: "active",
+      });
+      if (opts.bought) {
         await db.insert(schema.x402L1Purchases).values({
           endpointId: id,
-          status: "settled",
+          status: opts.status ?? "settled",
           payer: PAYER,
-          network: chain,
-          spentUnits: "5000",
+          network,
+          spentUnits: opts.status === "settle_failed" ? "0" : "5000",
           amountUnits: "5000",
           attemptedAt: new Date(),
           txHash: `0x${Buffer.from(host).toString("hex").padEnd(64, "0")}`.slice(0, 66),
           authNonce: `auth-${host}`,
           httpStatusPaid: 200,
           payloadNonEmpty: true,
-          rawResponseMeta: {},
+          rawResponseMeta: { evmLaneIngest: source === "vet402_evm_lane" },
         });
       }
-      return { id, resourceUrl };
+      return { id, resourceUrl, network };
     };
-    const ledger = await add("ledger-bought", "vet402_delivery_ledger", true);
-    const ledgerUnbought = await add("ledger-unbought", "vet402_delivery_ledger", false);
-    const evmLane = await add("evm-bought", "vet402_evm_lane", true);
+    const ledger = await add("ledger-bought", "vet402_delivery_ledger", { bought: true });
+    const ledgerUnbought = await add("ledger-unbought", "vet402_delivery_ledger", {});
+    const ledgerRepriced = await add("ledger-repriced", "vet402_delivery_ledger", { bought: true });
+    const evmClaimed = await add("evm-claimed", "vet402_evm_lane", { bought: true, status: "settle_claimed", network: rh });
+    const evmGet = await add("evm-bought-get", "vet402_evm_lane", { bought: true, network: rh });
+    const evmPost = await add("evm-bought-post", "vet402_evm_lane", { bought: true, method: "POST", network: rh });
+    const evmPostRefused = await add("evm-post-refused", "vet402_evm_lane", { bought: true, method: "POST", network: rh });
+    const evmRepriced = await add("evm-repriced", "vet402_evm_lane", { bought: true, network: rh });
+    const evmPayTo = await add("evm-payto", "vet402_evm_lane", { bought: true, network: rh });
+    const evmNoNetwork = await add("evm-no-network", "vet402_evm_lane", { bought: true, network: rh });
+    const evmFailed = await add("evm-settle-failed", "vet402_evm_lane", { bought: true, status: "settle_failed", network: rh });
 
-    const verdictOf = async () => {
-      const loaded = await loadSellerFacts(ledger.id);
+    const verdictOf = async (id: string) => {
+      const loaded = await loadSellerFacts(id);
       assert.ok(loaded);
       return decidePayer(loaded.facts, { l0UnverifiedCause: loaded.l0UnverifiedCause ?? null, l1NotCounted: loaded.l1NotCounted });
     };
-    const before = await verdictOf();
-    assert.equal(before.recommendation, "WARN");
-    assert.ok(before.reason_codes.includes("l0_unverified_not_probed"), before.reason_codes.join(","));
+    const beforeLedger = await verdictOf(ledger.id);
+    assert.equal(beforeLedger.recommendation, "WARN");
+    assert.ok(beforeLedger.reason_codes.includes("l0_unverified_not_probed"), beforeLedger.reason_codes.join(","));
+    const beforeEvm = await verdictOf(evmGet.id);
+    assert.equal(beforeEvm.recommendation, "WARN");
+    assert.ok(beforeEvm.reason_codes.includes("l0_unverified_not_probed"), beforeEvm.reason_codes.join(","));
 
     const seen: string[] = [];
+    const challenge = (network: string, asset: string, amount = "5000", to = payTo) =>
+      new Response(JSON.stringify({ x402Version: 2, accepts: [{ amount, asset, network, payTo: to }] }), {
+        status: 402,
+        headers: { "content-type": "application/json" },
+      });
     await runL0ProbeBatch({
       tier: "coverage",
       limit: 20,
@@ -170,15 +203,32 @@ if (!TEST_DB) {
       skipPriority: true,
       fetchImpl: async (url: string) => {
         seen.push(url);
-        const accepts = [{ amount: "5000", asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", network: chain, payTo }];
-        return new Response(JSON.stringify({ x402Version: 2, accepts }), { status: 402, headers: { "content-type": "application/json" } });
+        if (url === evmGet.resourceUrl || url === evmPost.resourceUrl) return challenge(rh, usdg);
+        if (url === ledgerRepriced.resourceUrl) return challenge(chain, "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "5001");
+        if (url === evmPostRefused.resourceUrl) return new Response("{}", { status: 400 });
+        if (url === evmRepriced.resourceUrl) return challenge(rh, usdg, "5001");
+        if (url === evmPayTo.resourceUrl) return challenge(rh, usdg, "5000", "0x00000000000000000000000000000000000000aa");
+        return challenge(chain, "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913");
       },
     });
     assert.ok(seen.includes(ledger.resourceUrl), seen.join(","));
+    assert.ok(seen.includes(evmGet.resourceUrl), seen.join(","));
+    assert.ok(seen.includes(evmClaimed.resourceUrl), seen.join(","));
     assert.ok(!seen.includes(ledgerUnbought.resourceUrl), seen.join(","));
-    assert.ok(!seen.includes(evmLane.resourceUrl), seen.join(","));
-    const after = await verdictOf();
-    assert.equal(after.recommendation, "ALLOW", after.reason_codes.join(","));
+    assert.ok(!seen.includes(evmFailed.resourceUrl), seen.join(","));
+    const afterLedger = await verdictOf(ledger.id);
+    assert.equal(afterLedger.recommendation, "ALLOW", afterLedger.reason_codes.join(","));
+    // 台帳の写しは、今までどおり額も照らす。
+    assert.ok((await verdictOf(ledgerRepriced.id)).reason_codes.includes("l0_unverified_single_fail"));
+    for (const row of [evmGet, evmPost, evmRepriced]) {
+      const after = await verdictOf(row.id);
+      assert.equal(after.recommendation, "ALLOW", `${row.resourceUrl} ${after.reason_codes.join(",")}`);
+    }
+    for (const row of [evmPayTo, evmNoNetwork, evmPostRefused]) {
+      const after = await verdictOf(row.id);
+      assert.equal(after.recommendation, "WARN", `${row.resourceUrl} ${after.reason_codes.join(",")}`);
+      assert.ok(after.reason_codes.includes("l0_unverified"), after.reason_codes.join(","));
+    }
   });
 
   test("まだ公開していない購入（blind_until が未来）だけの依頼は測らず、公開の時刻を過ぎたら測る", async () => {
@@ -347,7 +397,7 @@ if (!TEST_DB) {
     assert.equal(summary.probed, 0, "依頼表に無い行は coverage 候補に入らない");
   });
 
-  test("evm / keeta のレーン写しは settled があっても coverage 候補に入らず HTTP を送らない", async () => {
+  test("keeta の写しは settled があっても coverage に入らない。evm の写しは settled なら測る", async () => {
     const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
     const { EVM_LANE_ENDPOINT_SOURCE } = await import("@/lib/observatory/evm-lane-ingest");
     const { KEETA_LANE_ENDPOINT_SOURCE } = await import("@/lib/observatory/keeta-lane-ingest");
@@ -356,45 +406,75 @@ if (!TEST_DB) {
     const { sql } = await import("drizzle-orm");
     const { randomUUID } = await import("node:crypto");
     const db = getDb()!;
-    const laneSources = [
-      ["evm", EVM_LANE_ENDPOINT_SOURCE],
-      ["keeta", KEETA_LANE_ENDPOINT_SOURCE],
-    ] as const;
-    for (const [label, source] of laneSources) {
-      await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
-      const id = randomUUID();
-      await db.insert(schema.x402Endpoints).values({
-        id,
-        resourceKey: `${label}-lane.example/p`,
-        resourceUrl: `https://${label}-lane.example/p`,
-        method: "GET",
-        priceAmount: "1000",
-        payTo,
-        network: chain,
-        source,
-        status: "active",
-      });
-      await db.insert(schema.x402L1Purchases).values({
-        endpointId: id,
-        status: "settled",
-        payer: PAYER,
-        network: chain,
-        spentUnits: "1",
-        amountUnits: "1",
-        attemptedAt: new Date(),
-      });
-      let hits = 0;
-      await runL0ProbeBatch({
-        tier: "coverage",
-        limit: 5,
-        fetchImpl: async () => {
-          hits++;
-          return new Response("{}", { status: 500 });
-        },
-        skipPriority: true,
-      });
-      assert.equal(hits, 0, label);
-    }
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+    const keetaId = randomUUID();
+    await db.insert(schema.x402Endpoints).values({
+      id: keetaId,
+      resourceKey: "keeta-lane.example/p",
+      resourceUrl: "https://keeta-lane.example/p",
+      method: "GET",
+      priceAmount: "1000",
+      payTo,
+      network: chain,
+      source: KEETA_LANE_ENDPOINT_SOURCE,
+      status: "active",
+    });
+    await db.insert(schema.x402L1Purchases).values({
+      endpointId: keetaId,
+      status: "settled",
+      payer: PAYER,
+      network: chain,
+      spentUnits: "1",
+      amountUnits: "1",
+      attemptedAt: new Date(),
+    });
+    let keetaHits = 0;
+    await runL0ProbeBatch({
+      tier: "coverage",
+      limit: 5,
+      fetchImpl: async () => {
+        keetaHits++;
+        return new Response("{}", { status: 500 });
+      },
+      skipPriority: true,
+    });
+    assert.equal(keetaHits, 0);
+
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+    const evmId = randomUUID();
+    const evmUrl = "https://evm-lane.example/p";
+    await db.insert(schema.x402Endpoints).values({
+      id: evmId,
+      resourceKey: "evm-lane.example/p",
+      resourceUrl: evmUrl,
+      method: "GET",
+      priceAmount: "1000",
+      payTo,
+      network: "eip155:4663",
+      priceAsset: "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+      source: EVM_LANE_ENDPOINT_SOURCE,
+      status: "active",
+    });
+    await db.insert(schema.x402L1Purchases).values({
+      endpointId: evmId,
+      status: "settled",
+      payer: PAYER,
+      network: "eip155:4663",
+      spentUnits: "1",
+      amountUnits: "1",
+      attemptedAt: new Date(),
+    });
+    const seen: string[] = [];
+    await runL0ProbeBatch({
+      tier: "coverage",
+      limit: 5,
+      fetchImpl: async (url: string) => {
+        seen.push(url);
+        return new Response("{}", { status: 500 });
+      },
+      skipPriority: true,
+    });
+    assert.deepEqual(seen, [evmUrl]);
   });
 
   test("依頼レーンの L0 probe を足しても export・日次 rollup・delivery listings の件数は変わらない（listings は依頼の endpoint も数える）", async () => {
@@ -469,7 +549,7 @@ if (!TEST_DB) {
     assert.equal(rollAfter, rollBefore);
     assert.equal(listAfter, listBefore);
 
-    // 台帳の写しの確認の行も日次に入れない（2026-12-29）。
+    // 台帳・evm レーンの写しの確認の行も日次に入れない（2026-12-29 / 2027-01-02）。
     const ledgerId = randomUUID();
     await db.insert(schema.x402Endpoints).values({
       id: ledgerId,
@@ -482,8 +562,20 @@ if (!TEST_DB) {
       status: "active",
     });
     await db.insert(schema.x402L0Probes).values({ endpointId: ledgerId, method: "GET", verdict: "pass", dialect: "v2", probedAt: new Date() });
+    const evmId = randomUUID();
+    await db.insert(schema.x402Endpoints).values({
+      id: evmId,
+      resourceKey: "evm.example/a",
+      resourceUrl: "https://evm.example/a",
+      method: "GET",
+      payTo,
+      network: "eip155:4663",
+      source: "vet402_evm_lane",
+      status: "active",
+    });
+    await db.insert(schema.x402L0Probes).values({ endpointId: evmId, method: "GET", verdict: "pass", dialect: "v2", probedAt: new Date() });
     await db.execute(sql`TRUNCATE x402_daily_metrics`);
-    assert.equal(await rollupL0(), rollBefore, "台帳の写しの probe は日次に入らない");
+    assert.equal(await rollupL0(), rollBefore, "台帳と evm レーンの写しの probe は日次に入らない");
 
     await db.insert(schema.x402L0Probes).values({
       endpointId: cdpId,

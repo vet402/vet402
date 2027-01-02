@@ -97,7 +97,7 @@ export const L0_REASON_CODES: readonly L0ReasonCode[] = [
     code: STALE_DECLARATION_REASON,
     verdict: "unverified",
     meaning:
-      "The live 402 challenge names a payTo or network that differs from a stale CDP Bazaar declaration (a listing not listed in the last three Bazaar passes that read at least 95% of the catalog pages), so vet402 cannot verify the receiving address and network against that declaration.",
+      "The live 402 challenge names a payTo or network that differs from a stale CDP Bazaar declaration (a listing not listed in the last three Bazaar passes that read at least 95% of the catalog pages), or from the last vet402 purchase when the listing was copied from a purchase record. vet402 cannot verify the receiving address and network then.",
   },
 ];
 
