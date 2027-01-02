@@ -186,6 +186,21 @@ test("記録が無く、近い path の掲載がある時は、next がそこを
   assert.equal(none([template, close]).next.includes("Did you mean"), false, "1 行目が近い path の行でない時は言わない");
 });
 
+test("ホストの入口のページを聞かれ、同じホストの掲載がある時は、経路の URL を聞くよう言う", () => {
+  const ask = (url: string, over: object) => beforePaySummary(warn({ recommendation: null, not_in_catalog: true, reason_codes: [], ...over } as never), { mouth: "rest", asked: { url, method: null, listed: null } });
+  const listed = { same_host_listings: [{ url: "https://a.example/x" }] };
+  for (const url of ["https://a.example", "https://a.example/"]) {
+    const front = ask(url, listed);
+    assert.match(front.answer, /^Ask the person first\. This is the front page of a host/);
+    assert.match(front.next, /https:\/\/vet402\.com\/sellers\/a\.example shows what happened/);
+    assert.equal(front.do, "ask_user");
+  }
+  const delivered = { related_listings: [{ about: "x", relation: "same_host", url: "https://a.example/x", method: "GET", network: BASE, last_delivered_at: "2027-01-02T00:00:00.000Z", record_url: "", check_url: "" }] };
+  assert.match(ask("https://a.example/", delivered).answer, /front page/);
+  // 経路かクエリのある URL と、掲載が 1 つも無いホストは、今までの文のまま。
+  for (const [url, over] of [["https://a.example/y", listed], ["https://a.example/?q=1", listed], ["https://a.example/", {}]] as const) assert.match(ask(url, over).answer, /vet402 has no record of this URL/, url);
+});
+
 // ---- find ----
 test("find: network は pay_network の別名。違う網を 2 つ送ったら 400", async () => {
   const read = (q: string) => withNetworkAlias(new URLSearchParams(q));
@@ -240,6 +255,20 @@ test("diagnose: 404 は、URL を確かめる事を先に言う。判定は変�
   assert.equal(gone.verdict, judge(200, []).verdict);
   assert.match(not402Text(405, "GET").how_to_fix, /method=POST/);
   assert.match(not402Text(200, "GET").fix, /^vet402 received HTTP 200/);
+});
+
+test("diagnose: 掲載の無い入口のページが 200 の時は、402 を返せと言わない。判定は変わらない", () => {
+  const at = (requestedUrl: string, httpStatus: number, catalog: object | null = { listed: false, check_url: null }) =>
+    judgeChallenge({ requestedUrl, method: "GET", httpStatus, headers: new Headers(), bodyText: "{}", now: NOW, catalog } as never);
+  const front = at("https://seller.example/", 200);
+  const row = front.checks.find((c) => c.id === "returns_402")!;
+  assert.match(row.fix, /^This is the front page of seller\.example, and it answered HTTP 200\. That is normal/);
+  assert.match(row.how_to_fix!, /^Send the URL of one paid route/);
+  assert.deepEqual([front.verdict, row.status], [at("https://seller.example/paid", 200).verdict, "fail"]);
+  const usual = /If you run this seller, return HTTP 402/;
+  for (const other of [at("https://seller.example/paid", 200), at("https://seller.example/", 500), at("https://seller.example/?a=1", 200), at("https://seller.example/", 200, { listed: true, check_url: "https://vet402.com/x" }), at("https://seller.example/", 200, null)]) {
+    assert.match(other.checks.find((c) => c.id === "returns_402")!.fix, usual);
+  }
 });
 
 test("diagnose: 売り手の判定ではないと言い、網が 2 つ以上なら網ごとの最安を言う", () => {

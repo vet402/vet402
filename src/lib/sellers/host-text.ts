@@ -53,7 +53,8 @@ function otherChainText(o: OtherChainAttempt): string {
 function resultText(row: ShownRow | null, other: OtherChainAttempt | null = null): string {
   const elsewhere = other ? otherChainText(other) : null;
   if (!row) return elsewhere ? `${elsewhere}. No paid try on Base on record` : "no paid try on record, on Base or another chain";
-  return `${baseResultText(row)}${elsewhere ? ` Other chains: ${elsewhere}.` : ""}`;
+  const base = baseResultText(row);
+  return elsewhere ? `${base}${base.endsWith(".") ? "" : "."} Other chains: ${elsewhere}.` : base;
 }
 
 function baseResultText(row: ShownRow): string {
@@ -94,6 +95,31 @@ export function textListingsOf(data: PageData): Line[] {
   }));
 }
 
+/**
+ * 上の並びに入らなかった Base の掲載のうち、最新の購入が届かなかった物。新しい順に SELLER_TEXT_LISTINGS 件まで、同じ題と直し方でまとめる。
+ * 読み取りの控えには新しい順の一部しか無い事があるので、ここでは総数を言わない（数は上の集計の行にある）。
+ */
+function moreUndelivered(data: PageData): string {
+  if (data.kind !== "base") return "";
+  const groups = new Map<string, string[]>();
+  for (const l of data.detail.listings
+    .slice(SELLER_TEXT_LISTINGS)
+    .filter((x: SellerListing) => x.latest?.bucket === "seller" || x.latest?.bucket === "unsorted")
+    .slice(0, SELLER_TEXT_LISTINGS)) {
+    const { mode, facts } = l.latest!;
+    const head = mode ? `${mode.title}. ${mode.fix}` : "Not delivered.";
+    const shown = shownSellerUrl(l.resourceUrl);
+    const name = shown ? `${l.method ? `${l.method.toUpperCase()} ` : ""}${shown}` : "A listing whose URL is not shown here";
+    groups.set(head, [...(groups.get(head) ?? []), `  - ${name} on ${day(facts.attemptedAt)}. Record: ${SITE_URL}/observatory/e/${l.endpointId}`]);
+  }
+  if (groups.size === 0) return "";
+  return `
+More listings whose latest paid try on Base did not deliver, newest first, ${SELLER_TEXT_LISTINGS} at most:
+
+${[...groups].map(([head, rows]) => `- ${head}\n${rows.join("\n")}`).join("\n")}
+`;
+}
+
 const GROUPS = [
   ["delivered", "delivered"],
   ["seller", `failed on the seller's side (${ATTRIBUTION_UNDER_REVIEW})`],
@@ -111,6 +137,7 @@ export function sellerHostText(host: string, data: PageData, verdicts: ReadonlyM
   const total = base ? base.summary.listings : (data as { other: { listings: OtherChainListing[] } }).other.listings.length;
   const lines = textListingsOf(data).map((l) => listingLine(l, verdicts?.get(l.endpointId) ?? null));
   const blocked = verdicts ? textListingsOf(data).filter((l) => verdicts.get(l.endpointId)?.word === "BLOCK").length : 0;
+  const more = moreUndelivered(data);
   const counts = base
     ? `Latest attempt of each Base listing: ${GROUPS.filter(([key]) => base.summary[key] > 0).map(([key, label]) => `${base.summary[key]} ${label}`).join(", ")}.\n`
     : "vet402 bought from these listings on chains other than Base.\n";
@@ -120,8 +147,8 @@ Read at ${fetchedAt}. ${total} ${total === 1 ? "listing" : "listings"}${total > 
 ${counts}Dates cover the full record. A verdict counts deliveries of the last ${L1_WINDOW_DAYS} days, so a delivery below can be too old for it.
 
 ${lines.join("\n")}
-
-${verdicts ? "The word after each URL is its verdict now. The other listings are not checked here." : "This is a record of past purchases and no verdict."} For the verdict on one URL: GET ${SITE_URL}/api/v1/check?url=<encoded URL>
+${more}
+${verdicts ? `The word after each URL${more ? " in the first list" : ""} is its verdict now. The other listings are not checked here.` : "This is a record of past purchases and no verdict."} For the verdict on one URL: GET ${SITE_URL}/api/v1/check?url=<encoded URL>
 If you run this host, how to test your 402, ask for a re-measure or dispute a record: ${SITE_URL}/docs/sellers.md
 The full page opens in a browser at the same address.
 `;
