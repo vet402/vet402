@@ -1,19 +1,18 @@
 // One signature for a purpose, a total and a deadline. Then shop after shop until one delivers, inside that total.
 // It runs on a local anvil with public test keys and test tokens, and prints one line of JSON for each step.
 //
+//   npm ci --prefix packages/sdk
 //   npm run build --prefix packages/sdk
 //   node examples/one-approval-goal/run-goal.mjs
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { createPublicClient, createWalletClient, http, parseAbi, toHex } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains";
 import { CHAIN_PROFILES } from "../../packages/sdk/dist/chain-profile.js";
 import { chainOf } from "../../packages/sdk/dist/one-approval/chain-viem.js";
 import { PERMIT2_ADDRESS } from "../../packages/sdk/dist/one-approval/constants.js";
@@ -25,6 +24,12 @@ import { sellerOf } from "../../packages/sdk/dist/one-approval/seller-x402.js";
 import { fileStore } from "../../packages/sdk/dist/one-approval/store-file.js";
 import { termsId, validateTerms } from "../../packages/sdk/dist/one-approval/terms.js";
 import { purchaseSheet } from "../../packages/sdk/dist/purchase-sheet/sheet.js";
+
+// viem comes with the SDK in this repository, so nothing else has to be installed.
+const fromSdk = createRequire(new URL("../../packages/sdk/package.json", import.meta.url));
+const { createPublicClient, createWalletClient, http, parseAbi, toHex } = fromSdk("viem");
+const { privateKeyToAccount } = fromSdk("viem/accounts");
+const { baseSepolia } = fromSdk("viem/chains");
 
 const say = (step, more = {}) => console.log(JSON.stringify({ step, ...more }, (_k, v) => (typeof v === "bigint" ? String(v) : v)));
 const { ONE_APPROVAL_GOAL_DIR: givenDir, ONE_APPROVAL_GOAL_RPC: givenRpc, ONE_APPROVAL_GOAL_KILL: killAt } = process.env;

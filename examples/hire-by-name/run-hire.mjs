@@ -1,17 +1,22 @@
 // An agent hires another one by name, and that one hires more inside the same limit. Who gets paid is fixed before, and read
 // again right before signing. One ledger on disk holds the limit. Nothing is sent: the signature stays in the folder.
 //
+//   npm ci --prefix packages/sdk
 //   npm run build --prefix packages/sdk
 //   node examples/hire-by-name/run-hire.mjs
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { verifyMessage } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
 import { remainingUnder } from "../../packages/sdk/dist/hire-by-name/nested-ledger.js";
 import { beforeSigning, openSubcontract } from "../../packages/sdk/dist/hire-by-name/open-subcontract.js";
 import { applyOp } from "../../packages/sdk/dist/hire-by-name/store.js";
 import { ledgerFileStore } from "../../packages/sdk/dist/hire-by-name/store-file.js";
+
+// viem comes with the SDK in this repository, so nothing else has to be installed.
+const fromSdk = createRequire(new URL("../../packages/sdk/package.json", import.meta.url));
+const { verifyMessage } = fromSdk("viem");
+const { privateKeyToAccount } = fromSdk("viem/accounts");
 
 const say = (step, more = {}) => console.log(JSON.stringify({ step, ...more }));
 const { HIRE_BY_NAME_DIR: givenDir, HIRE_BY_NAME_KILL: killAt } = process.env;
