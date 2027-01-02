@@ -4,6 +4,7 @@ import type { StoredTerms } from "@/lib/answer-summary/listed-terms";
 import type { DeclaredCallSource } from "@/lib/find/declared-call";
 import type { Db } from "@/lib/find/reads";
 import { uuidArray } from "@/lib/find/pay-with";
+import { listingPriceUsd } from "@/lib/find/price-usd";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
@@ -41,6 +42,8 @@ export type ListingDetail = {
   lastDeliveredAt?: string | null;
   /** その購入の網（CAIP-2）。 */
   lastDeliveredNetwork?: string | null;
+  /** 同じ購入の払った額（USD）。ドル建てと分かる資産だけ。 */
+  lastDeliveredPaidUsd?: number;
   /** 目録の条件（vet402 が確かめた物ではない）。withTerms で読んだ時だけ。 */
   terms?: StoredTerms;
 };
@@ -56,13 +59,14 @@ export function listingDetailSql(ids: readonly string[], windowDays: number, wit
            d.declared_input AS declared_input,
            ${withTerms ? sql`jsonb_build_object('network', e.network, 'asset', e.price_asset, 'amount', e.price_amount, 'pay_to', e.pay_to, 'raw_accepts', e.raw_accepts, 'last_seen', to_char(e.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))` : sql`NULL::jsonb`} AS terms,
            w.delivered_by_network AS delivered_by_network,
-           to_char(w.last_delivered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at,
-           w.last_delivered_network AS last_delivered_network
+           to_char(lp.attempted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at,
+           coalesce(lp.network, 'unknown') AS last_delivered_network,
+           lp.spent_units::text AS last_delivered_spent_units,
+           lp.asset AS last_delivered_asset
     FROM x402_endpoints e
     LEFT JOIN LATERAL (
-            SELECT jsonb_object_agg(n.network, n.delivered) AS delivered_by_network, max(n.last_at) AS last_delivered_at,
-                   (array_agg(n.network ORDER BY n.last_at DESC, n.network ASC))[1] AS last_delivered_network
-              FROM (SELECT coalesce(pu.network, 'unknown') AS network, count(*)::int AS delivered, max(pu.attempted_at) AS last_at
+            SELECT jsonb_object_agg(n.network, n.delivered) AS delivered_by_network
+              FROM (SELECT coalesce(pu.network, 'unknown') AS network, count(*)::int AS delivered
                       FROM x402_l1_purchases pu
                      WHERE pu.endpoint_id = e.id
                        AND pu.attempted_at > now() - (${windowDays}::int * interval '1 day')
@@ -70,6 +74,17 @@ export function listingDetailSql(ids: readonly string[], windowDays: number, wit
                        AND ${sql.raw(deliveredPredicate("pu"))}
                      GROUP BY 1) n
     ) w ON true
+    -- 最後に届いた購入 1 件。日時・網・払った額は、この 1 行から取る（届いた行は settled なので spent_units は動いた額）。
+    LEFT JOIN LATERAL (
+      SELECT pu.attempted_at, pu.spent_units, pu.asset, pu.network
+        FROM x402_l1_purchases pu
+       WHERE pu.endpoint_id = e.id
+         AND pu.attempted_at > now() - (${windowDays}::int * interval '1 day')
+         AND ${sql.raw(publicPurchaseVisible("pu"))}
+         AND ${sql.raw(deliveredPredicate("pu"))}
+       ORDER BY pu.attempted_at DESC, coalesce(pu.network, 'unknown') ASC, pu.id ASC
+       LIMIT 1
+    ) lp ON true
     -- 宣言の無い行（vet402 が帳簿から足した行など）は、同じ resource_key・同じ method の別の行の宣言を読む。
     -- 目録ごとに行が分かれているだけで、同じ売り手の同じ URL の宣言。自分の行が先、次に新しく見た行。
     LEFT JOIN LATERAL (
@@ -104,11 +119,17 @@ export async function readListingDetails(db: Db, observatoryIds: readonly string
   if (observatoryIds.length === 0) return out;
   const raw = await db.execute(listingDetailSql(observatoryIds, windowDays, withTerms));
   for (const r of rowsOf(raw)) {
+    const lastDeliveredAt = typeof r.last_delivered_at === "string" ? r.last_delivered_at : null;
+    const lastDeliveredNetwork = lastDeliveredAt && typeof r.last_delivered_network === "string" && r.last_delivered_network !== "unknown" ? canonicalNetworkId(r.last_delivered_network) : null;
+    const spent = typeof r.last_delivered_spent_units === "string" ? r.last_delivered_spent_units : null;
+    const asset = typeof r.last_delivered_asset === "string" ? r.last_delivered_asset : null;
+    const paidUsd = lastDeliveredNetwork && spent && asset ? listingPriceUsd(spent, asset, lastDeliveredNetwork) : null;
     out.set(String(r.id), {
       declared: { declaredSchema: r.declared_schema ?? null, declaredInput: r.declared_input ?? null },
       deliveredByNetwork: deliveredByNetworkOf(r.delivered_by_network),
-      lastDeliveredAt: typeof r.last_delivered_at === "string" ? r.last_delivered_at : null,
-      lastDeliveredNetwork: typeof r.last_delivered_network === "string" && r.last_delivered_network !== "unknown" ? canonicalNetworkId(r.last_delivered_network) : null,
+      lastDeliveredAt,
+      lastDeliveredNetwork,
+      ...(paidUsd !== null ? { lastDeliveredPaidUsd: paidUsd } : {}),
       ...(r.terms ? { terms: r.terms as StoredTerms } : {}),
     });
   }

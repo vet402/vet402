@@ -387,8 +387,8 @@ test("find: a guessed name is refused with the right one, and is not read as it"
   const odd = await find("q=weather&zzz=1", [listing(URL_)]);
   assert.deepEqual(odd.body.not_read, [{ name: "zzz", did_you_mean: null }]);
   const alone = await find("q=weather&max_usd=0.01", [listing(URL_)]);
-  assert.deepEqual([alone.status, alone.body.reason], [400, "missing_pay_network"]);
-  assert.match(String(alone.body.message), /pay_network=eip155:8453/);
+  assert.equal(alone.status, 200);
+  assert.equal(alone.body.max_usd, "0.01");
 });
 
 test("find: rule is one sentence with rule_url, and explain=1 returns the full text", async () => {
@@ -481,8 +481,10 @@ test("MCP find: a long answer drops call_with on lower rows before it drops a se
   assert.ok(Buffer.byteLength(JSON.stringify(out)) <= MAX_STRUCTURED_BYTES);
 });
 
-test("MCP find: max_usd is USDC on pay_network and is refused without it", async () => {
-  assert.equal(await findSellers(mcp([listing(URL_)]), { query: "weather", max_usd: 0.01 }), "invalid_pay_with");
+test("MCP find: max_usd alone caps listing price; bad max_usd is refused", async () => {
+  const ok = await findSellers(mcp([listing(URL_)]), { query: "weather", max_usd: 0.01 });
+  assertFindSellersOk(ok);
+  assert.equal(ok.max_usd, "0.01");
   assert.equal(await findSellers(mcp([listing(URL_)]), { query: "weather", max_usd: "abc", pay_network: "base" }), "invalid_pay_with");
 });
 

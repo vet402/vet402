@@ -64,7 +64,7 @@ export type FindAlternativesReadContext = {
   discoveryFilterActive?: boolean;
   /** protect_supported with the Protect terms on record: reads PAY_WITH_POOL_SIZE rows per use word. */
   termsFilterActive?: boolean;
-  /** When true (pay_network and pay_asset sent), SQL reads PAY_WITH_POOL_SIZE rows per use word. */
+  /** When true (pay_network and pay_asset, or max_usd, sent), SQL reads PAY_WITH_POOL_SIZE rows per use word. */
   payWithActive?: boolean;
   /** A listed use: match this expression on the path instead of the like word (topics.ts pathRegexOfUse). Reads PAY_WITH_POOL_SIZE rows. */
   pathRegex?: string;

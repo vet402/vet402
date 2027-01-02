@@ -1400,6 +1400,7 @@ export const findSellersOutput = z
     searched_as_note: z.string().optional(),
     words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from and that the first seller does not have. They leave no seller out."),
     words_not_used_note: z.string().optional(),
+    price_usd_note: z.string().optional(),
     no_match: z
       .object({
         reason: z.enum(["no_use_read", "no_delivered_seller", "none_within_filters", "blocked_by_check", ...(protectTermsDisplayEnabled() ? (["none_with_protect_terms"] as const) : [])]),
@@ -1420,7 +1421,9 @@ export const findSellersOutput = z
       .describe("Sellers vet402 checked for this answer that were not BLOCK and did not fit within limit."),
     fewer_than_limit: z.string().optional().describe("Why fewer sellers than limit are listed."),
     max_usd: z.string().optional(),
-    over_max_usd: z.number().int().optional().describe("Sellers left out because they ask for more than max_usd."),
+    over_max_usd: z.number().int().optional().describe("Sellers left out by max_usd. With pay_network, they ask for more on that chain. Without it, price_usd or the last delivered purchase is above max_usd."),
+    left_out: z.object({ over_max: z.number().int(), bad_amount: z.number().int() }).optional().describe("With max_usd and no pay_network. bad_amount: sellers with no readable price_usd."),
+    max_usd_note: z.string().optional(),
     sellers: z.array(
       z
         .object({
@@ -1441,8 +1444,9 @@ export const findSellersOutput = z
           capability_tags: z.union([z.array(z.string()), z.null()]).optional(),
           capability_tags_reason: z.literal("capability_tags_unavailable").optional(),
           last_attempt_at: z.string().nullable(),
-          last_delivered_at: z.string().optional().describe("The newest delivered paid test in the 30 days. Left out when it could not be read."),
-          last_delivered_network: z.string().optional().describe("The chain of that delivery."),
+          last_delivered_at: z.string().optional().describe("Newest delivered paid test in the window. Left out when it could not be read."),
+          last_delivered_network: z.string().optional().describe("Chain of that delivery."),
+          last_delivered_paid_usd: z.number().optional(),
           record_url: z.string(),
           check: z
             .object({ recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(), newest_delivery_network: z.string().nullable().optional(), reason_codes: z.array(z.string()), checked_at: z.string().nullable() })

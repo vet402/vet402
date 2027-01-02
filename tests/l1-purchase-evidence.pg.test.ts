@@ -616,6 +616,9 @@ if (!TEST_DB) {
         // 2026-12-30.1: 判定が欠けたキーの必須の印を見るために、402 の出力の schema の節と見本だけを SQL で読む。
         // 判定の中だけで使い、答えには出さない（l2-example-keys-1230.pg.test.ts「公開面に出ない」）。
         "src/lib/decision/l1-window-purchases.ts",
+        // The seller setup compares the recorded options with the options the shop has now, and keeps only the time they changed.
+        // No value of the column is in the answer (seller-setup-route.pg.test.ts, "nothing of a recorded 402 is in the answer").
+        "src/lib/seller-setup/history.ts",
       ]);
       const files: string[] = [];
       const walk = (dir: string) => {
