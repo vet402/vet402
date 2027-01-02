@@ -476,7 +476,7 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
   }));
   if (endpoints.length === 0) return null;
   const ids = JSON.stringify(endpoints.map((e) => e.endpointId));
-  const rowsRaw = await db.execute(
+  const rowsRead = db.execute(
     withExampleInput(sql`
     SELECT * FROM (
       SELECT ${ROW_COLUMNS_BASE},
@@ -487,9 +487,7 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
     ) t
     WHERE t.rn <= ${1 + EARLIER_ROWS_SHOWN}`),
   );
-  const rows = rowsOf(rowsRaw).map(toRowFacts);
-  const days = await readSellerFailureDays(db, rows.filter((r) => sellerCandidateDay(r) !== null).map((r) => r.endpointId));
-  const otherRaw = await db.execute(sql`
+  const otherRaw = db.execute(sql`
     SELECT DISTINCT ON (pu.endpoint_id)
       pu.endpoint_id::text AS endpoint_id,
       pu.network,
@@ -505,8 +503,11 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
       AND pu.status IN (${sql.join([...SIGNED_ROW_STATUSES].map((s) => sql`${s}`), sql`, `)})
       AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`);
+  const [rowsRaw, otherRows, withdrawn] = await Promise.all([rowsRead, otherRaw, readWithdrawnRoutes(db, host)]);
+  const rows = rowsOf(rowsRaw).map(toRowFacts);
+  const days = await readSellerFailureDays(db, rows.filter((r) => sellerCandidateDay(r) !== null).map((r) => r.endpointId));
   const otherAttempts: OtherChainAttempt[] = [];
-  for (const r of rowsOf(otherRaw)) {
+  for (const r of rowsOf(otherRows)) {
     const network = str(r.network);
     const status = str(r.status);
     const attemptedAt = str(r.attempted_at);
@@ -529,7 +530,7 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
     fetchedAt,
     days,
     otherAttempts,
-    await readWithdrawnRoutes(db, host),
+    withdrawn,
   );
 }
 

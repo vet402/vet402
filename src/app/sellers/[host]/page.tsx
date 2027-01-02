@@ -23,6 +23,7 @@ import {
   getSellerLostSalesCached,
   getSellerOtherChainsCached,
   readSellerDetailListingsPageSlice,
+  startSellerPageReads,
 } from "@/lib/sellers/cached";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 import { loadSellerPageReputationCrossLink } from "@/lib/sellers/reputation";
@@ -55,6 +56,7 @@ import RetestRequestsSection from "./RetestRequestsSection";
 import DisputesSection from "./DisputesSection";
 import DeliveryProofLine from "./DeliveryProofLine";
 import PriorityRetestLine from "./PriorityRetestLine";
+import { withReadBatching } from "@/lib/db/read-batch";
 import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
 import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
@@ -150,7 +152,11 @@ export default async function SellerPage({ params, searchParams }: Props) {
   }
   if (data.kind === "none") notFound();
   // 2026-12-16: 段（402 と同じ読み取り）と、有効な枠の期限。読めないものは出さない。
-  const planStatus = await readSellerPlanHostStatus(host, { buyable: false });
+  const { kind } = data;
+  const planStatus = await withReadBatching(() => {
+    startSellerPageReads(host, kind);
+    return readSellerPlanHostStatus(host, { buyable: false });
+  });
   const planLine = (lineHost: string, badge = false) => (
     // 本文の列（.sheet）に揃える（2026-12-16: main の左端にはみ出していた）。
     <div className="sheet py-0 max-sm:py-0">
