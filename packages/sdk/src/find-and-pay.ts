@@ -204,7 +204,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
 }
 
 /** https URL with the fragment removed, so a second copy of the same row is not paid. */
-function candidateKey(raw: string): string | null {
+export function candidateKey(raw: string): string | null {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -217,7 +217,7 @@ function candidateKey(raw: string): string | null {
   return parsed.toString();
 }
 
-function readSource(source: FindAndPaySource): { kind: "q"; value: string } | { kind: "url"; value: string } {
+export function readSource(source: FindAndPaySource): { kind: "q"; value: string } | { kind: "url"; value: string } {
   if (source === null || typeof source !== "object") {
     throw new Error("invalid_query: pass { q } or { url }");
   }

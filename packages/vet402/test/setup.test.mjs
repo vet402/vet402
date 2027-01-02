@@ -424,7 +424,8 @@ test("4. killed at any step, the next run finishes with the same wallet", unix, 
 test("4. killed at random moments again and again, every file stays whole and the last run finishes", unix, async (t) => {
   const c = computer(t, { files: CURSOR });
   let seen = null;
-  for (let i = 0; i < 25; i++) {
+  // At least 25 kills, and more on a busy computer, until one of them came after the wallet was made.
+  for (let i = 0; i < 25 || (seen === null && i < 300); i++) {
     const child = spawn(process.execPath, [DRIVE, "setup", "--yes"], { env: c.env(), stdio: "ignore" });
     const gone = new Promise((done) => child.on("close", done));
     await new Promise((done) => setTimeout(done, 40 + i * 12));

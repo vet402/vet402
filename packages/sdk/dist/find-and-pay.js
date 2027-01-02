@@ -50,7 +50,7 @@ function isObject(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 /** https URL with the fragment removed, so a second copy of the same row is not paid. */
-function candidateKey(raw) {
+export function candidateKey(raw) {
     let parsed;
     try {
         parsed = new URL(raw);
@@ -65,7 +65,7 @@ function candidateKey(raw) {
     parsed.hash = "";
     return parsed.toString();
 }
-function readSource(source) {
+export function readSource(source) {
     if (source === null || typeof source !== "object") {
         throw new Error("invalid_query: pass { q } or { url }");
     }

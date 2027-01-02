@@ -68,7 +68,11 @@ import {
   selectReprobePriority,
   DELISTED_FAIL_PRIORITY_CLASS,
 } from "./reprobe-priority";
-import { countDeliveredCadenceUnprobeable } from "./l0-delivered-cadence";
+import {
+  countDeliveredCadenceUnprobeable,
+  DELIVERED_CADENCE_COVERAGE_SELECT_CAP_MS,
+  deliveredCadenceCoverageSelectSql,
+} from "./l0-delivered-cadence";
 
 type ObservatoryDb = NonNullable<ReturnType<typeof getDb>>;
 
@@ -115,6 +119,8 @@ export type ProbeBatchSummary = {
   selection?: "primary" | "fallback";
   /** 届いた seller_retest_request のうち依頼表と結び付かず L0 できない件数（公開面には出さない）。 */
   deliveredCadenceUnprobeable?: number;
+  /** coverage の回: 届いた店の専用 SELECT で先頭に置いた件数。 */
+  deliveredCadenceSelected?: number;
 };
 
 type Candidate = {
@@ -163,6 +169,8 @@ export async function runL0ProbeBatch(
     coverageCandidateSelectCapMs?: number;
     /** 試験用: coverage の逃げ道 SELECT の上限（ms）。 */
     coverageFallbackSelectCapMs?: number;
+    /** 試験用: coverage の届いた店 SELECT の上限（ms）。 */
+    deliveredCadenceCoverageSelectCapMs?: number;
   } = {},
 ): Promise<ProbeBatchSummary> {
   const {
@@ -178,6 +186,7 @@ export async function runL0ProbeBatch(
     skipPriority = false,
     coverageCandidateSelectCapMs = L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS,
     coverageFallbackSelectCapMs = L0_PROBE_COVERAGE_FALLBACK_SELECT_CAP_MS,
+    deliveredCadenceCoverageSelectCapMs = DELIVERED_CADENCE_COVERAGE_SELECT_CAP_MS,
   } = options;
   // 時間（c36.rr3）: 期限は呼び手（ルート）の開始から。各段は上限で打ち切り、普通の列のレーンは
   // laneEndAt までに空く（最後の開始は laneEndAt − 保持）。レーンの上限を越えた行の書き込みは
@@ -279,6 +288,7 @@ export async function runL0ProbeBatch(
   let candidates: Candidate[] = [];
   let candidateSelectCallsForSummary: number | undefined;
   let selectionForSummary: "primary" | "fallback" | undefined;
+  let deliveredCadenceSelectedForSummary: number | undefined;
   try {
     if (restLimit === 0) {
       candidates = [];
@@ -386,26 +396,67 @@ export async function runL0ProbeBatch(
       const list = Array.isArray(rows) ? rows : (rows as { rows?: unknown[] }).rows ?? [];
       return (list as Record<string, unknown>[]).map(mapRow);
     };
+    const prependPoolUnique = (front: Candidate[], back: Candidate[]): Candidate[] => {
+      if (front.length === 0) return back;
+      const seen = new Set(front.map((c) => c.id));
+      const tail = back.filter((c) => !seen.has(c.id));
+      return [...front, ...tail];
+    };
+    const runDeliveredCadenceCoverageSelect = async (): Promise<Candidate[]> => {
+      const left = deliveredCadenceCoverageSelectCapMs;
+      const page = executeWithLocalStatementTimeout(db!, left, deliveredCadenceCoverageSelectSql());
+      let rows;
+      try {
+        rows = await withTotalLimit(page, left);
+      } catch (error) {
+        page.catch(() => {});
+        if (isQueryCanceledError(error)) {
+          capped.add("delivered_cadence_select");
+          return [];
+        }
+        logServerErrorSafe("l0.delivered-cadence-coverage-select", error);
+        return [];
+      }
+      if (rows === TOTAL_LIMIT_EXCEEDED) {
+        page.catch(() => {});
+        capped.add("delivered_cadence_select");
+        return [];
+      }
+      try {
+        const list = Array.isArray(rows) ? rows : (rows as { rows?: unknown[] }).rows ?? [];
+        return (list as Record<string, unknown>[]).map(mapRow);
+      } catch (error) {
+        logServerErrorSafe("l0.delivered-cadence-coverage-select", error);
+        return [];
+      }
+    };
     if (coverageTier) {
       const pageSize = Math.max(1, Math.min(5000, restLimit));
       const maxPages = 4;
       const fetchLimit = pageSize * maxPages;
-      let pool = await runCandidateSelect(
-        coverageCandidateSelectCapMs,
-        fetchLimit,
-        0,
-        candidatesSql(true, fetchLimit, 0, l0CoverageCandidateOrderBySql()),
-        "candidate_select",
-      );
-      if (capped.has("candidate_select") && pool.length === 0) {
+      // 2 本を並べて走らせる。専用 SELECT は投げない（失敗は空）。上限が短いので、時間の予算は主の SELECT の上限のまま。
+      const [deliveredFront, mainPool] = await Promise.all([
+        runDeliveredCadenceCoverageSelect(),
+        runCandidateSelect(
+          coverageCandidateSelectCapMs,
+          fetchLimit,
+          0,
+          candidatesSql(true, fetchLimit, 0, l0CoverageCandidateOrderBySql()),
+          "candidate_select",
+        ),
+      ]);
+      deliveredCadenceSelectedForSummary = deliveredFront.length;
+      let pool = prependPoolUnique(deliveredFront, mainPool);
+      if (capped.has("candidate_select") && mainPool.length === 0) {
         selection = "fallback";
-        pool = await runCandidateSelect(
+        const fallbackPool = await runCandidateSelect(
           coverageFallbackSelectCapMs,
           fetchLimit,
           0,
           coverageFallbackSql(fetchLimit, 0),
           "candidate_select_fallback",
         );
+        pool = prependPoolUnique(deliveredFront, fallbackPool);
       }
       candidateSelectCallsForSummary = candidateSelectCalls;
       selectionForSummary = selection;
@@ -701,6 +752,9 @@ export async function runL0ProbeBatch(
   if (coverageTier) {
     summary.candidateSelectCalls = candidateSelectCallsForSummary;
     summary.selection = selectionForSummary;
+    if (deliveredCadenceSelectedForSummary !== undefined) {
+      summary.deliveredCadenceSelected = deliveredCadenceSelectedForSummary;
+    }
   }
   if (!skipPriority) {
     try {

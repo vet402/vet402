@@ -56,6 +56,14 @@ const tools = {
   },
   undelivered: async ({ off, ...input }) => takeUndeliveredBuyAnswer(input, off ? { ...serverEnv, VET402_BUY_ENTRY: "off" } : serverEnv),
   wait: (input) => wait(input.ms),
+  /** Lets a held `protect_pay` answer, and goes on when that late answer is in this process. */
+  late: async () => {
+    writeFileSync(at("go-pay"), "");
+    for (const end = Date.now() + 20_000; !existsSync(at("late-answer"));) {
+      if (Date.now() > end) throw new Error("the late answer of protect_pay did not arrive in 20 seconds");
+      await wait(3);
+    }
+  },
   write: async ({ file, text }) => writeFileSync(at(file), text),
 };
 const run = ([tool, input]) => tools[tool](input).then((out) => ({ out: out ?? null }), (e) => ({ error: String(e?.message ?? e) }));

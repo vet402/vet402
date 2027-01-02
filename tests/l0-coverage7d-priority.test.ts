@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PgDialect } from "drizzle-orm/pg-core";
+import { DELIVERED_CADENCE_COVERAGE_SELECT_CAP_MS } from "@/lib/observatory/l0-delivered-cadence";
 import {
   COVERAGE7D_BASELINE_2026_11_09,
   COVERAGE7D_MEASURED_COUNT_TARGET,
@@ -137,6 +138,8 @@ test("時間: ルートの開始から 300 秒の内側で返る（drain・選�
     L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS + coverage + L0_PROBE_SETTLE_TAIL_MS + L0_ROUTE_RETURN_SAFETY_MS,
     L0_CRON_MAX_DURATION_MS,
   );
+  assert.ok(DELIVERED_CADENCE_COVERAGE_SELECT_CAP_MS <= L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS, "並べて走る専用 SELECT は主の SELECT の上限の内側");
+  assert.equal(L0_PROBE_PRIORITY_SELECT_CAP_MS, 20_000);
   assert.ok(L0_PROBE_SETTLE_TAIL_MS >= L0_PROBE_DB_BUDGET_MS * 2, "最後の行の書き込みを待つ余白");
   assert.equal(L0_PROBE_PRIORITY_STAGE_MS, 55_000);
   // floor(窓 / max(保持, 間隔))。
@@ -173,6 +176,7 @@ test("ルートとランナー: 期限はルートの開始から・各段に上
   assert.match(runner, /preferLongestDomainQueue: coverageTier/, "coverage の回は残りの多いドメインから（見込みの式の前提）");
   assert.match(runner, /intervalMs: coverageTier \? L0_NORMAL_DOMAIN_INTERVAL_MS : 0/, "c1・c2・all は SQL の並びのまま流す");
   assert.match(runner, /if \(coverageTier\) \{[\s\S]*?fillPriorityByDomain\(fetchCandidatePage/, "登録ドメインの頭打ちは coverage の回");
+  assert.match(runner, /await Promise\.all\(\[\s*runDeliveredCadenceCoverageSelect\(\),\s*runCandidateSelect\(/, "専用 SELECT は主の SELECT と並べる（窓の予算を増やさない）");
   assert.match(runner, /holds,/);
   assert.match(runner, /return \{ holdDomainUntil: request \}/);
   assert.doesNotMatch(runner, /summary\.priorityAbandoned\+\+;\s*keepLease = true;\s*return;/, "上限超過は要求が終わるまでドメインを離さない");

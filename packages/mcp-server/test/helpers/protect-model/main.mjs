@@ -198,8 +198,12 @@ async function answer(name, a) {
     }
     return quote(a);
   }
+  // Until the test lets it go on ("late" in buy-host.mjs), so that no test races against a length of time.
+  const hold = async () => { for (const end = Date.now() + 30_000; !existsSync(at("go-pay"));) { if (Date.now() > end) throw new Error("go-pay was not created in 30 seconds"); await wait(5); } };
+  if (f.holdPay === "before_sign") await hold();
   if (f.waitBeforePayMs) await wait(f.waitBeforePayMs);
   const done = f.payRaw === undefined ? await locked(() => pay(a)) : f.payRaw;
+  if (f.holdPay === "after_sign") await hold();
   if (f.payDelayMs) await wait(f.payDelayMs);
   return { ...done, ...f.payExtra };
 }
