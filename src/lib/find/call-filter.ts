@@ -25,6 +25,8 @@ export type CallFilterActive = {
   maxUsd: string;
   /** 上限。絞る資産の最小単位（6 桁の USDC なら 100 万分の 1 ドル）。 */
   maxMicros: bigint;
+  /** 無料 find: pay_network なしで max_usd だけ。掲載額と last_delivered_paid_usd で絞る。 */
+  listingPriceOnly?: boolean;
 };
 
 export const CALL_FILTER_REASONS = [
@@ -69,6 +71,7 @@ export function defaultDollarAsset(network: string | null | undefined): string {
 export function payAssetForMaxUsd(searchParams: URLSearchParams, anyDollar = false): string | null {
   const asset = searchParams.get("pay_asset");
   if (asset !== null || !searchParams.has("max_usd") || searchParams.has("call")) return asset;
+  if (!searchParams.has("pay_network")) return null;
   return anyDollar ? defaultDollarAsset(searchParams.get("pay_network")) : "USDC";
 }
 
@@ -105,11 +108,15 @@ export function parseCallFilter(
   if (call === null && maxUsd === null) return { ok: true, value: null };
   const bad = (reason: CallFilterReason): CallFilterParse => ({ ok: false, error: "invalid_call_filter", reason });
   if (maxUsd === null) return bad("missing_max_usd");
-  if (!pay.ok) return bad(pay.reason);
-  if (pay.value === null) return bad("missing_pay_network");
   if (call !== null && call !== PLAIN_GET_CALL) return bad("invalid_call");
   const maxMicros = maxUsdToMicros(maxUsd);
   if (maxMicros === null) return bad("invalid_max_usd");
+  if (call === null && pay.ok && pay.value === null) {
+    if (!anyDollar) return bad("missing_pay_network");
+    return { ok: true, value: { call: null, maxUsd, maxMicros, listingPriceOnly: true } };
+  }
+  if (!pay.ok) return bad(pay.reason);
+  if (pay.value === null) return bad("missing_pay_network");
   const decimals = anyDollar ? maxUsdDecimalsOf(pay.value) : payWithSupportsMaxUsd(pay.value) ? 6 : null;
   if (decimals === null) return bad("max_usd_needs_usdc");
   return { ok: true, value: { call: call === null ? null : PLAIN_GET_CALL, maxUsd, maxMicros: maxUnitsOf(maxMicros, decimals) } };

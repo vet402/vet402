@@ -20,9 +20,10 @@ import { payPickOf, payWithSummary, rankPayable, readPayWithRecords, type PayWit
 import type { LeftOutCounts } from "@/lib/find/call-filter";
 import type { ParsedJob } from "@/lib/find/terms";
 import type { CallFilterActive } from "@/lib/find/call-filter";
+import { rankListingMaxUsd } from "@/lib/find/max-usd-listing";
 import { PAY_WITH_PRICE_NOTE } from "@/lib/find/price-usd";
-import type { DeclaredSchemaReader } from "@/lib/find/declared-schema-read";
-import { readDeclaredSchemas } from "@/lib/find/declared-schema-read";
+import type { DeclaredSchemaReader, ListingDetailReader } from "@/lib/find/declared-schema-read";
+import { listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails } from "@/lib/find/declared-schema-read";
 import { FIND_WINDOW_DAYS } from "@/lib/find/rank";
 import type { Db } from "@/lib/find/reads";
 
@@ -57,6 +58,7 @@ export async function runFindRankPass(input: {
   db: Db | null;
   depsPayWithRecords?: PayWithReader;
   depsDeclaredSchemas?: DeclaredSchemaReader;
+  depsListingDetails?: ListingDetailReader;
   depsCheckDeadlineMs?: number;
   payWindowDays?: number;
 }): Promise<FindRankPassResult> {
@@ -77,12 +79,14 @@ export async function runFindRankPass(input: {
     db,
     depsPayWithRecords,
     depsDeclaredSchemas,
+    depsListingDetails,
     depsCheckDeadlineMs,
     payWindowDays = FIND_WINDOW_DAYS,
   } = input;
   const askedNetwork = payWith?.network ?? null;
   const readCap = termsFilterActive ? pool.length : checker ? checkedReadCap(cap) : cap;
-  let ranked = payWith ? null : rankFindAlternatives(pool, excludeUrl, readCap, job, protectRanking);
+  const listingMaxOnly = callFilter?.listingPriceOnly === true && payWith === null;
+  let ranked = payWith || listingMaxOnly ? null : rankFindAlternatives(pool, excludeUrl, readCap, job, protectRanking);
   let rankWithout: RankWithout = (blocked) =>
     rankFindAlternatives(withoutBlocked(pool, blocked), excludeUrl, readCap, job, protectRanking).alternatives;
   let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
@@ -90,7 +94,34 @@ export async function runFindRankPass(input: {
   let callFilterTop: Record<string, unknown> = emptyCallFilter;
   let fitCount = 0;
   let left: { notPayable?: number; leftOut?: LeftOutCounts } = {};
-  if (payWith) {
+  if (listingMaxOnly && callFilter) {
+    const reader: ListingDetailReader =
+      depsListingDetails ??
+      ((ids, days = FIND_WINDOW_DAYS) => (db ? readListingDetails(db, ids, days) : Promise.resolve(new Map())));
+    const details = await listingDetailsOrEmpty(
+      (ids) => reader(ids, payWindowDays),
+      [...new Set(pool.map((s) => s.observatoryId))],
+    );
+    const out = rankListingMaxUsd(pool, {
+      excludeUrl,
+      job,
+      protectRanking,
+      cap: readCap,
+      callFilter,
+      details,
+    });
+    ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
+    fitCount = out.fitCount;
+    left = { leftOut: out.leftOut };
+    callFilterTop = {
+      max_usd: callFilter.maxUsd,
+      left_out: out.leftOut,
+      ...(optionsShortRule ? { kept: out.kept } : {}),
+    };
+    const maxOpts = { excludeUrl, job, protectRanking, cap: readCap, callFilter, details };
+    rankWithout = (blocked) =>
+      blocked.size === 0 ? out.alternatives : rankListingMaxUsd(withoutBlocked(pool, blocked), maxOpts).alternatives;
+  } else if (payWith) {
     const reader: PayWithReader =
       depsPayWithRecords ??
       ((ids, pw) => {
