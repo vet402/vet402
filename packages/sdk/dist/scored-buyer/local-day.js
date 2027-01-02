@@ -32,18 +32,19 @@ function civilAddDays(y, m, d, days) {
         return null;
     return [ny, nm, nd];
 }
-function partsInZone(ms, timeZone) {
-    const fmt = new Intl.DateTimeFormat("en-US", {
-        timeZone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-    });
-    const map = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+/** Making a formatter is slow, so one is made for a whole search. */
+const clockOf = (timeZone) => new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+});
+function partsAt(ms, clock) {
+    const map = Object.fromEntries(clock.formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
     const hourRaw = map.hour ?? "0";
     const h = Number(hourRaw === "24" ? "0" : hourRaw);
     return {
@@ -57,12 +58,13 @@ function partsInZone(ms, timeZone) {
 }
 function findLocalMidnight(y, m, d, timeZone) {
     const approx = Date.UTC(y, m - 1, d, 12, 0, 0);
+    const clock = clockOf(timeZone);
     const hits = [];
     for (let h = -36; h <= 36; h += 1) {
         const ms = approx + h * MS_PER_HOUR;
         if (ms % MS_PER_HOUR !== 0)
             continue;
-        const p = partsInZone(ms, timeZone);
+        const p = partsAt(ms, clock);
         if (p.y === y && p.m === m && p.d === d && p.h === 0 && p.min === 0 && p.sec === 0) {
             hits.push(ms);
         }

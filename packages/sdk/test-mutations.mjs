@@ -1513,7 +1513,7 @@ const SELECTED = onlyIds
 const TEST_FILES = (await readdir(join(ROOT, "test")))
   .filter((f) => f.endsWith(".test.mjs"))
   .map((f) => `test/${f}`);
-const HEAVY = new Set(["spend-ledger-pay", "find-and-buy", "cross-network-guard", "spend-ledger-file", "journal-once"].map((f) => `test/${f}.test.mjs`));
+const HEAVY = new Set(["spend-ledger-pay", "find-and-buy", "cross-network-guard", "spend-ledger-file", "journal-once", "scored-buyer-run"].map((f) => `test/${f}.test.mjs`));
 const LIGHT = TEST_FILES.filter((f) => !HEAVY.has(f));
 if (LIGHT.length === 0 || LIGHT.length + HEAVY.size !== TEST_FILES.length) throw new Error("HEAVY has to name some of the test files, and only files that are there");
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
@@ -1642,6 +1642,7 @@ const after = await buildAndTest();
 if (after.code !== 0) {
   console.error(`RESTORE FAILED — the tree is not green after restoring (stage ${after.stage}, fail ${after.fail}).`);
   for (const name of after.failed) console.error(`  ✖ ${name}`);
+  if (after.report) console.error(after.report.slice(0, 6000));
   process.exit(3);
 }
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
