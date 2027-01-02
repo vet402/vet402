@@ -117,8 +117,9 @@ if (!TEST_DB) {
     json.alternatives.forEach((a, i) => assert.ok(text.includes(`${i + 1}. GET ${a.url}\n`)));
     // 最後に届いた日は、最後に試した日（昨日は届いていない）とは別に読む。
     const a = json.alternatives[0]!;
-    const days = (iso: string) => Math.round((Date.now() - Date.parse(iso)) / 86_400_000);
-    assert.deepEqual([days(a.last_paid_test_at), days(a.last_delivered_at)], [1, 2]);
+    // 種は DB の now() からの相対日数。試験の Date.now() と比べない（30 日シフトで DB だけ遅れると落ちる）。
+    const daysApart = Math.round((Date.parse(a.last_paid_test_at) - Date.parse(a.last_delivered_at)) / 86_400_000);
+    assert.equal(daysApart, 1, "最後に試した日は、最後に届いた日より 1 日だけ新しい");
     assert.ok(text.includes(`Last delivered ${a.last_delivered_at.slice(0, 10)}`));
     assert.deepEqual(await buckets(), { [`find:${ip}`]: 2 });
     for (const t of pending.splice(0)) await t();

@@ -28,8 +28,10 @@ if (!TEST_DB) {
   const ORIGIN = `https://${HOST}`;
   const HASH = `0x${"ab".repeat(32)}`;
   const TOKEN = BASE_USDC_ADDRESS.toLowerCase();
-  const now = new Date();
-  const sec = Math.floor(now.getTime() / 1000);
+  const clock = () => new Date();
+  const secAt = () => Math.floor(clock().getTime() / 1000);
+  /** find のモック行は import 時に 1 回だけ刻む（checkRows の checked_at が試験の途中で変わると deepEqual が落ちる）。 */
+  const loadIso = new Date().toISOString();
   const listing = (host: string, i: number, delivered: number): FindListing => ({
     resourceKey: `${host}/api`,
     url: `https://${host}/api`,
@@ -42,7 +44,7 @@ if (!TEST_DB) {
     delivered30d: delivered,
     paidAttempts30d: 20,
     resultUnseen30d: 0,
-    lastAttemptAt: now.toISOString(),
+    lastAttemptAt: loadIso,
   });
   const deep = listing(HOST, 1, 18);
   const listings = [...Array.from({ length: 60 }, (_, i) => listing(`better${i}.example.com`, i + 2, 20)), deep];
@@ -54,7 +56,7 @@ if (!TEST_DB) {
   let payToFlags: string[] = [];
   const findAlternatives = async (_like: string, limit: number) => {
     poolLimits.push(limit);
-    return { fetchedAt: now.toISOString(), listings: withBlocked ? [...blocked, ...listings] : listings };
+    return { fetchedAt: loadIso, listings: withBlocked ? [...blocked, ...listings] : listings };
   };
   /** Two sellers vet402 has not paid in 30 days. The second one has terms on record. */
   const untestedPlain = { ...listing("untested.example.com", 99, 0), paidAttempts30d: 0 };
@@ -62,14 +64,14 @@ if (!TEST_DB) {
   let untestedRows = [untestedPlain];
   const findUntested = async () => untestedRows;
   const checkRows = async (rows: readonly { observatoryId: string }[]) =>
-    new Map(rows.map((r) => [r.observatoryId, { recommendation: blocked.some((b) => b.observatoryId === r.observatoryId) ? ("BLOCK" as const) : verdict, reason_codes: [], checked_at: now.toISOString(), pay_to_flags: payToFlags }]));
+    new Map(rows.map((r) => [r.observatoryId, { recommendation: blocked.some((b) => b.observatoryId === r.observatoryId) ? ("BLOCK" as const) : verdict, reason_codes: [], checked_at: loadIso, pay_to_flags: payToFlags }]));
 
   // Every listing also takes USDC on the network the caller names, with deliveries there.
   const payable = (pw: { network: string; asset: string }) => ({
     accept: { scheme: "exact", network: pw.network, asset: pw.asset, amount: "10000", payTo: `0x${"1".repeat(40)}` },
     paidAttemptsOnAsset30d: 20,
     deliveredOnAsset30d: 20,
-    lastDeliveredOnAssetAt: now.toISOString(),
+    lastDeliveredOnAssetAt: loadIso,
     lastDeliveredOnAssetTx: null,
     lastDeliveredOnAssetNetwork: pw.network,
   });
@@ -77,6 +79,8 @@ if (!TEST_DB) {
   const snapshot = async (validUntil: number, only?: string[]) => {
     const { sql } = await import("drizzle-orm");
     const { getDb } = await import("@/lib/db/client");
+    const sec = secAt();
+    const nowIso = clock().toISOString();
     const origins = only ?? [deep, untestedTerms, ...blocked].map((l) => new URL(l.url).origin);
     const items = origins.map((origin) => ({
       origin,
@@ -89,9 +93,9 @@ if (!TEST_DB) {
     }));
     await getDb()!.execute(sql`
       INSERT INTO protect_terms_snapshot (id, accepting_new, as_of, valid_until, items, origin_trust, last_success_at)
-      VALUES (1, true, ${sec - 60}, ${validUntil}, ${JSON.stringify(items)}::jsonb, ${JSON.stringify(Object.fromEntries(origins.map((o) => [o, "ALLOW"])))}::jsonb, now())
+      VALUES (1, true, ${sec - 60}, ${validUntil}, ${JSON.stringify(items)}::jsonb, ${JSON.stringify(Object.fromEntries(origins.map((o) => [o, "ALLOW"])))}::jsonb, ${nowIso}::timestamptz)
       ON CONFLICT (id) DO UPDATE SET accepting_new = true, as_of = excluded.as_of, valid_until = excluded.valid_until,
-        items = excluded.items, origin_trust = excluded.origin_trust, last_success_at = now(), fail_streak = 0`);
+        items = excluded.items, origin_trust = excluded.origin_trust, last_success_at = ${nowIso}::timestamptz, fail_streak = 0`);
     const { resetProtectTermsReadCacheForTests } = await import("@/lib/protect-terms/read");
     resetProtectTermsReadCacheForTests();
   };
@@ -129,10 +133,10 @@ if (!TEST_DB) {
     await db.execute(sql`
       WITH e AS (
         INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, status, canonical_url, resource_id, endpoint_hash, last_seen_at)
-        VALUES (${resourceKey}, ${url}, 'cdp_bazaar', 'GET', 'eip155:8453', ${`0x${"1".repeat(40)}`}, '10000', 'active', ${url}, ${resourceId("GET", url)}, ${endpointHash(url)}, now())
+        VALUES (${resourceKey}, ${url}, 'cdp_bazaar', 'GET', 'eip155:8453', ${`0x${"1".repeat(40)}`}, '10000', 'active', ${url}, ${resourceId("GET", url)}, ${endpointHash(url)}, ${clock().toISOString()}::timestamptz)
         RETURNING id)
       INSERT INTO x402_l0_probes (endpoint_id, probed_at, method, verdict, http_status, raw_response_meta)
-      SELECT id, now() - interval '1 hour', 'GET', 'pass', 402,
+      SELECT id, ${new Date(secAt() * 1000 - 3_600_000).toISOString()}::timestamptz, 'GET', 'pass', 402,
         ${JSON.stringify({ protect: { offers: [{ network: "eip155:8453", asset: TOKEN, amount: "500000" }], origin, declaration_hash: HASH } })}::jsonb
       FROM e`);
     }
@@ -143,7 +147,7 @@ if (!TEST_DB) {
     untestedRows = [untestedPlain];
     payToFlags = [];
     poolLimits.length = 0;
-    await snapshot(sec + 1200);
+    await snapshot(secAt() + 1200);
   });
   after(async () => {
     const { sql } = await import("drizzle-orm");
@@ -198,7 +202,7 @@ if (!TEST_DB) {
   });
 
   test("Protect taking no new orders is an empty success", async () => {
-    await snapshot(sec + 1200, []);
+    await snapshot(secAt() + 1200, []);
     const { status, body } = await rest("");
     assert.deepEqual([status, body.alternatives, body.no_match.reason], [200, [], "none_with_protect_terms"]);
     assert.equal((await mcp()).no_match?.reason, "none_with_protect_terms");
@@ -247,7 +251,7 @@ if (!TEST_DB) {
       assert.deepEqual(marked((await mcp({ protect_supported: undefined })).sellers), []);
       payToFlags = [];
 
-      await snapshot(sec - 10);
+      await snapshot(secAt() - 10);
       const unread = await rest("", false);
       assert.equal(unread.status, 200, "terms nobody can read take nothing away from a plain find");
       assert.deepEqual(marked(unread.body.alternatives), []);
@@ -309,7 +313,7 @@ if (!TEST_DB) {
 
   test("terms that run low answer the same from the kept row and from a fresh one", async () => {
     const { readProtectTermsForDisplay, resetProtectTermsReadCacheForTests } = await import("@/lib/protect-terms/read");
-    const until = sec + 1200;
+    const until = secAt() + 1200;
     const at = (left: number) => (until - left) * 1000;
     assert.equal((await readProtectTermsForDisplay(at(400)))?.ok, true);
     const kept = await readProtectTermsForDisplay(at(359));
@@ -352,7 +356,7 @@ if (!TEST_DB) {
   });
 
   test("terms that are out of date answer unavailable, never a list", async () => {
-    await snapshot(sec - 10);
+    await snapshot(secAt() - 10);
     const { status, body } = await rest("");
     assert.equal(status, 503);
     assert.equal(body.error, "protect_terms_unavailable");
