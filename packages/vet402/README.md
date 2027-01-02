@@ -121,6 +121,18 @@ npx vet402 check https://specfleet.kopachelli.workers.dev/propublica-nonprofits/
 
 Prints `ALLOW`, `WARN`, `BLOCK` or `UNKNOWN` with the reasons and the public record. Exit code 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error. `--json` prints the full result. No key, no wallet, nothing is paid.
 
+## One purchase as one HTML file
+
+Call `safePay` with an `idempotencyKey` and a `paymentJournal` from `createFilePaymentJournal`, and save the `receipt` of the result as JSON. A payment made without an `idempotencyKey` is removed from the journal when it is delivered, so `record` cannot find it. `record` reads both, compares the payment, the answer and any refund, and writes one self-contained HTML file. Nothing is paid and no key is read.
+
+```bash
+npx vet402 record ./receipt.json --journal ./payments --rpc https://your-base-rpc.example --out purchase.html
+```
+
+The chain is read through the RPC you pass, so you choose who sees which purchase you look up. Without `--rpc` the page says that the payment was not looked up on the chain, and the exit code is 2. Without `--out` the file is named after the transaction. A file that is already there is left as it is. `--json` prints the result, and writes the HTML file when `--out` is given.
+
+Exit code 0 when the records prove a payment, 1 when they do not agree with each other, 2 when a payment or its answer is not proven, 3 on a usage, file or read error.
+
 ## Leave a note for your AI agent
 
 ```bash

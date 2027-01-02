@@ -72,7 +72,9 @@ export function materializePicks(rows: readonly PurchaseRow[]): {
     }
     let shop: string;
     try {
-      shop = normalizeFindBuySource({ url: row.resource_url }).value;
+      const url = new URL(normalizeFindBuySource({ url: row.resource_url }).value);
+      // The query names the city, so with it one shop would count as another shop in every city.
+      shop = `${url.origin}${url.pathname}`;
     } catch {
       skipped.push({ seller_request_id: id, reason: "resource_url_invalid" });
       continue;

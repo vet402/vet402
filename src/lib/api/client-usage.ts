@@ -191,7 +191,7 @@ export const SELF_MONITOR_NAMES: readonly string[] = [
   "vet402-wallets-reconcile",
   // scripts/skill-live-check.mjs が本番の curl に付ける。配布物の vet402-sdk/ とは別の名前。
   "vet402-skill-live",
-  // scripts/forecast/archive-observations.ts が api.weather.gov に名乗る。vet402.com は呼ばない。
+  // 定時の観測アーカイブが api.weather.gov に名乗る。vet402.com は呼ばない。
   "vet402-forecast",
 ];
 /** Takeshi_Automation の監視が名乗る先頭（`kizuna-grant-figures/1` など）。社内の接頭辞で、配布物には使わない。 */
