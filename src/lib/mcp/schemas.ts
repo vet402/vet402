@@ -1467,6 +1467,7 @@ export const findSellersOutput = z
           price_usd: z.number().nullable(),
           network: z.string().nullable(),
           record_url: z.string(),
+          path_template: z.literal(true).optional().describe("The URL has a part to fill in before you call it."),
           ...protectTermsRowOut,
         })
         .strict(),
@@ -1475,6 +1476,20 @@ export const findSellersOutput = z
     rate_formula: z.string(),
     rules_version: z.string(),
     as_of: iso,
+    window_days: z.number().int().optional().describe("90 when sellers come from tests 30 to 90 days old."),
+    window_note: z.string().optional(),
+    other_networks: z
+      .array(
+        z
+          .object({
+            network: z.string(),
+            network_name: z.string(),
+            job_symbols: z.array(z.string()).optional(),
+          })
+          .strict(),
+      )
+      .optional()
+      .describe("Chains to try as pay_network. A seller for this job delivered there in the last 30 days and the check answers ALLOW or WARN. Left out when that read fails. A missing field is not a count of chains."),
     truncated: z.boolean(),
     truncated_fields: z.array(z.string()).optional().describe("With truncated true: the lists that lost rows to keep this answer short."),
     pay_with: payWithSummaryOut.optional(),

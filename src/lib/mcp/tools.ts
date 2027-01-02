@@ -67,13 +67,18 @@ import {
   type PayWithRecord,
 } from "@/lib/find/pay-with";
 import {
+  FIND_FALLBACK_WINDOW_DAYS,
   FIND_WINDOW_DAYS,
+  FIND_WINDOW_NOTE_90,
   FIND_MIN_DELIVERED_RATE,
   findJudgedAttempts,
   rankFindAlternatives,
   wilsonLower,
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
+import { findMayUseFallbackWindow, triedOnlyBefore30Days } from "@/lib/find/find-rank-pass";
+import { deliveredOnOtherNetworks } from "@/lib/find/pay-network-hint";
+import { pathTemplateField, untestedByFit } from "@/lib/find/untested";
 import { othersForPublic, SHARED_LISTING_OTHERS_MESSAGE, SHARED_LISTING_OTHERS_NOTE } from "@/lib/decision/per-listing-settlement-public";
 import { sharedListingPayeeOf } from "@/lib/decision/shared-listing-payee";
 import { CHECK_CALL_WITH_NOTE, CHECK_CALL_WITH_NOTE_PAY, PAY_NEXT_ACTION, withLowerAmount } from "@/lib/api/check-answer-notes";
@@ -1859,8 +1864,8 @@ export async function findSellers(
     );
   }
   // 払える案内は配達の実績がある出品だけを返す（未購入の出品は accepts を照合しても実績が無い）。
-  // 用途の仕事は広く読んで判定を通すので、件数はここで切る。
-  const untestedRead = payWith ? [] : pathRegex ? fitInputFirst(shown, untestedPool).slice(0, FIND_UNTESTED_MAX) : fitInputFirst(shown, untestedPool);
+  // 語ごと・用途ごとに読んだ候補を並べてから切る。GET /api/v1/find と同じ件数。
+  const untestedRead = payWith ? [] : untestedByFit(shown, untestedPool, job).slice(0, FIND_UNTESTED_MAX);
   const pay = payPickOf(payWith, payRecords, shown);
   let protectPreviews = new Map<string, import("@/lib/protect-terms/find-filter").ProtectTermsFindPreview>();
   let termsEmpty = false;
@@ -1897,15 +1902,37 @@ export async function findSellers(
         : (blocked) => fitInputFirst(shown, withoutBlocked(afterTerms, blocked), pay);
   }
   // 売り手の候補と、未購入の出品の両方を、check と同じ判定に通す（どちらも BLOCK は出さない）。
-  const [picked, untestedChecks] = deps.checkFindRows
+  const [picked30, untestedChecks] = deps.checkFindRows
     ? await readChecks(() => Promise.all([pickChecked(async (blocked) => fitInputFirst(shown, await rankWithout(blocked), pay), limit, deps.checkFindRows!, pay), deps.checkFindRows!(untestedRead)]))
     : [null, null];
-  const chosen = picked ? picked.rows : fitInputFirst(shown, ranked!.alternatives, pay);
+  let picked = picked30;
+  let chosen = picked ? picked.rows : fitInputFirst(shown, ranked!.alternatives, pay);
+  // 30 日に届いた売り手が無い時だけ、90 日を 1 回読む。決まりは GET /api/v1/find と同じ関数。
+  let older: { as_of: string } | null = null;
+  if (findMayUseFallbackWindow(true, "q", payWith, callParse.value, filterActive, picked?.excludedBlock, phraseJob !== null, chosen.length)) {
+    const found90 = await listingsForLikes(likes, deps.findAlternatives, { ...readCtx, windowDays: FIND_FALLBACK_WINDOW_DAYS });
+    const rows90 = triedOnlyBefore30Days(found90.listings, found90.fetchedAt);
+    const rank90 = (blocked: ReadonlySet<string>) =>
+      fitInputFirst(shown, rankFindAlternatives(withoutBlocked(rows90, blocked), null, deps.checkFindRows ? checkedReadCap(limit) : limit, job, protectRanking).alternatives);
+    const picked90 = deps.checkFindRows ? await readChecks(() => pickChecked(rank90, limit, deps.checkFindRows!)) : null;
+    const chosen90 = picked90 ? picked90.rows : rank90(new Set());
+    if (chosen90.length > 0) {
+      picked = picked90;
+      chosen = chosen90;
+      older = { as_of: found90.fetchedAt };
+    }
+  }
   let untested = untestedRead.filter((s) => untestedChecks?.get(s.observatoryId)?.recommendation !== "BLOCK");
   const excludedBlock = picked ? { excluded_block: picked.excludedBlock + untestedRead.length - untested.length, checked_not_shown: picked.notShown } : {};
 
   if (!termsEmpty && phraseJob && ranked!.alternatives.length === 0 && untestedRead.length === 0) return unreadAnswer(pool.fetchedAt);
-  const details = await listingDetailsOrEmpty(deps.listingDetails ?? null, chosen.map((s) => s.observatoryId));
+  const detailReader = deps.listingDetails ?? null;
+  const details = await listingDetailsOrEmpty(older && detailReader ? (ids) => detailReader(ids, FIND_FALLBACK_WINDOW_DAYS) : detailReader, chosen.map((s) => s.observatoryId));
+
+  const elsewhere =
+    payWith && chosen.length === 0 && !filterActive
+      ? await deliveredOnOtherNetworks({ asked: payWith.network, pool: pool.listings, job, details: deps.listingDetails ?? null, checker: deps.checkFindRows ?? null })
+      : {};
 
   if (terms && untested.length > 0) {
     const kept = await terms.filterFindListingsByProtectTerms(untested, (deps.now?.() ?? new Date()).getTime(), (s) => terms.findListingVerdict(untestedChecks?.get(s.observatoryId) ?? null), null);
@@ -1988,14 +2015,17 @@ export async function findSellers(
         price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
         network: s.network,
         record_url: recordUrlOf(s.observatoryId),
+        ...pathTemplateField(s.url),
         ...(protectPreviews.has(s.observatoryId) ? { protect_terms: protectPreviews.get(s.observatoryId)! } : {}),
       })),
       method_url: METHOD_URL,
       rate_formula: FIND_RATE_FORMULA,
-      rules_version: publicRulesVersion(new Date(pool.fetchedAt)),
-      as_of: pool.fetchedAt,
+      rules_version: publicRulesVersion(new Date(older?.as_of ?? pool.fetchedAt)),
+      as_of: older?.as_of ?? pool.fetchedAt,
+      ...(older ? { window_days: FIND_FALLBACK_WINDOW_DAYS, window_note: FIND_WINDOW_NOTE_90 } : {}),
       truncated: false,
       ...payWithTop,
+      ...elsewhere,
       ...(trustLayerStructuredNextActionEnabled()
         ? {
             next_action: nextAfterFind({

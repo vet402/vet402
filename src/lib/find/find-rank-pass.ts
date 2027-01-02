@@ -184,6 +184,12 @@ export async function runFindRankPass(input: {
   };
 }
 
+/** 90 日の読みに足す掲載。30 日の中で試した掲載は入れない（新しい失敗を、古い配達で戻さない）。 */
+export function triedOnlyBefore30Days(listings: readonly FindListing[], fetchedAt: string): FindListing[] {
+  const freshFrom = Date.parse(fetchedAt) - FIND_WINDOW_DAYS * 86_400_000;
+  return listings.filter((s) => s.lastAttemptAt !== null && Date.parse(s.lastAttemptAt) <= freshFrom);
+}
+
 export function findMayUseFallbackWindow(
   optionsShortRule: boolean,
   basis: string,

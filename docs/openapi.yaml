@@ -12846,8 +12846,21 @@ components:
         untested:
           type: array
           items: { type: object }
-          description: Listings that fit q and show no paid test now.
+          description: Listings that fit q and show no paid test now, closest to q first. path_template true marks a URL with a part to fill in before you call it.
         untested_note: { type: string }
+        other_networks:
+          type: array
+          description: Can appear with pay_network when alternatives is empty. Chains where a seller for this job delivered in the last 30 days and the check answers ALLOW or WARN. Ask again with one of them as pay_network. Left out when the check or the delivery read fails. A missing field is not a count of chains.
+          items:
+            type: object
+            required: [network, network_name]
+            properties:
+              network: { type: string, description: CAIP-2 chain id. }
+              network_name: { type: string, description: Name vet402 uses for that chain. }
+              job_symbols:
+                type: array
+                items: { type: string }
+                description: Currency or ticker symbols from q that such a seller names in its URL or description.
         words_not_used_note: { type: string, description: Says that a seller below may not cover those words. }
         how_to_use:
           type: string
