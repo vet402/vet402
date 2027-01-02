@@ -218,3 +218,18 @@ test("FDUSD price fits token price listing", () => {
   const fit = listingFit(row("/v1/token-price", "FDUSD stablecoin price oracle", 10, 10), job);
   assert.equal(fit.kind, "full");
 });
+
+test("30 日の候補が BLOCK で消えた時は広げない", async () => {
+  const windows: (number | undefined)[] = [];
+  const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=Toyota%20financials"), {
+    findAlternatives: async (_l, _n, ctx) => {
+      windows.push(ctx?.windowDays);
+      return { fetchedAt: "2026-12-20T00:00:00.000Z", listings: [row("/api/company-financials", "Company income statement", 9, 10)] };
+    },
+    checkRows: async (batch) => new Map(batch.map((b) => [b.observatoryId, { recommendation: "BLOCK", reason_codes: ["l0_fail"], checked_at: "2026-12-20T00:00:00.000Z" }])) as never,
+  }, { allowLimit: true, completeUrl: true, shortRule: true });
+  const body = await res.json();
+  assert.equal(body.alternatives.length, 0);
+  assert.equal(body.excluded_block, 1);
+  assert.ok(!windows.includes(90));
+});
