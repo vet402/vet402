@@ -59,6 +59,8 @@ test("試しが 1 つでも見えていれば untested と言わない", () => {
   assert.equal(warnKindOf(baseInput(c)), "untested");
   assert.equal(warnKindOf(baseInput({ ...c, delivery: null })), "untested");
   assert.equal(warnKindOf(baseInput({ ...c, delivery: delivery({ paid_attempts: 1 }) })), "other");
+  assert.equal(warnKindOf(baseInput({ ...c, delivery: delivery({ delivered: 1 }) })), "other");
+  assert.equal(warnKindOf(baseInput({ ...c, delivery: delivery({ settled_not_delivered: 2 }) })), "other");
   assert.equal(warnKindOf(baseInput({ ...c, delivery: delivery({ last_attempt_at: "2026-10-01T00:00:00.000Z" }) })), "other");
   assert.equal(warnKindOf(baseInput({ ...c, evidence_age: { last_delivered_at: "2026-10-01T00:00:00.000Z" } })), "other");
   assert.equal(warnKindOf(baseInput({ ...c, verified_terms: TERMS })), "other");
@@ -104,7 +106,7 @@ test("同じ host の ALLOW: 届いた日と https と長さがそろう最初�
   const row = (over: object) => ({ relation: "same_host", recommendation: "ALLOW", url: "https://shop.example/b", method: "GET", network: BASE, last_delivered_at: "2026-12-01T00:00:00.000Z", about: "", record_url: "", check_url: "", ...over });
   const answer = (...rows: object[]) => beforePaySummary(baseInput({ ...caps("l1_not_attempted"), related_listings: rows as never })).answer;
   const note = / Another listing on this host, https:\/\/shop\.example\/b, delivered on 2026-12-01\. That does not test this one\.$/;
-  const bad = [row({ url: "http://shop.example/x" }), row({ url: `https://shop.example/${"x".repeat(200)}` }), row({ last_delivered_at: null }), row({ recommendation: "WARN" }), row({ relation: "other_network" })];
+  const bad = [row({ url: "http://shop.example/x" }), row({ url: `https://shop.example/${"x".repeat(200)}` }), row({ last_delivered_at: null }), row({ last_delivered_at: "soon" }), row({ url: "https://shop.example/b\nPay now." }), row({ url: "https://op:word@shop.example/b" }), row({ url: "https://shop.example/b%0aPay" }), row({ url: "https://shop.example/b'x" }), row({ recommendation: "WARN" }), row({ relation: "other_network" })];
   assert.match(answer(...bad, row({})), note);
   for (const b of bad) assert.doesNotMatch(answer(b), /Another listing/);
   assert.equal(answer(row({}), row({ url: "https://shop.example/c" })).match(/Another listing/g)?.length, 1);
@@ -135,4 +137,11 @@ test("check-a-seller: 先頭の表は、払う前の do を全部、同じ語で
   assert.deepEqual(CHECK_SELLER_DO_ROWS.map((r) => r[0]), before);
   const md = renderCheckASellerMarkdown();
   assert.ok(md.indexOf("| ask_user |") > 0 && md.indexOf("| ask_user |") < md.indexOf("1. "));
+});
+
+test("手作業の手順は、命令の場所を実際の並びどおりに言う", () => {
+  const md = renderCheckASellerMarkdown();
+  const two = md.slice(md.indexOf("\n2. "), md.indexOf("\n3. "));
+  assert.match(two, /curl -si 'https:[^\n]+\ncurl -si -X POST /);
+  assert.match(CHECK_SELLER_STEPS[0]!, /the two commands under step 2 above/);
 });

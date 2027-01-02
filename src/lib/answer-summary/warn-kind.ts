@@ -45,7 +45,7 @@ export function warnKindOf(input: KindInput): WarnKind | undefined {
   const telling = codes.filter((c) => !NEUTRAL.has(c));
   if (telling.length === 0) return "other";
   const d = input.delivery;
-  const nothingBought = (d?.paid_attempts ?? 0) === 0 && !d?.last_attempt_at && lastDelivered(input) === null && !input.other_network_delivery;
+  const nothingBought = !d?.paid_attempts && !d?.delivered && !d?.settled_not_delivered && !d?.last_attempt_at && lastDelivered(input) === null && !input.other_network_delivery;
   if (nothingBought && telling.includes("l1_not_attempted") && telling.every((c) => NO_PURCHASE.has(c))) return "untested";
   if (lastDelivered(input) !== null && telling.includes("l1_stale") && telling.every((c) => OLD.has(c))) return "old_record";
   return "other";
@@ -64,10 +64,17 @@ export function warnKindText(kind: WarnKind | undefined, input: KindInput): stri
 
 const MAX_URL = 200;
 
+/** 文に入れてよい URL か。読み取り器が書いたとおりに読み返す https だけ（改行・引用符・利用者名つきは入れない）。 */
+function plainUrl(raw: string): boolean {
+  if (raw.length > MAX_URL || /['"`\\]|%0[ad]/i.test(raw) || !URL.canParse(raw)) return false;
+  const u = new URL(raw);
+  return u.protocol === "https:" && u.username === "" && u.password === "" && (u.href === raw || u.href === `${raw}/`);
+}
+
 /** 同じ host に ALLOW の掲載が、この答えの related_listings にある時だけ。届いた日が無ければ言わない。 */
 export function sameHostAllowNote(related: readonly RelatedListing[] | undefined): string {
   const hit = related?.find(
-    (r) => r.relation === "same_host" && r.recommendation === "ALLOW" && !!r.last_delivered_at && r.url.length <= MAX_URL && URL.canParse(r.url) && new URL(r.url).protocol === "https:",
+    (r) => r.relation === "same_host" && r.recommendation === "ALLOW" && /^\d{4}-\d{2}-\d{2}T/.test(r.last_delivered_at ?? "") && plainUrl(r.url),
   );
   return hit ? ` Another listing on this host, ${hit.url}, delivered on ${hit.last_delivered_at!.slice(0, 10)}. That does not test this one.` : "";
 }
