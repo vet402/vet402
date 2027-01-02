@@ -2,6 +2,7 @@
 // パスの語か、説明の動詞・動作の名か、説明の名詞だけを数える。
 // 名詞の前に置いた過去分詞（scraped pages）と、二重引用符の中は数えない。
 import {
+  CRYPTO_WORDS,
   FIND_ACTIONS,
   FIND_PAIRED_OBJECTS,
   FIND_STANDALONE_OBJECTS,
@@ -9,6 +10,7 @@ import {
   pathWords,
   type JobUse,
 } from "@/lib/find/terms";
+import { fxPairOf } from "@/lib/find/fx-pair";
 import { USE_TOPICS } from "@/lib/find/topics";
 
 const PREPS = new Set(["of", "to", "for", "from", "into", "in", "on", "with", "by", "as", "at", "per", "and", "or"]);
@@ -29,6 +31,10 @@ export type JobRoles = {
   words?: readonly string[];
   /** Currency or ticker symbols from the job (lowercase), for ordering within one fit. */
   symbols?: readonly string[];
+  /** 用途に読まなかった語。順番にだけ使う（rank.ts）。 */
+  leftover?: readonly string[];
+  /** 掲載の URL の query の通貨の組を読まない（有料の find）。 */
+  pathOnly?: true;
   phrase?: string;
 };
 
@@ -104,9 +110,11 @@ function newsSummarizeBoost(listing: { description: string | null }, job: JobRol
   return 0;
 }
 
-/** 道が用途を名指し、not_path の語が道に無く、売り手の説明も用途を名指す出品だけ。 */
-export function listingMatchesUse(listing: { url: string; description: string | null }, useKey: string): boolean {
+/** 道が用途を名指し、not_path の語が道に無く、売り手の説明も用途を名指す出品だけ。例外は、URL の query に通貨の組がある為替（有料の find では読まない）。 */
+export function listingMatchesUse(listing: { url: string; description: string | null }, useKey: string, pathOnly?: true): boolean {
   const topic = USE_TOPICS[useKey];
+  // 道にも説明にも為替の語が無くても、URL の query が通貨の組を名指していれば為替。
+  if (!pathOnly && useKey === "exchange rate" && fxPairOf(listing.url) !== null) return true;
   if (!topic || !listing.description) return false;
   const tokens = pathTokens(listing.url);
   if (hasPhrase(tokens, topic.not_path)) return false;
@@ -115,8 +123,17 @@ export function listingMatchesUse(listing: { url: string; description: string | 
     const broad = topic.broad;
     if (!broad || !hasPhrase(tokens, broad.path) || !broad.says.test(said) || broad.unless.test(said)) return false;
   }
+  // 泳ぐ池の説明は、流動性プールとも言っていない限り別の物。「swimming pool ではない」という断りは数えない。
+  const poolSaid = said.replace(/\b(?:not|no|without|except|never|non)\b(?:\W+(?:a|an|the|any|for))?\W+\bswimming\b/gi, " ");
+  if (useKey === "liquidity pool" && /(?<!non-)\bswimming\b/i.test(poolSaid) && !/\b(?:liquidity|dex) pools?\b|\bpools? liquidity\b/i.test(said)) return false;
   return DESCRIBES.get(useKey)!.test(said);
 }
+
+const CRYPTO_SAYS = /\b(?:crypto|cryptocurrency|cryptocurrencies|bitcoin|btc|ethereum|eth|defi)\b/i;
+
+/** crypto の市況を頼んだ文に、別の市場（天気の賭け、電力）のまとめを返さない。 */
+const briefsAnotherMarket = (listing: { url: string; description: string | null }, job: JobRoles): boolean =>
+  (job.uses ?? []).some((u) => u.key === "market brief") && (job.words ?? []).some((w) => CRYPTO_WORDS.has(w)) && !CRYPTO_SAYS.test(`${pathWords(listing.url).join(" ")} ${listing.description ?? ""}`);
 
 /** 句（用途が読めない文）が、道か、引用符の外の説明に、その並びのままあるか。 */
 function hasJobPhrase(listing: { url: string; description: string | null }, phrase: string): boolean {
@@ -154,7 +171,7 @@ export function listingFit(
 ): ListingFit {
   if (job.phrase) return { kind: hasJobPhrase(listing, job.phrase) ? "full" : "none", score: 0 };
   const uses = job.uses ?? [];
-  if (uses.some((u) => u.required && !listingMatchesUse(listing, u.key))) return { kind: "none", score: 0 };
+  if (uses.some((u) => u.required && !listingMatchesUse(listing, u.key, job.pathOnly)) || briefsAnotherMarket(listing, job)) return { kind: "none", score: 0 };
   const path = evidenceOfWords(pathWords(listing.url));
   const desc = evidenceOfDescription(listing.description);
   const actions = new Set([...path.actions, ...desc.actions]);
@@ -166,7 +183,7 @@ export function listingFit(
   const score =
     (job.actions.length > 0 ? (actionInPath ? 2 : actionHit ? 1 : 0) : 0) +
     (job.objects.length > 0 ? (objectInPath ? 2 : objectHit ? 1 : 0) : 0) +
-    uses.filter((u) => !u.required && listingMatchesUse(listing, u.key)).length +
+    uses.filter((u) => !u.required && listingMatchesUse(listing, u.key, job.pathOnly)).length +
     newsSummarizeBoost(listing, job);
 
   if (uses.length > 0 && job.actions.length === 0 && job.objects.length === 0) return { kind: "full", score, exact: hasExactSegment(listing.url, job) };

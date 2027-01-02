@@ -5,6 +5,7 @@
 import type { FindListing } from "@/lib/find/reads";
 import { listingFit, type JobRoles } from "@/lib/find/fit";
 import { namesSymbol } from "@/lib/find/price-symbols";
+import { leftoverHits } from "@/lib/find/terms";
 
 /** 仕事の文の記号（NGN など）を、道か説明に持つ数。 */
 const symbolHits = (listing: FindListing, symbols: readonly string[] | undefined): number => (symbols ?? []).filter((s) => namesSymbol(listing, s)).length;
@@ -162,6 +163,8 @@ export function rankFindAlternatives(
         const ha = symbolHits(a.s, job.symbols);
         const hb = symbolHits(b.s, job.symbols);
         if (hb !== ha) return hb - ha;
+        const left = leftoverHits(b.s, job.leftover) - leftoverHits(a.s, job.leftover);
+        if (left !== 0) return left;
         return cmpListing(a.s, b.s, protect, prefer);
       });
     return { alternatives: kept.slice(0, Math.min(maxAlternatives, kept.length)).map((row) => row.s), dropped };

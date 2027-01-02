@@ -21,12 +21,13 @@ export const PAY_WITH_POOL_SIZE = 500;
  * 要る用途があれば、その1つ目の path の式で1回だけ読む。要る用途には全部合う出品しか返らないので、これで足りる。
  * 無ければ今までどおり、用途の語ごとに1回。
  */
-export function readPlanOfJob(job: Pick<ParsedJob, "terms" | "uses">): { likes: string[]; pathRegex?: string } {
+export function readPlanOfJob(job: Pick<ParsedJob, "terms" | "uses">): { likes: string[]; pathRegex?: string; fxPairInUrl?: true } {
   const use = job.uses.find((u) => u.required);
   const terms = use ? [likeTokenOfUse(use.key)] : job.terms;
   const likes = terms.map((term) => searchLikePattern(term)).filter((like): like is string => like !== null);
   const pathRegex = use ? pathRegexOfUse(use.key) : null;
-  return pathRegex ? { likes, pathRegex } : { likes };
+  if (!pathRegex) return { likes };
+  return use?.key === "exchange rate" ? { likes, pathRegex, fxPairInUrl: true } : { likes, pathRegex };
 }
 
 export async function listingsForLikes(

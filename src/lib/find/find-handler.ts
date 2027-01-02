@@ -50,9 +50,11 @@ import {
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor, callWithUnreadable, namedUnmarked, withoutChoiceTotals } from "./call-with";
+import { fxPairOf } from "@/lib/find/fx-pair";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
 import {
+  NEUTRAL,
   closestJobsOf,
   jobOf,
   jobOfPath,
@@ -65,7 +67,7 @@ import {
   redactFindInput,
   searchedAs,
   unreadWordsOf,
-  wordsInNoRow,
+  wordsNotInFirst,
   WORDS_NOT_USED_NOTE,
   type ParsedJob,
 } from "./terms";
@@ -132,7 +134,7 @@ export type FindDeps = {
 
 
 export const FIND_USES_RULE =
-  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. Company financials, liquidity pool and smart money are used only when the job names nothing else from these lists. A job that was read as company and that names financials, a balance sheet, a cash flow, an income statement, fundamental, a 10-K or a 10-Q is read as company financials only. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Summarize is different beside news, stock price, crypto price, bitcoin price, ethereum price, sec filing, company, reddit, tweet, sentiment or the word weather: that word must match in any word order, and summarize only raises the order, unless the job also names pdf, markdown, youtube, transcription or screenshot. A use with to in its name, such as text to speech, is left out when the job names it the other way round. A job of two to five words that names no use matches listings whose URL path or description holds those words together. Within one fit, a listing comes first when a URL path segment is made of words from the job, as /weather is for weather forecast.`;
+  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. Company financials, liquidity pool and smart money are used only when the job names nothing else from these lists. Market brief is used in the same way, and also for a job that says crypto or cryptocurrency, as in crypto market summary. The word right before market can be crypto or cryptocurrency, or one of these: ${[...NEUTRAL].join(", ")}. Small words such as the and best are skipped, and the word before them is read the same way. After any other word the job is not read as a market brief, as in job market summary, energy market brief or energy the market brief. A market brief job that says crypto or cryptocurrency matches only listings whose URL path or description has crypto, cryptocurrency, cryptocurrencies, bitcoin, btc, ethereum, eth or defi as a whole word. A job that was read as company and that names financials, a balance sheet, a cash flow, an income statement, fundamental, a 10-K or a 10-Q is read as company financials only. A listing matches a use only when its URL path names it and its description does too, except for the currency pairs below. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Summarize is different beside news, stock price, crypto price, bitcoin price, ethereum price, sec filing, company, reddit, tweet, sentiment or the word weather: that word must match in any word order, and summarize only raises the order, unless the job also names pdf, markdown, youtube, transcription or screenshot. A use with to in its name, such as text to speech, is left out when the job names it the other way round. A job of two to five words that names no use matches listings whose URL path or description holds those words together. Within one fit, a listing comes first when a URL path segment is made of words from the job, as /weather is for weather forecast. In GET /api/v1/find and MCP find_x402_sellers, a listing whose URL or description holds more of the currency or ticker symbols of the job comes next, then one whose URL path, URL query, description or use tags hold more of the words that no use was read from, except address and addresses, and an exchange rate job also matches a listing whose URL query names a currency pair, as in from=USDT&to=NGN.`;
 
 const FIND_RULE_COUNT = "At most three are returned.";
 
@@ -153,7 +155,7 @@ function findRuleFor(limit: number | null): string {
 
 /** 毎回の答えに載せる 1 文。全文は explain=1 で返す（2026-12-28。全文は約 1,000 トークンあり、毎回同じ）。 */
 export function findRuleSummary(limit: number, days: number = FIND_WINDOW_DAYS): string {
-  return `Sellers that fit the job and delivered at least 80% of their paid tests in the last ${days} days, ordered by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
+  return `Sellers that fit the job and delivered at least 80% of their paid tests in the last ${days} days, ordered by fit and URL path, then by how many of your symbols, then other words, they hold, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
 }
 
 /** GET /api/v1/find だけが、3 つとも渡す。有料の検索（/api/v1/paid/find）は渡さず、受ける入力も答えも今までどおり。 */
@@ -263,10 +265,10 @@ async function prepareFindListings(
 }
 
 /** 公開の有料試験が見えない掲載。MCP の untested と同じ読み方で、候補が頼んだ数に足りない時だけ（249・257）。読めなくても検索の答えは返す。 */
-async function untestedOf(deps: FindDeps, checker: FindRowsChecker | null, input: string, job: ParsedJob, likes: string[], pathRegex: string | undefined, pay: { payWith: PayWith; maxUsd: string | null } | null): Promise<Record<string, unknown>> {
+async function untestedOf(deps: FindDeps, checker: FindRowsChecker | null, input: string, job: ParsedJob, likes: string[], pathRegex: string | undefined, fxPairInUrl: true | undefined, pay: { payWith: PayWith; maxUsd: string | null } | null): Promise<Record<string, unknown>> {
   if (!deps.findUntested) return {};
   try {
-    const lists = await Promise.all(likes.map((like) => deps.findUntested!(like, pathRegex ? { pathRegex } : undefined)));
+    const lists = await Promise.all(likes.map((like) => deps.findUntested!(like, pathRegex ? { pathRegex, ...(fxPairInUrl ? { fxPairInUrl } : {}) } : undefined)));
     const seen = new Set<string>();
     const fit = lists.flat().filter((s) => !seen.has(s.url) && seen.add(s.url) && listingFit(s, job).kind === "full" && (pay === null || listedWithin(s, pay)));
     const rows = fitInputFirst(input, fit).slice(0, UNTESTED_SHOWN);
@@ -453,14 +455,18 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     basis = "q";
     input = redactFindInput(q);
     job = jobOf(q);
-    // 記号の順番は無料の答えだけ。有料の答えの並びは変えない。
-    if (!options.shortRule) delete job.symbols;
+    // 記号の順番と、URL の query の通貨の組は、無料の答えだけ。有料の答えの候補と並びは変えない。
+    if (!options.shortRule) {
+      delete job.symbols;
+      job.pathOnly = true;
+    }
   }
   // 用途が 1 つも読めない文は、句そのもの（speech to text）を持つ掲載だけを探す。無ければ「読めなかった」と答える。
   const phraseJob = basis === "q" && job.terms.length === 0 ? phraseJobOf(input) : null;
   const unread = basis === "q" ? unreadWordsOf(input, phraseJob ? { ...job, terms: [] } : job) : [];
   const readJob = job;
   if (phraseJob) job = phraseJob;
+  else if (options.shortRule && unread.length > 0) job = { ...job, leftover: unread };
   const queryTerms = job.terms;
 
   const emptyAnswer = (asOf: string): Response =>
@@ -491,7 +497,10 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
   if (queryTerms.length === 0) return emptyAnswer(new Date().toISOString());
 
   try {
-    const { likes, pathRegex } = readPlanOfJob(job);
+    const plan = readPlanOfJob(job);
+    const { likes, pathRegex } = plan;
+    // 通貨の組の読みと残った語の順番は無料の答えだけ。有料の答えの候補と並びは変えない。
+    const fxPairInUrl = options.shortRule ? plan.fxPairInUrl : undefined;
     if (likes.length === 0) return emptyAnswer(new Date().toISOString());
 
     const widePool =
@@ -509,7 +518,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
     const readCtx: FindAlternativesReadContext | undefined =
       payWith || pathRegex
-        ? { ...baseReadCtx, ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}) }
+        ? { ...baseReadCtx, ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
         : baseReadCtx;
     const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
@@ -640,9 +649,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       deps.listingDetails ?? (db ? (ids) => readListingDetails(db, ids, deliveryWindowDays) : null);
     const details = await listingDetailsOrEmpty(detailReader, rankedList.map((s) => s.observatoryId));
 
-    const untested = options.shortRule && basis === "q" && !callFilter?.call && !phraseJob && !discovery.options.filterActive && rankedList.length < cap ? await untestedOf(deps, checker, input, job, likes, pathRegex, payWith ? { payWith, maxUsd: callFilter?.maxUsd ?? null } : null) : {};
+    const untested = options.shortRule && basis === "q" && !callFilter?.call && !phraseJob && !discovery.options.filterActive && rankedList.length < cap ? await untestedOf(deps, checker, input, job, likes, pathRegex, fxPairInUrl, payWith ? { payWith, maxUsd: callFilter?.maxUsd ?? null } : null) : {};
     const rowMatches = options.shortRule && basis === "q" ? rankedList.map((s) => matchWordsOf(input, s)) : [];
-    const unused = wordsInNoRow(unread, rowMatches);
+    const unused = wordsNotInFirst(unread, rowMatches);
 
     return signedJson(
       request,
@@ -695,6 +704,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             ...(picked ? { check: (options.shortRule ? shownCheck : paidShownCheck)(picked.checks.get(s.observatoryId)!) } : {}),
             ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
             ...(options.shortRule && basis === "q" ? { match: rowMatches[i]!, ...rowMatchNote(input, s, rowMatches[i]!, queryTerms), ...rowGaps(input, unread, rowMatches[i]!, queryTerms, s.url) } : {}),
+            ...(options.shortRule && queryTerms.includes("exchange rate") && fxPairOf(s.url) ? { pair: fxPairOf(s.url)! } : {}),
             rank: i + 1,
             next: i + 1 < rankedList.length ? i + 2 : null,
             call_with: details === null ? callWithUnreadable(s) : options.shortRule ? namedUnmarked(callWithFor(s, detail?.declared)) : withoutChoiceTotals(callWithFor(s, detail?.declared)),
