@@ -406,12 +406,6 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: SELLER_FACTS, line: "listingNetwork: ep.network ?? null,", kind: "carry", why: "copies the listing's network", count: 3 },
   // l1-window-purchases.ts: the SQL that loads the purchases in the window
   { file: WINDOW_SQL, line: "network: r.network === null || r.network === undefined ? null : String(r.network),", kind: "shape", why: "reads the column" },
-  {
-    file: WINDOW_SQL,
-    line: "p.tx_hash, network,",
-    kind: "shape",
-    why: "SQL column list",
-  },
   { file: WINDOW_SQL, line: "w.l2_schema, w.tx_hash, w.network,", kind: "shape", why: "SQL column list" },
   { file: WINDOW_SQL, line: "pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units,", kind: "shape", why: "SQL column list" },
   { file: WINDOW_SQL, line: "type ListingNetworkPayTo = string | SQL;", kind: "carry", why: "listing network/pay_to in generated SQL may be literals or column refs" },
@@ -542,12 +536,6 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   },
   { file: SELLER_FACTS, line: "...crossNetworkSiblingIds,", kind: "carry", why: "includes cross-network siblings in purchase endpoint ids" },
   { file: SELLER_FACTS, line: "crossNetworkSiblingIds,", kind: "carry", why: "purchase scope and fetch options", count: 2 },
-  {
-    file: SELLER_FACTS,
-    line: "const l2SiblingEndpointIds = [...resourceIdSiblingIds, ...crossNetworkSiblingIds];",
-    kind: "shape",
-    why: "L2 sibling read includes cross-network listings",
-  },
   // seller-facts.ts and decide.ts: the last delivery per network, for an answer about a named network (2026-12-30).
   // The verdict does not read it. verified_terms is still the newest row over every network.
   { file: SELLER_FACTS, line: 'import { networkTermsOf, type NetworkTerms } from "./network-terms";', kind: "carry", why: "import" },
@@ -577,6 +565,32 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: DECIDE, line: "network_unmatched?: boolean;", kind: "shown", why: "response type. The /decision route sets it on an answer with no verdict, and decide() never does" },
   { file: DECIDE, line: "verified_pay_to_by_network: [],", kind: "shown", why: "payee response" },
   { file: DECIDE, line: "verifiedPayToByNetwork: loaded.verifiedPayToByNetwork ?? [],", kind: "shown", why: "passes the shown field through" },
+  // 2027-01-02.1: a purchase of the declared example query is read for a listing only when network and payTo are equal.
+  // Equality only. The same comparison on every network, with no branch on which network it is.
+  { file: SELLER_FACTS, line: "purchaseNetworkPayToMatchesListing,", kind: "carry", why: "passes the field to the equality check" },
+  { file: SELLER_FACTS, line: "network: string | null | undefined,", kind: "carry", why: "passes the field to the equality check" },
+  { file: SELLER_FACTS, line: "return purchaseNetworkPayToMatchesListing(p.network, p.payTo ?? null, network ?? null, payTo ?? null);", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: SELLER_FACTS, line: "| \"listingNetwork\"", kind: "carry", count: 2, why: "passes the field to the equality check" },
+  { file: SELLER_FACTS, line: "examplePaidThisListing(p, input.listingNetwork, input.listingPayTo) &&", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: SELLER_FACTS, line: "if (!examplePaidThisListing(sibling, input.listingNetwork, input.listingPayTo)) continue;", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: SELLER_FACTS, line: "const regularSiblingIds = [...resourceIdSiblingIds, ...crossNetworkSiblingIds];", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: SELLER_FACTS, line: "if (exampleRow && rawPurchaseMatchesListing(exampleRow, purchaseScope.listingNetwork, purchaseScope.listingPayTo)) {", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "import { canonicalNetworkId } from \"@/lib/observatory/chains\";", kind: "carry", why: "passes the field to the equality check" },
+  { file: WINDOW_SQL, line: "p.tx_hash, network, p.pay_to,", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "export function purchaseNetworkMatchesListing(purchaseNetwork: string | null, listingNetwork: string | null): boolean {", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "if (listingNetwork == null || purchaseNetwork == null) return false;", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "return canonicalNetworkId(purchaseNetwork) === canonicalNetworkId(listingNetwork);", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "export function purchaseNetworkPayToMatchesListing(", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "purchaseNetwork: string | null,", kind: "carry", why: "passes the field to the equality check" },
+  { file: WINDOW_SQL, line: "listingNetwork: string | null | undefined,", kind: "carry", count: 2, why: "passes the field to the equality check" },
+  { file: WINDOW_SQL, line: "if (listingNetwork == null || listingPayTo == null) return false;", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "purchaseNetworkMatchesListing(purchaseNetwork, listingNetwork) &&", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "const network = row.network === null || row.network === undefined ? null : String(row.network);", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "return purchaseNetworkPayToMatchesListing(network, payTo, listingNetwork ?? null, listingPayTo ?? null);", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "const listingNetwork = scope.listingNetwork;", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "typeof listingNetwork === \"string\" &&", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "listingNetwork !== \"\" &&", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
+  { file: WINDOW_SQL, line: "sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.exampleQuerySiblingIds)} AND ${sql.raw(deliveredPredicate(alias))} AND ${crossListingDeliveredVisiblePurchaseSql(alias, listingNetwork, listingPayTo)})`,", kind: "shape", why: "same network as the listing, equality only, the same on every network" },
 ];
 
 /**

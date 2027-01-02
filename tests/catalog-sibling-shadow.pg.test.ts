@@ -209,4 +209,126 @@ if (!TEST_DB) {
     assert.equal(d.recommendation, "WARN");
     assert.ok(d.reason_codes.includes("l2_not_checked"));
   });
+
+  test("own が no_declaration で買い直しが影 match → 2027-01-02.1 門の後 l2_not_checked が消える", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schemaMod = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { loadSellerFacts } = await import("@/lib/decision/seller-facts");
+    const { decidePayer } = await import("@/lib/decision/rules");
+    const { catalogDeclarationHash } = await import("@/lib/observatory/l2-check");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+
+    // 30 日の窓は DB の今の時刻で切るので、日付は今から数える（固定の日付だと後で窓から出る）
+    const hoursBefore = (h: number) => new Date(Date.now() - h * 3_600_000);
+    const rid = "c".repeat(64);
+    const mainId = "cccccccc-cccc-4ccc-8ccc-000000000001";
+    const sibId = "cccccccc-cccc-4ccc-8ccc-000000000002";
+    const payTo = "0xabc";
+
+    for (const [id, src] of [
+      [mainId, "cdp_bazaar"],
+      [sibId, "pay_skills"],
+    ] as const) {
+      await db.execute(sql`
+        INSERT INTO x402_endpoints (id, resource_key, resource_url, canonical_url, resource_id, source, method, network, pay_to, price_amount, status, declared_schema, last_seen_at)
+        VALUES (${id}::uuid, ${RESOURCE}, ${RESOURCE}, ${RESOURCE}, ${rid}, ${src}, 'GET', ${NETWORK}, ${payTo}, '1000', 'active',
+                ${JSON.stringify(PACKLENS_CATALOG)}::jsonb, ${hoursBefore(1).toISOString()}::timestamptz)
+      `);
+    }
+
+    // jsonb は鍵の並びを変えるので、購入の時と同じく DB から読んだ宣言でハッシュを作る
+    const stored = (await db.execute(sql`SELECT declared_schema FROM x402_endpoints WHERE id = ${mainId}::uuid`)) as unknown as
+      | { rows: { declared_schema: unknown }[] }
+      | { declared_schema: unknown }[];
+    const catHash = catalogDeclarationHash((Array.isArray(stored) ? stored : stored.rows)[0]!.declared_schema);
+    assert.ok(catHash);
+
+    for (const hour of [6, 9, 12]) {
+      await db.insert(schemaMod.x402L0Probes).values({
+        endpointId: mainId,
+        probedAt: hoursBefore(hour),
+        verdict: "pass",
+        method: "GET",
+        dialect: "x402v2",
+        httpStatus: 402,
+        has402Challenge: true,
+        acceptsValid: true,
+        priceConsistent: true,
+        metadataConsistent: true,
+      } as never);
+    }
+
+    const body = JSON.stringify({
+      id: "w1",
+      status: "ok",
+      amount: "1",
+      currency: "USDC",
+      created_at: "2026-12-30T00:00:00Z",
+    });
+    await db.insert(schemaMod.x402L1Purchases).values({
+      endpointId: mainId,
+      attemptedAt: hoursBefore(60 * 24),
+      status: "settled",
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      txHash: `0x${"b".repeat(64)}`,
+      network: NETWORK,
+      payTo,
+      amountUnits: "1000",
+      l2Schema: "no_declaration",
+      rawResponseMeta: { l2: { missing: [], declarationHash: null, responseHash: "r-old" } },
+    } as never);
+
+    await db.insert(schemaMod.x402L1Purchases).values({
+      endpointId: sibId,
+      attemptedAt: hoursBefore(2),
+      status: "settled",
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      txHash: `0x${"c".repeat(64)}`,
+      network: NETWORK,
+      payTo,
+      amountUnits: "1000",
+      l2Schema: "match",
+      rawResponseMeta: {
+        contentType: "application/json",
+        bodyHead: body,
+        l2: {
+          missing: [],
+          declarationHash: "h",
+          responseHash: "r",
+          catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+        },
+      },
+    } as never);
+
+    const beforeGate = new Date("2027-01-01T12:00:00.000Z");
+    const loadedBefore = await loadSellerFacts(mainId, { includeSiblingPurchases: true, decisionAt: beforeGate });
+    assert.ok(loadedBefore);
+    const dBefore = decidePayer(loadedBefore.facts, {
+      l1NotCounted: loadedBefore.l1NotCounted,
+      l0UnverifiedCause: loadedBefore.l0UnverifiedCause ?? null,
+      l1Timeline: loadedBefore.l1Timeline,
+      now: beforeGate,
+    });
+    assert.equal(dBefore.recommendation, "WARN");
+    assert.ok(dBefore.reason_codes.includes("l2_not_checked"));
+
+    const afterGate = new Date(Math.max(Date.now(), Date.parse("2027-01-02T00:00:00.000Z")));
+    const loadedAfter = await loadSellerFacts(mainId, { includeSiblingPurchases: true, decisionAt: afterGate });
+    assert.ok(loadedAfter);
+    const dAfter = decidePayer(loadedAfter.facts, {
+      l1NotCounted: loadedAfter.l1NotCounted,
+      l0UnverifiedCause: loadedAfter.l0UnverifiedCause ?? null,
+      l1Timeline: loadedAfter.l1Timeline,
+      now: afterGate,
+    });
+    assert.equal(loadedAfter.facts.l2.status, "conform");
+    assert.equal(dAfter.recommendation, "ALLOW");
+    assert.ok(!dAfter.reason_codes.includes("l2_not_checked"));
+    assert.equal(loadedAfter.siblingEvidenceEndpointIds?.l2, sibId);
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+  });
 }
