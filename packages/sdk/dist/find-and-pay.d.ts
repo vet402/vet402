@@ -143,4 +143,13 @@ export type FindAndPayResult = {
     /** Set with `payer_insufficient_balance`: what the wallet holds and what the payment needs. No other row was tried. */
     balance_shortfall?: BalanceShortfall;
 };
+/** https URL with the fragment removed, so a second copy of the same row is not paid. */
+export declare function candidateKey(raw: string): string | null;
+export declare function readSource(source: FindAndPaySource): {
+    kind: "q";
+    value: string;
+} | {
+    kind: "url";
+    value: string;
+};
 export declare function findAndPay(source: FindAndPaySource, init: RequestInit | undefined, options: FindAndPayOptions): Promise<FindAndPayResult>;
