@@ -1,16 +1,22 @@
 import { stationPlace } from "./places.js";
 
-export type ForecastShape = "open_meteo_daily" | "data_daily" | "forecast_daily" | "nws_periods";
+export type ForecastShape = "open_meteo_daily" | "data_daily" | "forecast_daily" | "nws_periods" | "fx_rate";
 
 export type ForecastQuery =
   | { lat: string; lon: string; days: string; hours: string; units: string }
-  | { latitude: string; longitude: string };
+  | { latitude: string; longitude: string }
+  | { base: string; quote: string; date: string };
 
 /** Build shop input candidates for a shape. No network. */
 export function forecastQuery(
   shape: ForecastShape,
   station: string,
+  date = "",
 ): ForecastQuery | null {
+  if (shape === "fx_rate") {
+    const quote = /^EUR-(USD|JPY|GBP)$/.exec(station)?.[1];
+    return quote === undefined || date === "" ? null : { base: "EUR", quote, date };
+  }
   const place = stationPlace(station);
   if (!place) return null;
 
