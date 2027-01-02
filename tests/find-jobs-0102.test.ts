@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handleFind } from "@/lib/find/find-handler";
+import { findMayUseFallbackWindow } from "@/lib/find/find-rank-pass";
 import { FIND_FALLBACK_WINDOW_DAYS, FIND_WINDOW_DAYS } from "@/lib/find/rank";
 import type { FindListing } from "@/lib/find/reads";
 import { namesSymbol } from "@/lib/find/price-symbols";
@@ -155,7 +156,9 @@ test("90-day read runs only when 30-day pool is empty and not filtered", async (
   assert.equal(body.alternatives.length, 1);
   assert.equal(body.alternatives[0].delivered_30d, 0);
   assert.equal(body.alternatives[0].delivered_90d, 9);
-  assert.ok(body.alternatives[0].last_delivered_at);
+  // 届いた日が読めない時は書かない（試した日を届いた日にしない）。読める時は pg の試験が見る。
+  assert.ok(!("last_delivered_at" in body.alternatives[0]));
+  assert.equal(body.alternatives[0].delivered_rate, "9 of 10 in 90 days");
   assert.equal(reads.filter((r) => (r.windowDays ?? FIND_WINDOW_DAYS) === FIND_WINDOW_DAYS).length, 1);
   assert.equal(reads.filter((r) => r.windowDays === FIND_FALLBACK_WINDOW_DAYS).length, 1);
 });
@@ -232,4 +235,32 @@ test("30 日の候補が BLOCK で消えた時は広げない", async () => {
   assert.equal(body.alternatives.length, 0);
   assert.equal(body.excluded_block, 1);
   assert.ok(!windows.includes(90));
+});
+
+test("90 日も 0 件なら 30 日の答えのまま。90 日側の BLOCK の数は出さない", async () => {
+  const old = { ...row("/api/company-financials", "Company income statement", 2, 2), lastAttemptAt: "2026-10-20T00:00:00.000Z" };
+  const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=Toyota%20financials"), {
+    findAlternatives: async (_l, _n, ctx) => ({ fetchedAt: "2026-12-20T00:00:00.000Z", listings: ctx?.windowDays === 90 ? [old] : [] }),
+    checkRows: async (batch) => new Map(batch.map((b) => [b.observatoryId, { recommendation: "BLOCK", reason_codes: ["l0_fail"], checked_at: "2026-12-20T00:00:00.000Z" }])) as never,
+  }, { allowLimit: true, completeUrl: true, shortRule: true });
+  const body = await res.json();
+  assert.equal(body.window_days, 30);
+  assert.equal(body.window_note, undefined);
+  assert.ok(!body.excluded_block);
+});
+
+test("後から足した用途は、今まで読めていた文の読み方を変えない", () => {
+  for (const [q, terms] of [["NFT whale", ["nft"]], ["company info", ["company"]], ["BTC price", ["bitcoin price"]], ["sec filing lookup", ["sec filing"]]] as const) assert.deepEqual(termsOfJob(q), terms, q);
+  assert.deepEqual(termsOfJob("company financials"), ["company financials"]);
+  assert.deepEqual(termsOfJob("5 years of Toyota financials"), ["company financials"]);
+  assert.deepEqual(termsOfJob("smart money flows"), ["smart money"]);
+});
+
+test("90 日を読み直すのは、絞り込みの無い無料の仕事の文で、BLOCK で外した店が無い時だけ", () => {
+  const may = (over: Partial<Record<"short" | "basis" | "pay" | "call" | "filter" | "block" | "phrase" | "rows", unknown>> = {}) => {
+    const v = { short: true, basis: "q", pay: null, call: null, filter: false, block: 0, phrase: false, rows: 0, ...over };
+    return findMayUseFallbackWindow(v.short as boolean, v.basis as string, v.pay as never, v.call as never, v.filter as boolean, v.block as number, v.phrase as boolean, v.rows as number);
+  };
+  assert.equal(may(), true);
+  for (const over of [{ short: false }, { basis: "url" }, { pay: {} }, { call: {} }, { filter: true }, { block: 1 }, { phrase: true }, { rows: 1 }]) assert.equal(may(over), false, JSON.stringify(over));
 });

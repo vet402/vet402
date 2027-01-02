@@ -83,6 +83,10 @@ if (!TEST_DB) {
     const r = a.alternatives[0]!;
     assert.deepEqual([r.delivered_30d, r.paid_attempts_30d, r.delivered_90d, r.paid_attempts_90d], [0, 0, 2, 2]);
     assert.equal(typeof r.last_delivered_at, "string");
+    assert.ok(Math.abs(Date.parse(String(r.last_delivered_at)) - (Date.now() - 40 * DAY)) < 3_600_000);
+    assert.equal(r.delivered_rate, "2 of 2 in 90 days");
+    assert.deepEqual(r.delivered_by_network_90d, { [BASE]: 2 });
+    assert.ok(!("delivered_by_network" in r));
   });
 
   test("30 日に 1 つでもあれば、古い掲載は足さない", async () => {
@@ -94,5 +98,7 @@ if (!TEST_DB) {
     assert.equal(a.window_days, 30);
     assert.equal(a.window_note, undefined);
     assert.ok(!("delivered_90d" in a.alternatives[0]!));
+    assert.deepEqual(a.alternatives[0]!.delivered_by_network, { [BASE]: 2 });
+    assert.ok(!("delivered_by_network_90d" in a.alternatives[0]!));
   });
 }

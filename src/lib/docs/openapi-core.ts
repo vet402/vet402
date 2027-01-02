@@ -80,6 +80,9 @@ function deref(spec: Json, node: Json): Json {
 /** 既定で止まっている機能の答えの欄。短い版には載せない。 */
 const OFF_FIELD = /off by default|trust-layer|Protect registry|capability[_ ]tags/i;
 
+/** 90 日の読み直しの内訳。短い版には delivered_90d だけを載せ、残りは全体の版に任せる。 */
+const LONG_WINDOW_DETAIL = new Set(["paid_attempts_90d", "result_unseen_90d", "delivered_by_network_90d"]);
+
 /** 2 つの口の答えで同じ欄。2 回書かず、components に 1 つ置いて参照する。 */
 const SHARED_SCHEMAS = ["AnswerSummary", "CallWith"] as const;
 
@@ -111,7 +114,7 @@ export function shallowSchema(spec: Json, node: unknown, depth: number): Json {
   if (depth > 0 && isObj(s.properties) && Object.keys(s.properties).length > 0) {
     out.properties = Object.fromEntries(
       Object.entries(s.properties)
-        .filter(([, v]) => !isObj(v) || !OFF_FIELD.test(String(v.description ?? "")))
+        .filter(([k, v]) => !LONG_WINDOW_DETAIL.has(k) && (!isObj(v) || !OFF_FIELD.test(String(v.description ?? ""))))
         .map(([k, v]) => [k, shallowSchema(spec, v, depth - 1)]),
     );
     if (Array.isArray(s.required)) out.required = s.required;
@@ -127,7 +130,7 @@ function answerSchema(spec: Json, node: unknown, depth: number): Json {
 }
 
 /** 欄の名前の言い直しか、いつからあるかだけの説明。短い版では何も伝えない。 */
-const SAYS_NOTHING = /^(?:Since (?:rules )?\d{4}-|CAIP-2, e\.g\.$|How to read this field\.$|Echoed |Seller host\.$|The latest of them\.$|The limit applied\.$|SDN name of that entry\.$|Content type of body\.$|Plain-language next step\.$|The next step\.$|The page with the full rule\.$|Decision rules version|One English sentence for|The recipient paid\.$|One reason code with its sentence, |Link to a purchase row, |Says that a seller below may not|Age of the last delivery from paid tests, |Present only when query\.kind is tx|Present when a url, domain, |Past purchases vet402 made of this listing |The entries of declared_pay_tos |Payments with no earlier payment |The https URL you called\.$)/;
+const SAYS_NOTHING = /^(?:Since (?:rules )?\d{4}-|CAIP-2, e\.g\.$|How to read this field\.$|Echoed |Seller host\.$|The latest of them\.$|The limit applied\.$|SDN name of that entry\.$|Content type of body\.$|Plain-language next step\.$|The next step\.$|The page with the full rule\.$|Decision rules version|One English sentence for|The recipient paid\.$|One reason code with its sentence, |Link to a purchase row, |Says that a seller below may not|Age of the last delivery from paid tests, |Present only when query\.kind is tx|Present when window_days is 90\.$|delivered_30d per chain, as CAIP-2|Wilson 95% lower-bound formula version|Present when a url, domain, |Past purchases vet402 made of this listing |The entries of declared_pay_tos |Payments with no earlier payment |The https URL you called\.$)/;
 
 /** 答えの欄の required・長さ・綴りの型は、送る側の役に立たないので短い版に載せない。130 字を超える説明も、金額の単位の文のほかは全体の版に任せる（送る本文の物は残す）。 */
 function withoutRequired(schema: Json): Json {

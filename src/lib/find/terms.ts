@@ -318,14 +318,17 @@ function reservedTokenPriceIndices(tokens: string[]): Set<number> {
   return reserved;
 }
 
-function findUseSpans(tokens: string[], reserved: Set<number>): UseSpan[] {
+/** 後から足した用途。今までの用途か動作が 1 つでも読めた文では使わない（読み方を変えない）。 */
+const ADDED_USES: ReadonlySet<string> = new Set(["company financials", "liquidity pool", "smart money"]);
+
+function findUseSpans(tokens: string[], reserved: Set<number>, skip?: ReadonlySet<string>): UseSpan[] {
   const consumed = new Set<number>(reserved);
   const spans: UseSpan[] = [];
   let i = 0;
   while (i < tokens.length) {
     let best: { key: string; len: number } | null = null;
     for (const pat of ASK_PATTERNS) {
-      if (i + pat.tokens.length > tokens.length) continue;
+      if (i + pat.tokens.length > tokens.length || skip?.has(pat.key)) continue;
       let ok = true;
       for (let j = 0; j < pat.tokens.length; j++) {
         if (consumed.has(i + j) || tokens[i + j] !== pat.tokens[j]) {
@@ -498,9 +501,18 @@ function mergeJob(
 }
 
 function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
+  const before = parseWith(tokens, loneWords, ADDED_USES);
+  if (before.terms.length === 0) return parseWith(tokens, loneWords);
+  // 「company financials」だけは、今まで company としか読めていなかったので、広い方の語を置き換える。
+  if (before.terms.length > 1 || before.terms[0] !== "company") return before;
+  const all = parseWith(tokens, loneWords);
+  return all.uses.some((u) => u.key === "company financials") ? all : before;
+}
+
+function parseWith(tokens: string[], loneWords: boolean, skip?: ReadonlySet<string>): ParsedJob {
   const legacy = rolesFromTokens(tokens);
   const reserved = reservedTokenPriceIndices(tokens);
-  const spans = withoutImageSubject(tokens, findUseSpans(tokens, reserved).filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s)));
+  const spans = withoutImageSubject(tokens, findUseSpans(tokens, reserved, skip).filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s)));
   if (spans.length === 0) {
     const onlySearch = legacy.objects.length === 0 && legacy.actions.every((a) => a === "search");
     const at = tokens.findIndex((t) => Object.prototype.hasOwnProperty.call(LONE_WORDS, t));

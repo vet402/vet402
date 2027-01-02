@@ -140,7 +140,7 @@ export type FindDeps = {
 
 
 export const FIND_USES_RULE =
-  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Summarize is different beside news, stock price, crypto price, bitcoin price, ethereum price, sec filing, company, reddit, tweet, sentiment or the word weather: that word must match in any word order, and summarize only raises the order, unless the job also names pdf, markdown, youtube, transcription or screenshot. A use with to in its name, such as text to speech, is left out when the job names it the other way round. A job of two to five words that names no use matches listings whose URL path or description holds those words together. Within one fit, a listing comes first when a URL path segment is made of words from the job, as /weather is for weather forecast.`;
+  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. Company financials, liquidity pool and smart money are used only when the job names nothing else from these lists, and company financials also beside the word company. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Summarize is different beside news, stock price, crypto price, bitcoin price, ethereum price, sec filing, company, reddit, tweet, sentiment or the word weather: that word must match in any word order, and summarize only raises the order, unless the job also names pdf, markdown, youtube, transcription or screenshot. A use with to in its name, such as text to speech, is left out when the job names it the other way round. A job of two to five words that names no use matches listings whose URL path or description holds those words together. Within one fit, a listing comes first when a URL path segment is made of words from the job, as /weather is for weather forecast.`;
 
 const FIND_RULE_COUNT = "At most three are returned.";
 
@@ -607,7 +607,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       const freshFrom = Date.parse(found90.fetchedAt) - FIND_WINDOW_DAYS * 86_400_000;
       const older = prep90.listings.filter((s) => s.lastAttemptAt !== null && Date.parse(s.lastAttemptAt) <= freshFrom);
       listingsPool = await poolAfterTerms(older);
-      pass = await runFindRankPass({
+      const pass90 = await runFindRankPass({
         pool: listingsPool,
         asOf: found90.fetchedAt,
         excludeUrl,
@@ -627,10 +627,11 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         depsCheckDeadlineMs: deps.checkDeadlineMs,
         payWindowDays: deliveryWindowDays,
       });
+      // 90 日でも 0 件なら、30 日の答えを丸ごと返す（90 日側の BLOCK の数や理由を混ぜない）。
+      if (pass90.rankedList.length > 0) pass = pass90;
+      else deliveryWindowDays = FIND_WINDOW_DAYS;
     }
 
-    // 90 日でも 0 件なら、30 日の答えのまま。
-    if (pass.rankedList.length === 0) deliveryWindowDays = FIND_WINDOW_DAYS;
     const { rankedList, picked, payRecords, payWithTop, callFilterTop, fitCount, left, protectFilterEmpty } = pass;
     let protectPreviews = pass.protectPreviews;
     const responseAsOf = deliveryWindowDays === FIND_FALLBACK_WINDOW_DAYS ? pass.asOf : asOf;
@@ -681,9 +682,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
                   delivered_90d: s.delivered30d,
                   paid_attempts_90d: s.paidAttempts30d,
                   result_unseen_90d: s.resultUnseen30d ?? 0,
-                  ...(options.shortRule ? { delivered_rate: `${s.delivered30d} of ${judged}` } : {}),
+                  delivered_rate: `${s.delivered30d} of ${judged} in 90 days`,
                   delivered_rate_pct: pct1(s.delivered30d, judged),
-                  last_delivered_at: detail?.lastDeliveredAt ?? s.lastAttemptAt ?? responseAsOf,
+                  ...(detail ? { delivered_by_network_90d: detail.deliveredByNetwork } : {}),
                 }
               : {
                   delivered_30d: s.delivered30d,
@@ -691,9 +692,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
                   result_unseen_30d: s.resultUnseen30d ?? 0,
                   ...(options.shortRule ? { delivered_rate: `${s.delivered30d} of ${judged}` } : {}),
                   delivered_rate_pct: pct1(s.delivered30d, judged),
-                  ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
+                  ...(detail ? { delivered_by_network: detail.deliveredByNetwork } : {}),
                 }),
-            ...(detail ? { delivered_by_network: detail.deliveredByNetwork } : {}),
+            ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
             last_paid_test_at: s.lastAttemptAt,
             ...(options.shortRule && detail?.lastDeliveredNetwork ? { last_delivered_network: detail.lastDeliveredNetwork } : {}),
             record_url: recordUrlOf(s.observatoryId),
