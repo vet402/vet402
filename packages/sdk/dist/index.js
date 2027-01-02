@@ -339,6 +339,7 @@ export { checkVet402Resource, } from "./vet402-resource-check.js";
 export { vet402AfterPay, Vet402AfterPayError, vet402AfterPayWallet, vet402RefundBasis, } from "./after-pay.js";
 export { vet402BeforePay, Vet402BeforePayRefused, BEFORE_PAY_MESSAGE_MAX, } from "./before-pay.js";
 export { vet402BeforePaymentHook, vet402OnPaymentRequested, } from "./before-payment.js";
+export { createFileUnboughtLedger } from "./file-unbought-ledger.js";
 export { vet402BeforeSign } from "./before-sign.js";
 export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";
 import { maybeInstallVet402GuardFromEnv } from "./vet402-guard.js";

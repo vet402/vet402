@@ -1190,6 +1190,8 @@ export {
   type Vet402BeforePaymentDecision,
   type Vet402PaymentPolicy,
 } from "./before-payment.js";
+export type { UnboughtSellers, UnboughtSellersLedger } from "./unbought-sellers.js";
+export { createFileUnboughtLedger } from "./file-unbought-ledger.js";
 export { vet402BeforeSign, type Vet402HttpClient, type Vet402SigningClient } from "./before-sign.js";
 export {
   installVet402Guard,
