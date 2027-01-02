@@ -20,6 +20,7 @@
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { getDb } from "@/lib/db/client";
+import { withReadBatching } from "@/lib/db/read-batch";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import type { SellerBoard, SellerDetail, SellerOtherChains } from "./board";
 import { readHostCalledVsDelivered, type HostCalledVsDelivered } from "./called-vs-delivered";
@@ -35,6 +36,12 @@ import type { SellerListing } from "./board";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export class SellersUnavailable extends Error {}
+
+/**
+ * generateMetadata・頁本体・節が同じ host の同じ読みを呼んでも、1 要求で 1 回にする（unstable_cache は同じ要求の中で束ねない）。
+ * 描画の外では素通し。失敗も 1 要求の中で同じ答えになる。
+ */
+const oncePerRequest = <T>(read: (host: string) => Promise<T>) => cache((host: string) => withReadBatching(() => read(host)));
 
 const readSellerBoardDataCache: () => Promise<SellerBoard> = unstable_cache(
   async () => {
@@ -55,17 +62,19 @@ const readSellerBoardDataCache: () => Promise<SellerBoard> = unstable_cache(
  */
 export const getSellerBoardCached: () => Promise<SellerBoard> = cache(() => readSellerBoardDataCache());
 
-export const getSellerDetailCached: (host: string) => Promise<SellerDetail | null> = unstable_cache(
-  async (host: string) => {
-    const db = getDb();
-    if (!db) throw new SellersUnavailable("database not configured");
-    const full = await readSellerDetail(db, host);
-    if (!full) return null;
-    const { buildSellerDetailCacheViewWithReputation } = await import("./seller-detail-cache-view");
-    return trimSellerDetailForDataCache(full, buildSellerDetailCacheViewWithReputation(full));
-  },
-  ["sellers:detail:v8"],
-  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+export const getSellerDetailCached: (host: string) => Promise<SellerDetail | null> = oncePerRequest(
+  unstable_cache(
+    async (host: string) => {
+      const db = getDb();
+      if (!db) throw new SellersUnavailable("database not configured");
+      const full = await readSellerDetail(db, host);
+      if (!full) return null;
+      const { buildSellerDetailCacheViewWithReputation } = await import("./seller-detail-cache-view");
+      return trimSellerDetailForDataCache(full, buildSellerDetailCacheViewWithReputation(full));
+    },
+    ["sellers:detail:v8"],
+    { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+  ),
 );
 
 /**
@@ -100,44 +109,52 @@ export const getPurchasedHostsCached: () => Promise<string[]> = unstable_cache(
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 
-export const getSellerCalledVsDeliveredCached: (host: string) => Promise<HostCalledVsDelivered | null> = unstable_cache(
-  async (host: string) => {
-    const db = getDb();
-    if (!db) throw new SellersUnavailable("database not configured");
-    return readHostCalledVsDelivered(db, host);
-  },
-  ["sellers:called-vs-delivered:v2"],
-  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+export const getSellerCalledVsDeliveredCached: (host: string) => Promise<HostCalledVsDelivered | null> = oncePerRequest(
+  unstable_cache(
+    async (host: string) => {
+      const db = getDb();
+      if (!db) throw new SellersUnavailable("database not configured");
+      return readHostCalledVsDelivered(db, host);
+    },
+    ["sellers:called-vs-delivered:v2"],
+    { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+  ),
 );
 
-export const getSellerLostSalesCached: (host: string) => Promise<SellerLostSalesRead> = unstable_cache(
-  async (host: string) => {
-    const db = getDb();
-    if (!db) throw new SellersUnavailable("database not configured");
-    return readSellerLostSales(db, host);
-  },
-  ["sellers:lost-sales:v2"],
-  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+export const getSellerLostSalesCached: (host: string) => Promise<SellerLostSalesRead> = oncePerRequest(
+  unstable_cache(
+    async (host: string) => {
+      const db = getDb();
+      if (!db) throw new SellersUnavailable("database not configured");
+      return readSellerLostSales(db, host);
+    },
+    ["sellers:lost-sales:v2"],
+    { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+  ),
 );
 
-export const getSellerOtherChainsCached: (host: string) => Promise<SellerOtherChains | null> = unstable_cache(
-  async (host: string) => {
-    const db = getDb();
-    if (!db) throw new SellersUnavailable("database not configured");
-    return readSellerOtherChains(db, host);
-  },
-  ["sellers:other-chains:v4"],
-  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+export const getSellerOtherChainsCached: (host: string) => Promise<SellerOtherChains | null> = oncePerRequest(
+  unstable_cache(
+    async (host: string) => {
+      const db = getDb();
+      if (!db) throw new SellersUnavailable("database not configured");
+      return readSellerOtherChains(db, host);
+    },
+    ["sellers:other-chains:v4"],
+    { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+  ),
 );
 
-export const getSellerRefundStatsCached: (host: string) => Promise<RefundStats | null> = unstable_cache(
-  async (host: string) => {
-    const db = getDb();
-    if (!db) throw new SellersUnavailable("database not configured");
-    return readSellerRefundStats(db, { host });
-  },
-  ["sellers:refunds:v3"],
-  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+export const getSellerRefundStatsCached: (host: string) => Promise<RefundStats | null> = oncePerRequest(
+  unstable_cache(
+    async (host: string) => {
+      const db = getDb();
+      if (!db) throw new SellersUnavailable("database not configured");
+      return readSellerRefundStats(db, { host });
+    },
+    ["sellers:refunds:v3"],
+    { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+  ),
 );
 
 class SellerErc8004Unavailable extends Error {
@@ -146,14 +163,16 @@ class SellerErc8004Unavailable extends Error {
   }
 }
 
-const sellerErc8004BindingCached = unstable_cache(
-  async (host: string): Promise<SellerErc8004Binding> => {
-    const result = await readSellerErc8004Binding(host);
-    if (result.status === "unavailable") throw new SellerErc8004Unavailable(result);
-    return result;
-  },
-  ["sellers:erc8004-binding:v1"],
-  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory", "erc8004"] },
+const sellerErc8004BindingCached = oncePerRequest(
+  unstable_cache(
+    async (host: string): Promise<SellerErc8004Binding> => {
+      const result = await readSellerErc8004Binding(host);
+      if (result.status === "unavailable") throw new SellerErc8004Unavailable(result);
+      return result;
+    },
+    ["sellers:erc8004-binding:v1"],
+    { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory", "erc8004"] },
+  ),
 );
 
 /** Cached per host. Unavailable reads are not stored in the data cache. */
@@ -168,3 +187,9 @@ export async function getSellerErc8004BindingCached(host: string): Promise<Selle
   }
 }
 
+/** /sellers/[host] の節が後で使う読みを、先に同時に始める。答えと失敗は、それぞれの節が同じ読みを待って受け取る。 */
+export function startSellerPageReads(host: string, kind: "base" | "other_chains"): void {
+  const reads: ((host: string) => Promise<unknown>)[] = [getSellerLostSalesCached];
+  if (kind === "base") reads.push(getSellerOtherChainsCached, getSellerCalledVsDeliveredCached, getSellerRefundStatsCached, sellerErc8004BindingCached);
+  for (const read of reads) read(host).catch(() => undefined);
+}
