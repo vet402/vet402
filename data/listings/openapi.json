@@ -3855,7 +3855,7 @@
             "type": "string"
           },
           "max_recommendation": {
-            "description": "The highest recommendation this age allows, which is no verdict by itself.",
+            "description": "The highest recommendation this age allows. It is no verdict by itself.",
             "enum": [
               "ALLOW",
               "WARN"
@@ -4007,7 +4007,7 @@
                   "type": "string"
                 },
                 "last_delivered_paid_usd": {
-                  "description": "What vet402 paid on chain for that same delivery, in USD. Left out when the network, asset or amount cannot be read as dollars.",
+                  "description": "What vet402 paid for that delivery, in USD. Left out when the network, asset or amount cannot be read as dollars.",
                   "type": "number"
                 },
                 "last_paid_test_at": {
@@ -9774,7 +9774,7 @@
                 }
               }
             },
-            "description": "Chain or catalog read did not finish, or the rate limit store is unavailable. When the read did not finish, summary opens the body with do_not_pay_again_yet. A 503 or a 504 says nothing about the payment."
+            "description": "A chain or catalog read did not finish. It is also the answer when the rate limit store is unavailable. When the read did not finish, summary opens the body with do_not_pay_again_yet. A 503 or a 504 says nothing about the payment."
           }
         },
         "security": [],
@@ -11723,7 +11723,7 @@
         "operationId": "presignCheckX402Challenge",
         "parameters": [
           {
-            "description": "Optional CAIP-2 or published slug, read the same way as GET /api/v1/check. An unrecognized value is 400 invalid_network. Omitted network prefers the active Base listing.",
+            "description": "CAIP-2 id or slug, as in GET /api/v1/check. An unrecognized value is 400 invalid_network. Omitted network prefers the active Base listing.",
             "in": "query",
             "name": "network",
             "required": false,
@@ -12327,7 +12327,7 @@
             "description": "keyless_daily_limit. The free key-less calls of this IP for the UTC day are used. x402 payment terms on Base in accepts and PAYMENT-REQUIRED."
           },
           "429": {
-            "description": "Rate limited, or keyless_daily_limit when no Base payment rail is configured"
+            "description": "Rate limited, or keyless_daily_limit. The second is the answer when no Base payment rail is configured."
           },
           "503": {
             "description": "Store unavailable"

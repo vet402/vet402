@@ -81,7 +81,7 @@ function deref(spec: Json, node: Json): Json {
 const OFF_FIELD = /off by default|trust-layer|Protect registry|capability[_ ]tags/i;
 
 /** 90 日の読み直しの内訳。短い版には delivered_90d だけを載せ、残りと、為替の行だけの pair は全体の版に任せる。 */
-const ONLY_IN_FULL = new Set(["paid_attempts_90d", "result_unseen_90d", "delivered_by_network_90d", "pair", "other_networks"]);
+const ONLY_IN_FULL = new Set(["paid_attempts_90d", "result_unseen_90d", "delivered_by_network_90d", "pair", "other_networks", "price_usd_note"]);
 
 /** 2 つの口の答えで同じ欄。2 回書かず、components に 1 つ置いて参照する。 */
 const SHARED_SCHEMAS = ["AnswerSummary", "CallWith"] as const;

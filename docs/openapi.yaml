@@ -3618,7 +3618,7 @@ paths:
           description: invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance.
         "402":
           description: keyless_daily_limit. The free key-less calls of this IP for the UTC day are used. x402 payment terms on Base in accepts and PAYMENT-REQUIRED.
-        "429": { description: "Rate limited, or keyless_daily_limit when no Base payment rail is configured" }
+        "429": { description: "Rate limited, or keyless_daily_limit. The second is the answer when no Base payment rail is configured." }
         "503": { description: Store unavailable }
 
   /api/v1/check/presign:
@@ -3685,7 +3685,7 @@ paths:
           required: false
           schema: { type: string, maxLength: 128 }
           description: >-
-            Optional CAIP-2 or published slug, read the same way as GET /api/v1/check.
+            CAIP-2 id or slug, as in GET /api/v1/check.
             An unrecognized value is 400 invalid_network. Omitted network prefers the
             active Base listing.
       requestBody:
@@ -6699,7 +6699,7 @@ paths:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429": { description: Rate limited }
         "503":
-          description: Chain or catalog read did not finish, or the rate limit store is unavailable. When the read did not finish, summary opens the body with do_not_pay_again_yet. A 503 or a 504 says nothing about the payment.
+          description: A chain or catalog read did not finish. It is also the answer when the rate limit store is unavailable. When the read did not finish, summary opens the body with do_not_pay_again_yet. A 503 or a 504 says nothing about the payment.
           content:
             application/json:
               schema:
@@ -12936,7 +12936,7 @@ components:
               last_delivered_network: { type: string }
               last_delivered_paid_usd:
                 type: number
-                description: What vet402 paid on chain for that same delivery, in USD. Left out when the network, asset or amount cannot be read as dollars.
+                description: What vet402 paid for that delivery, in USD. Left out when the network, asset or amount cannot be read as dollars.
               record_url: { type: string, format: uri }
               check:
                 type: object
@@ -13600,7 +13600,7 @@ components:
         max_recommendation:
           type: string
           enum: [ALLOW, WARN]
-          description: The highest recommendation this age allows, which is no verdict by itself.
+          description: The highest recommendation this age allows. It is no verdict by itself.
         waived_by_caller: { type: boolean, description: true when the caller asked to decide without a delivered purchase. }
         fresh_within_days: { type: integer, description: "Days a delivery reads as fresh (7)." }
         stale_after_days: { type: integer, description: "Days after which a delivery is stale and caps at WARN (30)." }
