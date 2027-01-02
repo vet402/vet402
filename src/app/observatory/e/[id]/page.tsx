@@ -18,6 +18,7 @@ import { TableScroll } from "@/components/site/TableScroll";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { SITE_URL } from "@/lib/site-url";
 import { getRecordPageDataCached } from "@/lib/observatory/record-page-cached-reads";
+import { withReadBatching } from "@/lib/db/read-batch";
 import { explorerTxUrl, receiptNetwork, paymentChainLabel } from "@/lib/observatory/chains";
 import RecordSubscribe from "@/components/site/RecordSubscribe";
 import { BlockFixSection } from "@/components/site/BlockFixSection";
@@ -125,7 +126,7 @@ const L2_GLOSS: Readonly<Record<string, string>> = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const data = await getRecordPageDataCached(id);
+  const data = await withReadBatching(async () => await getRecordPageDataCached(id));
   // 2026-08-26 (L2 UX監査 #7 ソフト404修正): 本体の修理は上のファイル先頭コメント
   // の通り loading.tsx を2箇所とも置かないこと（実測で必要十分と確認済み——
   // これ単独で HTTP 404 は直る）。ここで notFound() を早めに呼ぶのはその上の
@@ -157,7 +158,7 @@ function fmt(d: Date | null): string {
 export default async function ObservatoryEndpointPage({ params, searchParams }: Props) {
   const { id } = await params;
   const dataRead = await readRecord(async () => {
-    const data = await getRecordPageDataCached(id);
+    const data = await withReadBatching(async () => await getRecordPageDataCached(id));
     if (!data) notFound();
     return data;
   });
@@ -233,13 +234,15 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
   };
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const fixDeadline = blockFixDeadline();
-  const initialCheck = await readRecordPageCheck(endpoint.resourceUrl, {
-    observatoryId: endpoint.id,
-    method: endpoint.method ?? undefined,
-    // 2026-12-22 費用の第2段 P2: 本体で読んだ出品の行と分類をカードの読みへ渡す（同じ読みを 2 本省く・値は同じ）。
-    prefetch: data.cardPrefetch,
-  });
-  const blockFixes = await readBlockFixes(initialCheck, endpoint.id, fixDeadline, probes[0]?.reasonDetail ?? null);
+  const initialCheck = await withReadBatching(() =>
+    readRecordPageCheck(endpoint.resourceUrl, {
+      observatoryId: endpoint.id,
+      method: endpoint.method ?? undefined,
+      // 2026-12-22 費用の第2段 P2: 本体で読んだ出品の行と分類をカードの読みへ渡す（同じ読みを 2 本省く・値は同じ）。
+      prefetch: data.cardPrefetch,
+    }),
+  );
+  const blockFixes = await withReadBatching(() => readBlockFixes(initialCheck, endpoint.id, fixDeadline, probes[0]?.reasonDetail ?? null));
   const purchaseRecordedUnderSiblingId =
     purchases.length === 0
       ? siblingPurchaseListingIdFromCheck(initialCheck, endpoint.id, endpoint.network ?? null)

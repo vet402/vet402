@@ -53,38 +53,47 @@ async function readRecordPageSides(id: string): Promise<RecordSides | null> {
 }
 
 export async function readRecordPageData(id: string): Promise<RecordPageData | null> {
-  const read = await readEndpointDetailWithLookup(id);
-  if (!read) return null;
-  const { detail, lookup } = read;
-  const sides = await readRecordPageSides(id);
-  const host = sellerHostOfResourceKey(detail.endpoint.resourceKey);
-  let hostL1AllTime: KysL1Window | null = null;
-  let retestLabels: RecordPageRetestLabels = { state: "none" };
   const db = getDb();
-  if (db) {
+  let sides = null as RecordSides | null;
+  let hostL1AllTime = null as KysL1Window | null;
+  let retestLabels = { state: "none" } as RecordPageRetestLabels;
+
+  const readSides = async () => {
+    sides = await readRecordPageSides(id);
+  };
+  const readHostWindow = async (host: string) => {
+    if (!db) return;
     try {
       hostL1AllTime = await readHostL1Window(db, host, null);
     } catch {
       hostL1AllTime = null;
     }
-  }
-  if (hostMayHaveRetestLabels(host)) {
+  };
+  const readLabels = async (host: string) => {
+    if (!hostMayHaveRetestLabels(host)) return;
     if (!db) {
       retestLabels = { state: "unavailable" };
-    } else {
-      try {
-        const labels = await readRecordPageRetestLabels(db, id);
-        retestLabels = { state: "ok", labels };
-      } catch (error) {
-        logServerErrorSafe("observatory.record-page-retest-labels", error);
-        retestLabels = { state: "unavailable" };
-      }
+      return;
     }
-  }
+    try {
+      const labels = await readRecordPageRetestLabels(db, id);
+      retestLabels = { state: "ok", labels };
+    } catch (error) {
+      logServerErrorSafe("observatory.record-page-retest-labels", error);
+      retestLabels = { state: "unavailable" };
+    }
+  };
+  const read = await readEndpointDetailWithLookup(id, (resourceKey) => {
+    const host = sellerHostOfResourceKey(resourceKey);
+    return Promise.all([readSides(), readHostWindow(host), readLabels(host)]);
+  });
+  if (!read) return null;
+  const { detail, lookup } = read;
+
   return {
     detail,
     sides,
-    host,
+    host: sellerHostOfResourceKey(detail.endpoint.resourceKey),
     hostL1AllTime,
     retestLabels,
     cardPrefetch: { endpointId: detail.endpoint.id, sides, endpointHit: endpointHitFromLookupRow(lookup) },
