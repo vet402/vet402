@@ -29,7 +29,9 @@ import {
   wilsonLower,
   WILSON_MEANING,
 } from "./rank";
-import { findMayUseFallbackWindow, runFindRankPass } from "@/lib/find/find-rank-pass";
+import { findMayUseFallbackWindow, runFindRankPass, triedOnlyBefore30Days } from "@/lib/find/find-rank-pass";
+import { deliveredOnOtherNetworks } from "@/lib/find/pay-network-hint";
+import { pathTemplateField, untestedByFit } from "@/lib/find/untested";
 import {
   parseCallFilter,
   payAssetForMaxUsd,
@@ -271,12 +273,12 @@ async function untestedOf(deps: FindDeps, checker: FindRowsChecker | null, input
     const lists = await Promise.all(likes.map((like) => deps.findUntested!(like, pathRegex ? { pathRegex, ...(fxPairInUrl ? { fxPairInUrl } : {}) } : undefined)));
     const seen = new Set<string>();
     const fit = lists.flat().filter((s) => !seen.has(s.url) && seen.add(s.url) && listingFit(s, job).kind === "full" && (pay === null || listedWithin(s, pay)));
-    const rows = fitInputFirst(input, fit).slice(0, UNTESTED_SHOWN);
+    const rows = untestedByFit(input, fit, job).slice(0, UNTESTED_SHOWN);
     const checks = checker && rows.length > 0 ? await checker(rows.map((s) => ({ observatoryId: s.observatoryId, url: s.url, method: null, network: s.network }))) : null;
     const shown = rows.filter((s) => checks?.get(s.observatoryId)?.recommendation !== "BLOCK");
     if (shown.length === 0) return {};
     return {
-      untested: shown.map((s) => ({ url: s.url, seller_description: freeDescription(s.description), text_source: "seller" as const, price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network), network: s.network, record_url: recordUrlOf(s.observatoryId) })),
+      untested: shown.map((s) => ({ url: s.url, seller_description: freeDescription(s.description), text_source: "seller" as const, price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network), network: s.network, record_url: recordUrlOf(s.observatoryId), ...pathTemplateField(s.url) })),
       untested_note: `${pathRegex && fit.length > shown.length ? `${fit.length} listings fit these words and show no paid test now. untested shows ${shown.length}. This answer cannot say whether they deliver.` : "vet402 shows no paid test of these listings now, so this answer cannot say whether they deliver."}${pay ? " The network and price are from the listing." : ""} Check one before you pay it.`,
     };
   } catch (error) {
@@ -606,10 +608,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         : { windowDays: deliveryWindowDays };
       const found90 = await listingsForLikes(likes, deps.findAlternatives, winCtx);
       const prep90 = await prepareFindListings(found90.listings, discovery, db, registry, termsOn);
-      // 30 日の中で試して落ちた掲載は、古い成功で戻さない。残りの行は、30 日の件数が本当に 0。
-      const freshFrom = Date.parse(found90.fetchedAt) - FIND_WINDOW_DAYS * 86_400_000;
-      const older = prep90.listings.filter((s) => s.lastAttemptAt !== null && Date.parse(s.lastAttemptAt) <= freshFrom);
-      listingsPool = await poolAfterTerms(older);
+      listingsPool = await poolAfterTerms(triedOnlyBefore30Days(prep90.listings, found90.fetchedAt));
       const pass90 = await runFindRankPass({
         pool: listingsPool,
         asOf: found90.fetchedAt,
@@ -646,10 +645,16 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     const excludedBlock = picked ? { excluded_block: picked.excludedBlock, checked_not_shown: picked.notShown } : {};
     if (phraseJob && rankedList.length === 0 && !picked?.excludedBlock && !protectFilterEmpty) return emptyAnswer(responseAsOf);
     const detailReader: ListingDetailReader | null =
-      deps.listingDetails ?? (db ? (ids) => readListingDetails(db, ids, deliveryWindowDays) : null);
+      deps.listingDetails
+        ? (ids) => deps.listingDetails!(ids, deliveryWindowDays)
+        : db ? (ids) => readListingDetails(db, ids, deliveryWindowDays) : null;
     const details = await listingDetailsOrEmpty(detailReader, rankedList.map((s) => s.observatoryId));
 
     const untested = options.shortRule && basis === "q" && !callFilter?.call && !phraseJob && !discovery.options.filterActive && rankedList.length < cap ? await untestedOf(deps, checker, input, job, likes, pathRegex, fxPairInUrl, payWith ? { payWith, maxUsd: callFilter?.maxUsd ?? null } : null) : {};
+    const elsewhere =
+      options.shortRule && basis === "q" && payWith && rankedList.length === 0 && !discovery.options.filterActive
+        ? await deliveredOnOtherNetworks({ asked: payWith.network, pool: poolBeforeTerms, job, details: detailReader, checker })
+        : {};
     const rowMatches = options.shortRule && basis === "q" ? rankedList.map((s) => matchWordsOf(input, s)) : [];
     const unused = wordsNotInFirst(unread, rowMatches);
 
@@ -752,6 +757,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         ...limitField,
         ...payWithTop,
         ...callFilterTop,
+        ...elsewhere,
       },
       { headers: withNoindex(successHeaders(responseAsOf, baseHeaders)) },
     );

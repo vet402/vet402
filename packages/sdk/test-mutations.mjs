@@ -1513,9 +1513,17 @@ const SELECTED = onlyIds
 const TEST_FILES = (await readdir(join(ROOT, "test")))
   .filter((f) => f.endsWith(".test.mjs"))
   .map((f) => `test/${f}`);
-const HEAVY = new Set(["spend-ledger-pay", "find-and-buy", "cross-network-guard", "spend-ledger-file", "journal-once", "scored-buyer-run"].map((f) => `test/${f}.test.mjs`));
-const LIGHT = TEST_FILES.filter((f) => !HEAVY.has(f));
-if (LIGHT.length === 0 || LIGHT.length + HEAVY.size !== TEST_FILES.length) throw new Error("HEAVY has to name some of the test files, and only files that are there");
+// Each mutation runs these groups in order and stops at the first red one. Together they are every test file, so a mutation
+// survives only when all of them stay green. The order is only for time: a file that takes long goes later.
+const files = (names) => names.map((f) => `test/${f}.test.mjs`);
+const MID = files(["base-parity", "safe-pay-journal", "earlier-payment-matrix", "balance", "ledger-repeat", "wallet-status", "mppx", "vet402-fetch", "overlap", "cross-network-open-door"]);
+const HEAVY = files(["earlier-payment-early-stop", "spend-ledger-pay", "find-and-buy", "cross-network-guard", "spend-ledger-file", "journal-once", "scored-buyer-run"]);
+const LATER = new Set([...MID, ...HEAVY]);
+const LIGHT = TEST_FILES.filter((f) => !LATER.has(f));
+const GROUPS = [LIGHT, MID, HEAVY];
+if (GROUPS.some((g) => g.length === 0) || [...GROUPS.flat()].sort().join() !== [...TEST_FILES].sort().join()) {
+  throw new Error("MID and HEAVY have to name test files that are there, each one once, and leave some for LIGHT");
+}
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 
 /**
@@ -1592,7 +1600,7 @@ for (const m of SELECTED) {
   }
   try {
     await writeFile(path, mutated);
-    const r = await buildAndTest(m.tests ? [m.tests] : [LIGHT, [...HEAVY]]);
+    const r = await buildAndTest(m.tests ? [m.tests] : GROUPS);
     const killed = r.code !== 0;
     if (!killed) survived += 1;
     rows.push({
