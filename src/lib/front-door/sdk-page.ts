@@ -11,7 +11,7 @@ import { SITE_URL } from "@/lib/site-url";
 export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
 // Once, full path
-const paymentJournal = createFilePaymentJournal("/home/me/pay");
+const paymentJournal = createFilePaymentJournal("/home/me/payments");
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
   account,
   maxUsd: 0.05,
@@ -51,7 +51,7 @@ ${SDK_PAGE_EXAMPLE}
 
 Use one \`idempotencyKey\` per purchase. Keep the \`createFilePaymentJournal\` folder. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
 
-## Free calls
+## Free
 
 At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (/signup). One free call per seller it checks. ${freeRangeSentence()}
 
