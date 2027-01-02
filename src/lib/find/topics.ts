@@ -426,6 +426,8 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "liquidity_pools",
    "trending_pool",
    "trending_pools",
+   "top_pools",
+   "hot_pools",
    "dex_pool",
    "dex_pools"
   ],
@@ -434,12 +436,43 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "dex-pool",
    "liquidity_pool",
    "token_liquidity",
-   "dex-pool-liquidity"
+   "dex-pool-liquidity",
+   "dex_pools",
+   "liquidity_pools",
+   "trending_pools",
+   "top_pools",
+   "hot_pools",
+   "pools_trending",
+   "pools_top",
+   "pools_hot"
   ],
-  "describes": "liquidity pool|dex pool|trending.{0,20}pool|pool liquidity",
+  "describes": "liquidity pool|dex pool|trending.{0,20}pool|\\b(top|hot)\\b.{0,20}\\bpools?\\b|\\bpools?\\b.{0,20}\\b(trending|top|hot)\\b|pool liquidity",
   "not_path": [
    "swimming",
    "exit"
+  ]
+ },
+ "market brief": {
+  "ask": [
+   "market_briefing",
+   "market_summary",
+   "market_snapshot",
+   "market_overview",
+   "market_recap"
+  ],
+  "path": [
+   "market_brief",
+   "market_briefing",
+   "market_summary",
+   "market_snapshot",
+   "market_overview",
+   "market_recap"
+  ],
+  "describes": "\\bmarkets?\\b\\W{0,20}(?:\\b20\\d{2}\\b\\W{0,20})?\\b(briefs?|briefings?|summary|summaries|snapshots?|overviews?|recaps?)\\b|\\b(briefs?|briefings?|summary|summaries|snapshots?|overviews?|recaps?)\\b.{0,30}\\bmarkets?\\b",
+  "not_path": [
+   "prediction",
+   "job",
+   "jobs"
   ]
  },
  "markdown": {
@@ -878,6 +911,7 @@ export const KNOWN_JOBS: readonly string[] = [
   "ip address",
   "jobs",
   "liquidity pool",
+  "market brief",
   "markdown",
   "news",
   "nft",

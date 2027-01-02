@@ -46,6 +46,7 @@ import { wantsVerdictAlternatives } from "@/lib/alternatives/pick";
 import { ALTERNATIVE_CONFIRM_BUDGET_MS, type AlternativeGate } from "@/lib/alternatives/confirm";
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { fxPairOf } from "@/lib/find/fx-pair";
 import type { FindListing } from "@/lib/find/reads";
 import { listingFit } from "@/lib/find/fit";
 import { listingsForLikes, readPlanOfJob } from "@/lib/find/pool";
@@ -54,7 +55,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED } from "@/lib/find/terms";
+import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsNotInFirst, WORDS_NOT_USED } from "@/lib/find/terms";
 import {
   payPickOf,
   rankPayable,
@@ -1734,8 +1735,8 @@ export async function findSellers(
   const readJob = jobOf(query);
   // 用途が読めない文は、句そのもの（speech to text）を持つ出品だけを探す（GET /api/v1/find と同じ）。
   const phraseJob = readJob.terms.length === 0 ? phraseJobOf(shown) : null;
-  const job = phraseJob ?? readJob;
   const unread = unreadWordsOf(shown, readJob);
+  const job = phraseJob ?? (unread.length > 0 ? { ...readJob, leftover: unread } : readJob);
   const wordsNotUsed = unread.length > 0 ? { words_not_used: unread } : {};
   // 条件の前に候補が 1 つも無い時は、条件のせいとは言わない（GET /api/v1/find と同じ filteredOut）。
   let fitCount = 0;
@@ -1743,7 +1744,7 @@ export async function findSellers(
   const noMatch = () => ({ no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: filteredOut({ payWith: payWith !== null, fit: fitCount, otherFilters }) }) });
   const unreadAnswer = (asOf: string): FindSellersOutput => ({ ...emptyBase(asOf, shown), ...wordsNotUsed, known_jobs: [...KNOWN_JOBS], ...noMatch() });
   if (job.terms.length === 0) return unreadAnswer((deps.now?.() ?? new Date()).toISOString());
-  const { likes, pathRegex } = readPlanOfJob(job);
+  const { likes, pathRegex, fxPairInUrl } = readPlanOfJob(job);
   if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), FIND_LIMIT_MAX);
   const includeSellerText = input.include_seller_text !== false;
@@ -1758,9 +1759,10 @@ export async function findSellers(
         // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
         ...(payWith ? { payWithActive: true } : {}),
         ...(pathRegex ? { pathRegex } : {}),
+        ...(fxPairInUrl ? { fxPairInUrl } : {}),
       } as const)
     : payWith || pathRegex
-      ? { ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}) }
+      ? { ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
       : undefined;
   const sellerRegistration = blendOn
     ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
@@ -1923,6 +1925,7 @@ export async function findSellers(
     const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));
     const base = {
       url: s.url,
+      ...(job.terms.includes("exchange rate") && fxPairOf(s.url) ? { pair: fxPairOf(s.url)! } : {}),
       ...sellerDescriptionFields(s.description, includeSellerText),
       text_source: "seller" as const,
       // 払う網を名指しした時は、その網の 402 の額（GET /api/v1/find と同じ）。
@@ -1956,7 +1959,7 @@ export async function findSellers(
   };
 
   const sellers: FindSellersOutput["sellers"] = chosen.map(mapSeller);
-  const unused = wordsInNoRow(unread, chosen.map((s) => matchWordsOf(shown, s)));
+  const unused = wordsNotInFirst(unread, chosen.map((s) => matchWordsOf(shown, s)));
   const chosenCount = sellers.length; // fitBudget は sellers をその場で縮めるので、先に数える
   const fewer = (count: number) => (picked ? fewerThanLimit({ shown: count, limit, blocked: picked.excludedBlock, more: picked.more, cut: chosenCount - count, ...left }) : {});
   const fitted = fitBudget<FindSellersOutput>(

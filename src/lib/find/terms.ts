@@ -1,7 +1,7 @@
 // FIND_ACTIONS、FIND_STANDALONE_OBJECTS、FIND_PAIRED_OBJECTS、foldUseToken、ParsedJob、jobOf、termsOfJob、pathWords、jobOfPath、termsOfUrl。
 import { withoutUrlSecrets } from "@/lib/ids/url-text";
 import { USE_TOPICS } from "@/lib/find/topics";
-import { isTickerPriceOnly, symbolsOf } from "@/lib/find/price-symbols";
+import { isCurrencyRateOnly, isTickerPriceOnly, symbolsOf } from "@/lib/find/price-symbols";
 
 const STOP = new Set([
   "api",
@@ -301,6 +301,10 @@ export type ParsedJob = {
   words?: string[];
   /** ISO 4217 か銘柄記号（小文字）。同じ合い方の中で、道か説明に持つ行を先にする。 */
   symbols?: string[];
+  /** 用途に読まなかった語。同じ合い方の中で、多く持つ行を先にする。無料の find だけが渡す。 */
+  leftover?: readonly string[];
+  /** 掲載の URL の query の通貨の組を読まない。有料の find だけが渡す。 */
+  pathOnly?: true;
   /** 用途が 1 つも読めない文の、句そのもの（speech to text）。道か説明にこの並びがある掲載だけに合う。 */
   phrase?: string;
 };
@@ -319,9 +323,12 @@ function reservedTokenPriceIndices(tokens: string[]): Set<number> {
 }
 
 /** 後から足した用途。今までの用途か動作が 1 つでも読めた文では使わない（読み方を変えない）。 */
-const ADDED_USES: ReadonlySet<string> = new Set(["company financials", "liquidity pool", "smart money"]);
+const ADDED_USES: ReadonlySet<string> = new Set(["company financials", "liquidity pool", "smart money", "market brief"]);
 /** company と読めた文を読み直す時に見ない用途。残る company financials が見つかれば、広い方の company と置き換える。 */
-const COMPANY_REREAD_SKIPS: ReadonlySet<string> = new Set(["company", "liquidity pool", "smart money"]);
+const COMPANY_REREAD_SKIPS: ReadonlySet<string> = new Set(["company", "liquidity pool", "smart money", "market brief"]);
+/** 市況のまとめ。すぐ前の語が crypto・cryptocurrency・NEUTRAL・飾りの語のどれでもない文（job market、energy market）は読まないので、marketBriefOf だけが読む。 */
+const BRIEF_ONLY: ReadonlySet<string> = new Set(["market brief"]);
+export const CRYPTO_WORDS: ReadonlySet<string> = new Set(["crypto", "cryptocurrency"]);
 
 function findUseSpans(tokens: string[], reserved: Set<number>, skip?: ReadonlySet<string>): UseSpan[] {
   const consumed = new Set<number>(reserved);
@@ -502,9 +509,31 @@ function mergeJob(
   return { terms, actions, objects, uses };
 }
 
+/**
+ * market brief と、その言い換え。残りの語に別の用途が読めた文では読まない。
+ * 今まで読めていた文の読み方を変えるのは crypto と言った時だけ（crypto market summary は、文書の要約を頼んでいない）。
+ */
+function marketBriefOf(tokens: string[], before: ParsedJob, loneWords: boolean): ParsedJob | null {
+  const span = findUseSpans(tokens, new Set()).find((s) => BRIEF_ONLY.has(s.key));
+  if (!span || isNegated(tokens, span)) return null;
+  const crypto = tokens.some((t) => CRYPTO_WORDS.has(t));
+  // 飾り語は飛ばして、その前の語を見る（energy the market brief は energy の市況）。
+  let prev = span.start - 1;
+  while (prev >= 0 && FILLER.has(tokens[prev]!)) prev -= 1;
+  const of = CRYPTO_WORDS.has(tokens[span.start]!) ? undefined : tokens[prev];
+  if (of !== undefined && !CRYPTO_WORDS.has(of) && !NEUTRAL.has(of)) return null;
+  const rest = tokens.filter((t, i) => (i < span.start || i >= span.end) && !CRYPTO_WORDS.has(t));
+  // 残りに別の用途（liquidity pool のような、後から足した用途も）があれば、そちらを読む。
+  if (parseWith(rest, loneWords, BRIEF_ONLY).terms.length > 0) return null;
+  if (before.terms.length > 0 && !crypto) return null;
+  return { terms: ["market brief"], actions: [], objects: [], uses: [{ key: "market brief", required: true }] };
+}
+
 function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
   const before = parseWith(tokens, loneWords, ADDED_USES);
-  if (before.terms.length === 0) return parseWith(tokens, loneWords);
+  const brief = marketBriefOf(tokens, before, loneWords);
+  if (brief) return brief;
+  if (before.terms.length === 0) return parseWith(tokens, loneWords, BRIEF_ONLY);
   // company とだけ読めた文で、決算の語に当たったときだけ、company を company financials の1つに置き換える。
   if (before.terms.length > 1 || before.terms[0] !== "company") return before;
   const wider = parseWith(tokens, loneWords, COMPANY_REREAD_SKIPS);
@@ -573,6 +602,7 @@ export function jobOf(q: string): ParsedJob {
   let job = parseTokens(tokens, true);
   // 今まで 1 つも読めなかった文だけを、銘柄の値段として読み直す。
   if (job.terms.length === 0 && isTickerPriceOnly(q)) job = parseTokens(["token", "price"], true);
+  if (job.terms.length === 0 && isCurrencyRateOnly(q)) job = parseTokens(["exchange", "rate"], true);
   const symbols = symbolsOf(q, job.terms);
   return { ...job, words: [...new Set(tokens.map(foldToken))], ...(symbols.length > 0 ? { symbols } : {}) };
 }
@@ -584,8 +614,9 @@ const FILLER = new Set([
   ...DETERMINERS, ...TOPIC_PREPS, ...STOP, "or", "is", "are", "be", "it", "its", "as", "me", "we", "us", "our", "you", "some", "all", "please", "find",
   "need", "want", "give", "show", "tell", "using", "use", "via", "that", "which", "what", "how", "can", "do", "does", "best", "cheap", "cheapest",
 ]);
+/** market の前に来ても、別の市場の名ではない語。 */
+export const NEUTRAL: ReadonlySet<string> = new Set(["daily", "weekly", "today", "latest", "current", "live", "quick", "short", "morning", "overall", "global", "general", "full", "monthly", "quarterly", "annual", "yearly", "hourly", "biweekly", "early", "late", "opening", "closing", "pre", "post", "evening", "nightly", "intraday", "midday"]);
 const MAX_PHRASE_WORDS = 5;
-const MAX_UNREAD = 8;
 
 /**
  * 用途が 1 つも読めない文だけに使う、句の読み。端の飾りの語を落とした並びが 2〜5 語で、意味のある語が 2 つ以上ある時だけ。
@@ -604,19 +635,26 @@ export function phraseJobOf(q: string): ParsedJob | null {
   return { terms: [phrase], actions: [], objects: [], uses: [], words: [...new Set(tokens.map(foldToken))], phrase };
 }
 
+/** 用途の言い方に入っていても、どれを返すかを決める語。用途だけでは満たせないので、使わなかった語に数える。 */
+const PICKING: ReadonlySet<string> = new Set(["trending", "top", "hot"]);
+
 /** 答えに使わなかった語。飾りの語は数えない。用途の名の中の語と、畳んで用途になった語は使った語。 */
 export function unreadWordsOf(q: string, job: ParsedJob): string[] {
   const tokens = queryTokens(q);
+  const brief = job.uses.some((u) => BRIEF_ONLY.has(u.key));
   const used = new Set([...job.terms, ...job.uses.flatMap((u) => USE_TOPICS[u.key]?.ask ?? [])].flatMap((t) => t.split(/[ _]/)));
+  PICKING.forEach((w) => used.delete(w));
+  // 掲載の側に crypto を求める（fit.ts）ので、使った語。
+  if (brief) CRYPTO_WORDS.forEach((w) => used.add(w));
   const spans = findUseSpans(tokens, reservedTokenPriceIndices(tokens)).filter((s) => job.uses.some((u) => u.key === s.key));
   const inUse = consumedOf(spans);
   const out: string[] = [];
   tokens.forEach((t, i) => {
-    if (inUse.has(i) || used.has(t) || used.has(foldToken(t)) || FILLER.has(t) || t.length < 2 || t.length > 30) return;
+    if ((inUse.has(i) && !PICKING.has(t)) || used.has(t) || used.has(foldToken(t)) || FILLER.has(t) || t.length < 2 || t.length > 30) return;
     if (Object.prototype.hasOwnProperty.call(LONE_WORDS, t) && job.uses.some((u) => u.key === LONE_WORDS[t])) return;
     if (!out.includes(t)) out.push(t);
   });
-  return out.slice(0, MAX_UNREAD);
+  return out;
 }
 
 /** 用途の名に無いが、その用途の売り手の答えに入っている事の多い語。言い換えの例だけに使い、検索の語には読まない。 */
@@ -702,7 +740,7 @@ export function moreSellers(more: boolean, next: readonly string[] = []): { more
 /** 頼んだ語が 1 つも無い行に付ける。同じ意味の語で当たった行（llm と chat model）もあるので、順位は変えずに、何で当たったかを言う。 */
 export function matchNote(match: readonly string[], terms: readonly string[]): { match_note?: string } {
   if (match.length > 0) return {};
-  return { match_note: `None of your words is in the URL path or description of this row. It is here for ${terms.length > 0 ? terms.join(", ") : "a related use"}, so read seller_description first.` };
+  return { match_note: `None of your words is in the URL path, URL query, description or use tags of this row. It is here for ${terms.length > 0 ? terms.join(", ") : "a related use"}, so read seller_description first.` };
 }
 
 /** 語形の違い（addresses と address、screen と screening、transcribe と transcript）を同じ語と読む。表示だけに使い、検索には使わない。 */
@@ -716,10 +754,28 @@ function stemOf(word: string): string {
   return cut.length > 4 ? cut.replace(/e$/, "") : cut;
 }
 
-/** 頼んだ文の意味のある語のうち、この掲載の道・説明・vet402 の付けた用途の札にある語。順位の理由と、絞り込みに使わなかった語の両方が見える。 */
-export function matchWordsOf(q: string, listing: { url: string; description: string | null; capabilityTags?: readonly string[] | null }): string[] {
-  const has = new Set([...pathWords(listing.url), ...(listing.description ?? "").toLowerCase().split(/[^a-z0-9]+/), ...(listing.capabilityTags ?? []).flatMap((t) => t.toLowerCase().split(/[^a-z0-9]+/))].filter(Boolean).map(stemOf));
-  return [...new Set(queryTokens(q))].filter((t) => !FILLER.has(t) && t.length >= 2 && t.length <= 30 && has.has(stemOf(t))).slice(0, MAX_UNREAD);
+type ListingWords = { url: string; description: string | null; capabilityTags?: readonly string[] | null };
+
+/** この掲載の道・query・説明・vet402 の付けた用途の札にある語（語形を畳んだ物）。 */
+function stemsOf(listing: ListingWords): Set<string> {
+  const query = URL.canParse(listing.url) ? new URL(listing.url).search.toLowerCase().split(/[^a-z0-9]+/) : [];
+  return new Set([...pathWords(listing.url), ...query, ...(listing.description ?? "").toLowerCase().split(/[^a-z0-9]+/), ...(listing.capabilityTags ?? []).flatMap((t) => t.toLowerCase().split(/[^a-z0-9]+/))].filter(Boolean).map(stemOf));
+}
+
+/** 会社の住所か財布かを決めるのは input-fit.ts。この語だけでは、どちらの売り手も先にできない。 */
+const NOT_ORDERING: ReadonlySet<string> = new Set(["address", "addresses"]);
+
+/** 残った語のうち、この掲載が持つ数。同じ合い方の中の順番にだけ使う。 */
+export function leftoverHits(listing: ListingWords, leftover: readonly string[] | undefined): number {
+  if (!leftover || leftover.length === 0) return 0;
+  const has = stemsOf(listing);
+  return leftover.filter((w) => !NOT_ORDERING.has(w) && has.has(stemOf(w))).length;
+}
+
+/** 頼んだ文の意味のある語のうち、この掲載にある語。順位の理由と、絞り込みに使わなかった語の両方が見える。 */
+export function matchWordsOf(q: string, listing: ListingWords): string[] {
+  const has = stemsOf(listing);
+  return [...new Set(queryTokens(q))].filter((t) => !FILLER.has(t) && t.length >= 2 && t.length <= 30 && has.has(stemOf(t)));
 }
 
 const PLAIN_WORD = /^[a-z]{3,20}$/;
@@ -741,18 +797,18 @@ export function rowGaps(q: string, unread: readonly string[], match: readonly st
   return { ...(missing.length > 0 ? { not_matched: missing } : {}), ...(adds.length > 0 ? { url_adds: [...new Set(adds)].slice(0, 5) } : {}) };
 }
 
-/** 用途に読まなかった語のうち、下のどの行の道と説明にも無い語。行にある語は、その行の match が言う。 */
-export function wordsInNoRow(unread: readonly string[], matches: readonly (readonly string[])[]): string[] {
-  const inRows = new Set(matches.flat());
-  return unread.filter((w) => !inRows.has(w));
+/** 用途に読まなかった語のうち、先頭の行に無い語。AI は先頭の行を使うので、下の行にだけ在る語も言う。 */
+export function wordsNotInFirst(unread: readonly string[], matches: readonly (readonly string[])[]): string[] {
+  const first = new Set(matches[0] ?? []);
+  return unread.filter((w) => !first.has(w));
 }
 
 /** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
-export const WORDS_NOT_USED = "No row in sellers has the words in words_not_used in its URL path or description. vet402 did not filter by them.";
+export const WORDS_NOT_USED = "The first row in sellers does not have the words in words_not_used in its URL path, URL query, description or use tags. The host is not read. vet402 did not filter by them.";
 /** REST の行だけが match を持つ。MCP は WORDS_NOT_USED を使う。 */
-export const WORDS_NOT_USED_NOTE = "No seller below has the words in words_not_used in its URL path or description. vet402 did not filter by them. match on a row lists your words that it has.";
+export const WORDS_NOT_USED_NOTE = "The first seller below does not have the words in words_not_used in its URL path, URL query, description or use tags. The host is not read. vet402 did not filter by them. match on a row lists your words that it has.";
 
-/** 用途に読んだ語と、読まなかった語の扱い（239）。読まなかった語でも行に在る物は words_not_used に出ないので、ここで言う。 */
+/** 用途に読んだ語と、読まなかった語の扱い（239）。読まなかった語でも先頭の行に在る物は words_not_used に出ないので、ここで言う。 */
 export function queryTermsNote(terms: readonly string[], unread: readonly string[], unused: readonly string[]): { query_terms_note?: string } {
   const inRows = unread.filter((w) => !unused.includes(w));
   if (terms.length === 0 || inRows.length === 0) return {};

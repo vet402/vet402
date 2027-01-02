@@ -1,9 +1,10 @@
 // ============================================================
 // 仕事の文の大文字の記号（通貨・銘柄）。候補を絞らず、同じ合い方の中の順番と match にだけ使う。
 // 「FDUSD price」のように、記号と price だけの文は token price と読む。ほかの用途に読めた文（BTC price は bitcoin price）は変えない。
-// 入口: symbolsOf、isTickerPriceOnly、namesSymbol。
+// 入口: symbolsOf、isTickerPriceOnly、isCurrencyRateOnly、namesSymbol。
 // ============================================================
 import { isIso4217Alpha3 } from "@/lib/find/currency-codes";
+import { STABLE } from "@/lib/find/fx-pair";
 
 /** price の前に来ても銘柄ではない、よくある略語。 */
 const NOT_TICKERS = new Set(["API", "APIS", "IT", "AI", "GPU", "CPU", "RAM", "SSD", "NFT", "TV", "PC", "EV", "VPS", "DNS", "URL", "USA", "US", "UK", "EU", "JSON", "HTTP", "LLM", "MCP", "SMS", "OIL", "GAS", "GOLD", "FX", "ETF", "IPO", "CAR", "HOME", "LOW", "HIGH", "TOP", "BEST", "ALL"]);
@@ -30,6 +31,15 @@ export function isTickerPriceOnly(q: string): boolean {
   const tickers = upperWords(q).filter(isTicker);
   if (tickers.length !== 1 || !/\bprices?\b/i.test(q)) return false;
   return q.split(/[^A-Za-z0-9]+/).filter(Boolean).every((w) => w === tickers[0] || AROUND.has(w.toLowerCase()));
+}
+
+const AROUND_RATE = new Set(["rate", "rates", "to", "in", "the", "get", "current", "latest", "live", "now", "today", "conversion", "convert"]);
+
+/** 通貨 2 つと rate だけでできた文か（NGN to USD rate、USDT to NGN rate）。片方は国の通貨。小文字は読まない（try・all・top も通貨の記号なので）。 */
+export function isCurrencyRateOnly(q: string): boolean {
+  const codes = upperWords(q).filter((w) => isIso4217Alpha3(w) || STABLE.has(w));
+  if (codes.length !== 2 || !codes.some(isIso4217Alpha3) || !/\b(?:rates?|conver(?:t|sion))\b/i.test(q)) return false;
+  return q.split(/[^A-Za-z0-9]+/).filter(Boolean).every((w) => codes.includes(w) || AROUND_RATE.has(w.toLowerCase()));
 }
 
 /** 掲載の道か説明に、この記号が 1 つの語として在るか。 */

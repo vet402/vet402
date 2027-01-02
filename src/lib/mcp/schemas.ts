@@ -1398,7 +1398,7 @@ export const findSellersOutput = z
     known_jobs: z.array(z.string()).optional(),
     searched_as: z.array(z.string()).optional().describe("The names vet402 searched for when query used other words."),
     searched_as_note: z.string().optional(),
-    words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from and that no row of sellers has. They leave no seller out."),
+    words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from and that the first seller does not have. They leave no seller out."),
     words_not_used_note: z.string().optional(),
     no_match: z
       .object({
@@ -1425,6 +1425,7 @@ export const findSellersOutput = z
       z
         .object({
           url: z.string(),
+          pair: z.string().optional().describe("The currency pair in this URL, for an exchange rate job."),
           ...sellerTextFields,
           price_usd: z.number().nullable(),
           network: z.string().nullable(),
