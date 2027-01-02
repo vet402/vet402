@@ -26,6 +26,7 @@ export type FindRow = {
   paid_attempts_90d?: number;
   last_delivered_at?: string;
   last_delivered_network?: string;
+  last_delivered_paid_usd?: number;
   last_paid_test_at: string | null;
   record_url: string;
   check?: { recommendation: "ALLOW" | "WARN" | "BLOCK" | null };

@@ -12862,6 +12862,9 @@ components:
                 items: { type: string }
                 description: Currency or ticker symbols from q that such a seller names in its URL or description.
         words_not_used_note: { type: string, description: Says that a seller below may not cover those words. }
+        price_usd_note:
+          type: string
+          description: Present when a row's price_usd differs from last_delivered_paid_usd. price_usd is the seller's listed price. last_delivered_paid_usd is what vet402 paid for the last delivered answer in the window.
         how_to_use:
           type: string
           description: How to read call_with. It also names the fields to send to GET /api/v1/check. Present when alternatives has a row.
@@ -12931,6 +12934,9 @@ components:
               last_paid_test_at: { type: string, format: date-time, nullable: true }
               last_delivered_at: { type: string, format: date-time, description: "The newest delivered paid test. Left out when it could not be read." }
               last_delivered_network: { type: string }
+              last_delivered_paid_usd:
+                type: number
+                description: What vet402 paid on chain for that same delivery, in USD. Left out when the asset is not readable as dollars.
               record_url: { type: string, format: uri }
               check:
                 type: object

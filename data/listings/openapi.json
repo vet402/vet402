@@ -4006,6 +4006,10 @@
                 "last_delivered_network": {
                   "type": "string"
                 },
+                "last_delivered_paid_usd": {
+                  "description": "What vet402 paid on chain for that same delivery, in USD. Left out when the asset is not readable as dollars.",
+                  "type": "number"
+                },
                 "last_paid_test_at": {
                   "format": "date-time",
                   "nullable": true,
@@ -4426,6 +4430,10 @@
               "rule"
             ],
             "type": "object"
+          },
+          "price_usd_note": {
+            "description": "Present when a row's price_usd differs from last_delivered_paid_usd. price_usd is the seller's listed price. last_delivered_paid_usd is what vet402 paid for the last delivered answer in the window.",
+            "type": "string"
           },
           "query_terms": {
             "items": {

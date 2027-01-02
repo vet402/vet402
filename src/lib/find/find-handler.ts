@@ -8,6 +8,7 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { listingPriceUsd, payWithPriceUsd } from "@/lib/find/price-usd";
 import { fitInputFirst, inputNote, priceNote } from "@/lib/find/input-fit";
+import { findPriceUsdNote, lastDeliveredPaidFields } from "@/lib/find/last-delivered-paid";
 import { listingFit } from "@/lib/find/fit";
 import type { FoundListing } from "@/lib/mcp/reads";
 import { sellerDescription } from "@/lib/find/seller-text";
@@ -657,17 +658,10 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         : {};
     const rowMatches = options.shortRule && basis === "q" ? rankedList.map((s) => matchWordsOf(input, s)) : [];
     const unused = wordsNotInFirst(unread, rowMatches);
+    const payWithObj = payWithTop && "pay_with" in payWithTop ? (payWithTop.pay_with as { price_note?: string }) : undefined;
+    const payWithPriceNote = options.shortRule && typeof payWithObj?.price_note === "string" ? payWithObj.price_note : undefined;
 
-    return signedJson(
-      request,
-      {
-        basis,
-        input,
-        query_terms: queryTerms,
-        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms, rankedList.length > 0) : {}),
-        ...(unused.length > 0 && !phraseJob ? { words_not_used: unused, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
-        ...(options.shortRule && basis === "q" && !phraseJob && rankedList.length > 0 ? { ...queryTermsNote(queryTerms, unread, unused), ...closestOf(input, unread, queryTerms) } : {}),
-        alternatives: rankedList.map((s, i) => {
+    const alternatives = rankedList.map((s, i) => {
           const judged = findJudgedAttempts(s);
           const wilson = wilsonLower(s.delivered30d, judged);
           const meta = protectMeta?.get(s.resourceKey.toLowerCase());
@@ -705,6 +699,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
             last_paid_test_at: s.lastAttemptAt,
             ...(options.shortRule && detail?.lastDeliveredNetwork ? { last_delivered_network: detail.lastDeliveredNetwork } : {}),
+            ...(options.shortRule ? lastDeliveredPaidFields(detail) : {}),
             record_url: recordUrlOf(s.observatoryId),
             ...(picked ? { check: (options.shortRule ? shownCheck : paidShownCheck)(picked.checks.get(s.observatoryId)!) } : {}),
             ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
@@ -726,7 +721,19 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             ...capabilityTagsPublicFields(s),
             ...(protectFields ? { protect_terms: protectFields } : {}),
           };
-        }),
+        });
+
+    return signedJson(
+      request,
+      {
+        basis,
+        input,
+        query_terms: queryTerms,
+        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms, rankedList.length > 0) : {}),
+        ...(unused.length > 0 && !phraseJob ? { words_not_used: unused, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
+        ...(options.shortRule && basis === "q" && !phraseJob && rankedList.length > 0 ? { ...queryTermsNote(queryTerms, unread, unused), ...closestOf(input, unread, queryTerms) } : {}),
+        ...findPriceUsdNote(alternatives, payWithPriceNote),
+        alternatives,
         ...(rankedList.length > 0
           ? { how_to_use: payWith ? FIND_HOW_TO_USE_PAY : FIND_HOW_TO_USE }
           : {

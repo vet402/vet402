@@ -241,6 +241,7 @@ import type { UserApprovalCap } from "@/lib/approve/user-cap";
 import { getPaymentApproval } from "@/lib/approve/get";
 import { runGetPriceReference } from "@/lib/price-reference/handle";
 import { priceReferenceEnabled } from "@/lib/price-reference/config";
+import { findPriceUsdNote, lastDeliveredPaidFields } from "@/lib/find/last-delivered-paid";
 import { listingPriceUsd, payWithPriceUsd } from "@/lib/find/price-usd";
 import { fitInputFirst } from "@/lib/find/input-fit";
 import type { CheckSellerDeps } from "./check-seller-deps";
@@ -1968,6 +1969,7 @@ export async function findSellers(
       last_attempt_at: s.lastAttemptAt,
       ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
       ...(detail?.lastDeliveredNetwork ? { last_delivered_network: detail.lastDeliveredNetwork } : {}),
+      ...lastDeliveredPaidFields(detail),
       record_url: recordUrlOf(s.observatoryId),
       ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!), ...shownOthers(picked.checks.get(s.observatoryId)) } : {}),
       call_with: includeSellerText ? (details === null ? callWithUnreadable(s) : namedUnmarked(callWithFor(s, detail?.declared))) : callWithoutSellerText(s),
@@ -1986,6 +1988,8 @@ export async function findSellers(
   };
 
   const sellers: FindSellersOutput["sellers"] = chosen.map(mapSeller);
+  const payWithObj = payWithTop && "pay_with" in payWithTop ? (payWithTop.pay_with as { price_note?: string }) : undefined;
+  const payWithPriceNote = typeof payWithObj?.price_note === "string" ? payWithObj.price_note : undefined;
   const unused = wordsNotInFirst(unread, chosen.map((s) => matchWordsOf(shown, s)));
   const chosenCount = sellers.length; // fitBudget は sellers をその場で縮めるので、先に数える
   const fewer = (count: number) => (picked ? fewerThanLimit({ shown: count, limit, blocked: picked.excludedBlock, more: picked.more, cut: chosenCount - count, ...left }) : {});
@@ -1995,6 +1999,7 @@ export async function findSellers(
       ...(phraseJob ? {} : searchedAs(shown, job.terms, sellers.length > 0)),
       ...(phraseJob || unused.length === 0 ? {} : { words_not_used: unused }),
       ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED } : {}),
+      ...findPriceUsdNote(sellers, payWithPriceNote),
       sellers,
       ...(picked && sellers.length > 0 ? moreSellers(picked.more, picked.next) : {}),
       ...fewer(chosenCount),
