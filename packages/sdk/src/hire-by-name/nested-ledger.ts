@@ -99,7 +99,7 @@ function clockOf(ledger: Ledger, facts: LedgerFacts): number | null {
   return newest - facts.now_ms > CLOCK_SKEW_TOLERANCE_MS ? null : newest;
 }
 
-/** New money may move only while the mandate is in force, by a clock that has not gone back. */
+/** New money may move only while the mandate is in force, by the time of `clockOf`. */
 function notInForce(ledger: Ledger, facts: LedgerFacts): LedgerFail | null {
   const now = clockOf(ledger, facts);
   if (now === null) return fail("clock_invalid");

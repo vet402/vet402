@@ -129,7 +129,7 @@ test("T8 release after mark_signing is hold_state_invalid", () => {
 });
 
 // T9 counterexample 9: clock rewind does not grow remaining.
-test("T9 clock before hold created_at_ms yields clock_invalid", () => {
+test("T9 a clock more than five seconds before the newest hold yields clock_invalid", () => {
   let l = ledger("100");
   const t0 = NOW;
   l = mustOk(l, { kind: "open", parent: "root", hold_id: "a", amount_atomic: "10" }, { now_ms: t0, revocation: "active" });
@@ -331,6 +331,7 @@ const BROKEN_CASES = [
   ["decimal amount", (l) => { l.holds.a = { parent: "root", amount_atomic: "1.5", state: "reserved", created_at_ms: NOW }; }],
   ["exponent amount", (l) => { l.root.cap_atomic = "1e2"; }],
   ["leading zero 01", (l) => { l.holds.a = { parent: "root", amount_atomic: "01", state: "reserved", created_at_ms: NOW }; }],
+  ...[NaN, undefined, null, Infinity, -1, 1.5, "1"].map((ms) => [`a hold made at ${ms}`, (l) => { l.holds.a = { parent: "root", amount_atomic: "1", state: "reserved", created_at_ms: ms }; }]),
   ["unknown state", (l) => { l.holds.a = { parent: "root", amount_atomic: "1", state: "gone", created_at_ms: NOW }; }],
   ["orphan parent", (l) => { l.holds.a = { parent: "missing", amount_atomic: "1", state: "reserved", created_at_ms: NOW }; }],
   ["a hold of zero", (l) => { l.holds.a = { parent: "root", amount_atomic: "0", state: "reserved", created_at_ms: NOW }; }],

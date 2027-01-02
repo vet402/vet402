@@ -97,7 +97,7 @@ function clockOf(ledger, facts) {
     const newest = Math.max(facts.now_ms, ...Object.values(ledger.holds).map((h) => h.created_at_ms));
     return newest - facts.now_ms > CLOCK_SKEW_TOLERANCE_MS ? null : newest;
 }
-/** New money may move only while the mandate is in force, by a clock that has not gone back. */
+/** New money may move only while the mandate is in force, by the time of `clockOf`. */
 function notInForce(ledger, facts) {
     const now = clockOf(ledger, facts);
     if (now === null)
