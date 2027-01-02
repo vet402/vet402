@@ -1,3 +1,3 @@
-## 2027-01-02 Pin protect-terms and short-url find tests to one clock in SQL and mocks
+## 2027-01-02 Keep the protect-terms find test working after 2027-01-20
 
-30-day shift exposed tests that pinned Node time (`FIXED_NOW_MS` or `Date.now`) but still wrote `now()` in SQL, or compared `Date.now()` to DB timestamps. Align protect-terms find/deep-find seeds and short-url relative-day assertions with the test clock so late-January and February runs stay stable. Full classification: `Takeshi_Automation/output/1223/factory/out/db-time-tests-0102.table.md`.
+The test fixes the clock in Node at 2027-01-20 12:00 UTC while its rows were written with the database clock. After that date the rows are newer than the fixed clock and two checks fail. The rows now use the same fixed time, and `Date.now` is fixed inside the two tests. Test change only.
