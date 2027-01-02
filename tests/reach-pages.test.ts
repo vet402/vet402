@@ -129,6 +129,7 @@ test("check-a-seller: 先頭に番号つき 3 手と presign、detail に 4 手�
   const detail = md.slice(md.indexOf("## The same check by hand"));
   assert.ok(head.includes(CHECK_SELLER_FIND_COMMAND) && head.includes(CHECK_SELLER_PRESIGN_COMMAND) && head.includes(CHECK_SELLER_INDEX_SHORT));
   assert.ok(head.includes(CHECK_SELLER_BEFORE_SIGN_CODE));
+  assert.ok(head.includes(CHECK_SELLER_PROBE_COMMAND_GET) && head.includes(CHECK_SELLER_PROBE_COMMAND));
   assert.doesNotMatch(head, /^## 1\. /m);
   assert.ok(!head.includes("| resource.url |") && md.includes("| resource.url |"));
   assert.ok(md.includes("## The same check by hand"));

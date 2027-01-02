@@ -10,7 +10,6 @@ Run this before you sign or send any x402 payment.
 1. Check the URL.
    - With the vet402 MCP server (https://vet402.com/mcp): call `check_x402_seller` with `url`, and `method` if the request is not a GET.
    - Without it: `GET https://vet402.com/api/v1/check?url=<the URL, percent-encoded>`. No key is needed. The JSON is the same as the tool's.
-   - Code that already pays with `@x402/fetch` or `@x402/axios`: add `vet402BeforeSign` from `@vet402/sdk` before the wallet signs. Steps: https://vet402.com/x402/check-a-seller
 2. Read `recommendation`.
    - `BLOCK`: do not pay. Show the user `reason_codes` and `record_url`.
    - `WARN`: before paying, show the user `reason_codes` and `record_url`, and go on only if the user agrees.
