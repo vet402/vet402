@@ -66,6 +66,15 @@ function pickFeedRow(candidates: readonly DeliveryFeedRow[], networkHint: string
   })[0]!;
 }
 
+/** By-resource の `network` クエリ: 網が一致する行だけ。掲載網や最新試行への逃げはしない。 */
+export function pickFeedRowStrictNetwork(
+  candidates: readonly DeliveryFeedRow[],
+  networkHint: string,
+): DeliveryFeedRow | null {
+  if (candidates.length === 0) return null;
+  return candidates.find((r) => networkMatches(r.network, networkHint)) ?? null;
+}
+
 function lookupInIndex(
   index: Map<string, DeliveryFeedRow[]>,
   rawUrl: string,
@@ -76,6 +85,18 @@ function lookupInIndex(
   if (!c) return null;
   const key = `${c.url}\0${bazaarCatalogProbeMethod(method)}`;
   return pickFeedRow(index.get(key) ?? [], networkHint);
+}
+
+function lookupInIndexStrictNetwork(
+  index: Map<string, DeliveryFeedRow[]>,
+  rawUrl: string,
+  method: string,
+  networkCaip2: string,
+): DeliveryFeedRow | null {
+  const c = canonicalUrl(rawUrl);
+  if (!c) return null;
+  const key = `${c.url}\0${bazaarCatalogProbeMethod(method)}`;
+  return pickFeedRowStrictNetwork(index.get(key) ?? [], networkCaip2);
 }
 
 export function lookupBazaarDeliveryInSnapshot(
@@ -98,6 +119,7 @@ export async function readBazaarDeliveryByResourceUrl(
   db: Db,
   rawUrl: string,
   methodHint?: string | null,
+  networkCaip2?: string | null,
 ): Promise<{ snapshot: DeliveryFeedSnapshot; canonicalUrl: string; delivery: BazaarDeliveryField | null } | null> {
   const snapshot = await getDeliveryFeedSnapshotWaiting(db);
   const index = buildBazaarFeedRowIndex(snapshot.rows);
@@ -105,11 +127,14 @@ export async function readBazaarDeliveryByResourceUrl(
     methodHint != null && methodHint !== ""
       ? [bazaarCatalogProbeMethod(methodHint)]
       : (["GET", "POST"] as const);
+  const strictNetwork = networkCaip2 != null && networkCaip2 !== "" ? networkCaip2 : null;
 
   for (const method of methods) {
     const c = canonicalUrl(rawUrl);
     if (!c) return null;
-    const row = lookupInIndex(index, rawUrl, method, null);
+    const row = strictNetwork
+      ? lookupInIndexStrictNetwork(index, rawUrl, method, strictNetwork)
+      : lookupInIndex(index, rawUrl, method, null);
     if (row) {
       return { snapshot, canonicalUrl: c.url, delivery: bazaarDeliveryFieldFromFeedRow(row) };
     }
