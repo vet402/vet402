@@ -9,7 +9,7 @@
 //     出品の id だけの問いと、網の無い問いには効かない。
 // ============================================================
 import type { Recommendation } from "@/lib/decision/rules";
-import type { NetworkScope } from "@/lib/decision/network-terms";
+import { recipientNotNamed, type NetworkScope } from "@/lib/decision/network-terms";
 import type { ReasonExplanation } from "@/lib/decision/reason-explain";
 import { REASON_TEXT } from "@/lib/decision/reason-text";
 import { NAMED_NETWORK_RULES_ROW } from "@/lib/decision/rules-version";
@@ -27,6 +27,12 @@ export const NETWORK_NOT_DELIVERED_REASON: ReasonExplanation = {
 
 type Verdict = { recommendation: Recommendation | null; reason_codes: string[]; reasons: ReasonExplanation[] };
 
+/** 名指しの網で届いたが、その受取先が、今の 402 の関門を通る条件に無い時の文（規則 2027-01-05.1）。符号は同じ。 */
+const RECIPIENT_NOT_LISTED_REASON: ReasonExplanation = {
+  ...NETWORK_NOT_DELIVERED_REASON,
+  text: "vet402's last delivered purchase on the network you named went to a recipient that is not in the USDC payments its 402 offers there and vet402 can test.",
+};
+
 /** 渡された out は控えと共有しうるので、書き換えずに写す。scoredAt は判定を計算した時刻。 */
 export function withNetworkCap<T extends Verdict>(out: T, scope: NetworkScope, namedNetwork: string | null | undefined, scoredAt: string): T & { listing_recommendation?: Recommendation | null } {
   if (Date.parse(scoredAt) < Date.parse(NAMED_NETWORK_RULES_ROW.effectiveAtUtc) || !namedNetwork || scope.other === null || scope.deliveredHere !== false || out.recommendation !== "ALLOW") return out;
@@ -35,6 +41,6 @@ export function withNetworkCap<T extends Verdict>(out: T, scope: NetworkScope, n
     recommendation: "WARN",
     listing_recommendation: "ALLOW",
     reason_codes: [...out.reason_codes, NETWORK_NOT_DELIVERED],
-    reasons: [...out.reasons, NETWORK_NOT_DELIVERED_REASON],
+    reasons: [...out.reasons, recipientNotNamed(scope.other) ? RECIPIENT_NOT_LISTED_REASON : NETWORK_NOT_DELIVERED_REASON],
   };
 }

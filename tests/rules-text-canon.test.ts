@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { renderAll } from "../scripts/gen-rules-text";
 import { decisionRulesTextAt, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
 import {
+  CELO_ACCEPT_VERDICT_RULES_ROW,
   L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
   L2_EXAMPLE_QUERY_SIBLING_RULES_ROW,
   l2CatalogSiblingShadowAt,
@@ -40,7 +41,10 @@ test("規則 2027-01-02.1 の発効の後に書き出しても、静的な面は
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.match(
+    read("public/llms-full-prose.txt"),
+    new RegExp(`Rules ${publishedDecisionRulesVersion(new Date()).replace(/\./g, "\\.")} `),
+  );
   assert.match(read("public/llms-full-prose.txt"), /when the row vet402 paid through names no required output keys/);
   assert.match(read("public/llms-full-prose.txt"), /when pay_to_flags is not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list/);
   assert.match(read("public/llms-full-prose.txt"), /shows one answer and is not a required mark\./);
@@ -50,6 +54,16 @@ test("規則 2027-01-02.1 の発効の後に書き出しても、静的な面は
   assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);
   assert.match(read("public/llms-full-prose.txt"), /contentMediaType such as image\/png/);
   assert.match(read("public/llms-full-prose.txt"), /listing of the same resource on another network/);
+});
+
+test("規則 2027-01-05.1 の文は発効の後の正典にだけ入る", () => {
+  const before = new Date(Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc) - 1);
+  const after = new Date(Date.parse(CELO_ACCEPT_VERDICT_RULES_ROW.effectiveAtUtc) + 1_800_000);
+  assert.equal(decisionRulesTextAt(before).includes("when you name Celo (eip155:42220)"), false);
+  const text = decisionRulesTextAt(after);
+  for (const part of ["when you name Celo (eip155:42220)", "fresh enough for a Celo purchase", "passes the gate vet402 uses for its own Celo purchases", "Every recipient that passes that gate", "allow_without_l1=true"]) {
+    assert.ok(text.includes(part), part);
+  }
 });
 
 test("2027-01-01T23:00Z は 2027-01-01.1 のままで、例クエリ L2 は無効", () => {

@@ -45,6 +45,8 @@ export type CheckSellerDeps = RelatedListingReaders & {
   sellerProtectRegistrationForRequest?: import("@/lib/protect/seller-registration").SellerProtectRegistration;
   /** network_unmatched の delivered_on_network 読み（試験で差し替える。省略時は DB の readDeliveredOnNetwork）。 */
   deliveredOnNetwork?: (resourceId: string, chainCaip: string) => Promise<DeliveredOnNetwork | null>;
+  /** Celo accept の材料（試験で差し替え。省略時は celoAcceptMaterial）。 */
+  celoAcceptMaterial?: typeof import("@/lib/answer/celo-accept-verdict").celoAcceptMaterial;
   /** 鍵ありの呼び手の名簿（鍵なしは undefined で全体ブロックだけ効く）。 */
   apiKeyId?: string;
   /** 1 要求内での名簿照合の合流・batch 照合。 */
