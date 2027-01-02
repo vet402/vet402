@@ -7,11 +7,15 @@ export type TermsValidationResult = {
     ok: false;
     code: TermsValidationFailure;
 };
+/** Only `true` opens the chains where USDC is real money. */
+export type ValidateTermsOptions = {
+    allowMainnet?: unknown;
+};
 /**
- * Validate one-approval terms against the Base Sepolia table only.
+ * Validate one-approval terms. Base Sepolia passes without options; mainnet chains need `{ allowMainnet: true }`.
  * `nowMs` is passed in so this module stays free of clocks.
  */
-export declare function validateTerms(input: unknown, nowMs: number): TermsValidationResult;
+export declare function validateTerms(input: unknown, nowMs: number, options?: ValidateTermsOptions): TermsValidationResult;
 /** One name for one approval. Other terms give another name, and the case of an address does not matter. */
 export declare function termsId(terms: OneApprovalTerms): `0x${string}`;
 /** Re-run validation on already-parsed terms (defense against mutation after freeze). */
