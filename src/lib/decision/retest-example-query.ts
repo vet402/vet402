@@ -5,9 +5,22 @@
 // ============================================================
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { declaredRequestUrlFromDoc } from "@/lib/observatory/declared-input-rules";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export const DECISION_RETEST_EXAMPLE_QUERY_FLAG = "DECISION_RETEST_EXAMPLE_QUERY";
 export const SELLER_RETEST_REQUEST_SOURCE = "seller_retest_request";
+
+/** 例クエリ候補の上限。判定の purchase_endpoint_ids とは別。501 件読んだら全部捨てる。 */
+export const RETEST_EXAMPLE_CANDIDATE_LIMIT = 500;
+
+/** 上限を超えた候補は先頭だけ残さず全部捨てる。良い結果だけ数えるのを防ぐ。 */
+export function takeRetestExampleCandidates(candidates: readonly unknown[]): unknown[] {
+  if (candidates.length > RETEST_EXAMPLE_CANDIDATE_LIMIT) {
+    logServerErrorSafe("decision.retest_example_candidates", new Error("retest example candidates exceeded the cap"));
+    return [];
+  }
+  return [...candidates];
+}
 
 export function retestExampleQueryEnabled(env: NodeJS.Dict<string> = process.env): boolean {
   return env[DECISION_RETEST_EXAMPLE_QUERY_FLAG]?.trim().toLowerCase() === "true";

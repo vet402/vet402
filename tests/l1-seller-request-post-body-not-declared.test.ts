@@ -28,7 +28,7 @@ test("前提: 依頼に body のない POST は unpaid に body が載らず、4
     method: "POST",
     network: "eip155:8453",
     payTo: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    expiresOn: "2027-01-01",
+    expiresOn: "2099-12-31",
     amountUnits: "5000",
   };
   const unpaid = sellerRequestUnpaidOf(req, "0xf39Fd6e51aad88F6F4ce6bBFCB3678f9CF0C731");
@@ -81,7 +81,7 @@ if (!TEST_DB) {
     method: "POST",
     network: "eip155:8453",
     payTo: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    expiresOn: "2027-01-01",
+    expiresOn: "2099-12-31",
     amountUnits: "5000",
   };
 

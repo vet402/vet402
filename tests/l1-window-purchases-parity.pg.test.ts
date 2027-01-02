@@ -107,7 +107,7 @@ if (!TEST_DB) {
 
     const legacyRows = rowsOf<Record<string, unknown>>(
       await db.execute(sql`
-        SELECT attempted_at::text AS attempted_at, status, latency_ms, http_status_paid, payload_non_empty, l2_schema, tx_hash, network,
+        SELECT attempted_at::text AS attempted_at, status, latency_ms, http_status_paid, payload_non_empty, l2_schema, tx_hash, network, pay_to,
                to_char(attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at_utc,
                CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN left(raw_response_meta->>'contentType', 60) END AS content_type,
                raw_response_meta->'l2' AS l2_detail,

@@ -12,7 +12,9 @@ import { renderAll } from "../scripts/gen-rules-text";
 import { decisionRulesTextAt, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
 import {
   L2_CATALOG_SIBLING_SHADOW_RULES_ROW,
+  L2_EXAMPLE_QUERY_SIBLING_RULES_ROW,
   l2CatalogSiblingShadowAt,
+  l2ExampleQuerySiblingL2At,
   NAMED_NETWORK_RULES_ROW,
   PAY_TO_SANCTIONS_BLOCK_RULES_ROW,
   rulesVersionAt,
@@ -33,12 +35,12 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
   }
 });
 
-test("規則 2027-01-01.1 の発効の後に書き出しても、静的な面は今の正典と一致する", () => {
-  const at = new Date(Date.parse(L2_CATALOG_SIBLING_SHADOW_RULES_ROW.effectiveAtUtc) + 1_800_000);
+test("規則 2027-01-02.1 の発効の後に書き出しても、静的な面は今の正典と一致する", () => {
+  const at = new Date(Date.parse(L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.effectiveAtUtc) + 1_800_000);
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.version.replace(/\./g, "\\.")} `));
   assert.match(read("public/llms-full-prose.txt"), /when the row vet402 paid through names no required output keys/);
   assert.match(read("public/llms-full-prose.txt"), /when pay_to_flags is not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list/);
   assert.match(read("public/llms-full-prose.txt"), /shows one answer and is not a required mark\./);
@@ -48,6 +50,21 @@ test("規則 2027-01-01.1 の発効の後に書き出しても、静的な面は
   assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);
   assert.match(read("public/llms-full-prose.txt"), /contentMediaType such as image\/png/);
   assert.match(read("public/llms-full-prose.txt"), /listing of the same resource on another network/);
+});
+
+test("2027-01-01T23:00Z は 2027-01-01.1 のままで、例クエリ L2 は無効", () => {
+  const at = new Date("2027-01-01T23:00:00.000Z");
+  assert.equal(l2ExampleQuerySiblingL2At(at), false);
+  assert.equal(rulesVersionAt(at), L2_CATALOG_SIBLING_SHADOW_RULES_ROW.version);
+  const text = decisionRulesTextAt(at);
+  assert.equal(text.includes("declared example query also counts for the content check"), false);
+});
+
+test("2027-01-02.1 発効後は例クエリの文が載る", () => {
+  const at = new Date(Date.parse(L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.effectiveAtUtc) + 1_800_000);
+  assert.equal(l2ExampleQuerySiblingL2At(at), true);
+  assert.equal(rulesVersionAt(at), L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.version);
+  assert.match(decisionRulesTextAt(at), /declared example query also counts for the content check/);
 });
 
 test("2027-01-01T00:30Z は 2026-12-31.1 のままで、影は無効", () => {
