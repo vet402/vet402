@@ -31,6 +31,8 @@ export type JobRoles = {
   words?: readonly string[];
   /** Currency or ticker symbols from the job (lowercase), for ordering within one fit. */
   symbols?: readonly string[];
+  /** 為替の文の通貨と安定通貨（小文字）。掲載の URL の組と比べる（rank.ts）。 */
+  currencies?: readonly string[];
   /** 用途に読まなかった語。順番にだけ使う（rank.ts）。 */
   leftover?: readonly string[];
   /** 掲載の URL の query の通貨の組を読まない（有料の find）。 */

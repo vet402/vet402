@@ -99,8 +99,8 @@ const SHORT: Record<string, (out: Json) => Json> = {
     ...pick(o, ["as_of"]),
   }),
   find_x402_sellers: (o) => ({
-    ...pick(o, ["note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "other_networks", "excluded_block", "window_days", "window_note"]),
-    sellers: rows(o.sellers, ["url", "price_usd", "network", "delivered_on_pay_network_30d", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with", "check", "call_with", "call_with_omitted"], 10).map(shortCall),
+    ...pick(o, ["note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "price_usd_note", "no_match", "other_networks", "excluded_block", "window_days", "window_note"]),
+    sellers: rows(o.sellers, ["url", "price_usd", "last_delivered_paid_usd", "network", "delivered_on_pay_network_30d", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with", "check", "call_with", "call_with_omitted"], 10).map(shortCall),
     untested: rows(o.untested, ["url", "path_template", "price_usd", "network"], 10),
     ...pick(o, ["more_sellers", "more_sellers_note", "more_sellers_urls", "fewer_than_limit", "next_action", "truncated", "truncated_fields"]),
   }),
@@ -134,7 +134,7 @@ export const COMPACT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ],
   check_after_payment: ["summary", "payment", "payee", "delivery", "refund_basis", "as_of", "more"],
   find_x402_sellers: [
-    "note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "other_networks", "excluded_block", "window_days", "window_note",
+    "note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "price_usd_note", "no_match", "other_networks", "excluded_block", "window_days", "window_note",
     "sellers", "untested", "more_sellers", "more_sellers_note", "more_sellers_urls", "fewer_than_limit", "next_action", "truncated", "truncated_fields", "more",
   ],
 };

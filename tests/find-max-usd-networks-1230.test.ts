@@ -42,7 +42,7 @@ test("a price cap works on every public chain where vet402 knows a dollar asset,
 
 test("every request that a 400 names is accepted when it is sent", async () => {
   let seen = 0;
-  const bad = ["max_usd=0.05&pay_asset=EURC", "max_usd=0.05&pay_asset=USDC", "max_usd=0.05&pay_asset=NOPE!", "max_usd=0", "max_usd=1e3", "", "call=plain_get&max_usd=0.05", "call=x&max_usd=0.05", "call=plain_get", "max_usd=0.05"];
+  const bad = ["max_usd=0.05&pay_asset=EURC", "max_usd=0.05&pay_asset=USDC", "max_usd=0.05&pay_asset=NOPE!", "max_usd=0", "max_usd=1e3", "", "call=plain_get&max_usd=0.05", "call=x&max_usd=0.05", "call=plain_get"];
   const nets = [...NETS.map((r) => r.network), ...EXTRA, "nochain", null];
   for (const n of nets)
     for (const b of bad) {
@@ -80,6 +80,10 @@ test("the cap is compared in the decimals of the asset", async () => {
   const mixed = parsePayWith("base", "USDC");
   assert.ok(mixed.ok && mixed.value);
   assert.equal(maxUsdDecimalsOf({ ...mixed.value, assets: [...mixed.value.assets, "0x1111111111111111111111111111111111111111"] }), null);
+});
+
+test("max_usd alone is accepted on free find", async () => {
+  assert.equal((await ask("max_usd=0.05")).status, 200);
 });
 
 test("the MCP tool reads the cap with the same rule and names a call that works", async () => {

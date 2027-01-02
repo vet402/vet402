@@ -89,7 +89,8 @@ export function noMatchOf(input: { q: string | null; terms: readonly string[]; f
 }
 
 /** 条件を外しても候補が無いなら、条件のせいとは言わない（256）。fit は、条件の前に用途と足切りを越えた売り手の数。 */
-export const filteredOut = (i: { payWith: boolean; fit: number; otherFilters: boolean }): boolean => i.otherFilters || (i.payWith && i.fit > 0);
+export const filteredOut = (i: { payWith: boolean; listingMaxUsd?: boolean; fit: number; otherFilters: boolean }): boolean =>
+  i.otherFilters || (i.payWith && i.fit > 0) || (i.listingMaxUsd === true && i.fit > 0);
 
 export type FewerInput = { shown: number; limit: number; blocked: number; more: boolean; notPayable?: number; leftOut?: LeftOutCounts | null; /** 選んだ後、答えの大きさの上限で外した行の数（MCP だけ）。 */ cut?: number; /** 数えた窓の日数。省くと 30。 */ days?: number };
 

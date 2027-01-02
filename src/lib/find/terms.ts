@@ -1,7 +1,7 @@
 // FIND_ACTIONS、FIND_STANDALONE_OBJECTS、FIND_PAIRED_OBJECTS、foldUseToken、ParsedJob、jobOf、termsOfJob、pathWords、jobOfPath、termsOfUrl。
 import { withoutUrlSecrets } from "@/lib/ids/url-text";
 import { USE_TOPICS } from "@/lib/find/topics";
-import { isCurrencyRateOnly, isTickerPriceOnly, symbolsOf } from "@/lib/find/price-symbols";
+import { currenciesOf, isCurrencyRateOnly, isTickerPriceOnly, symbolsOf } from "@/lib/find/price-symbols";
 
 const STOP = new Set([
   "api",
@@ -301,6 +301,8 @@ export type ParsedJob = {
   words?: string[];
   /** ISO 4217 か銘柄記号（小文字）。同じ合い方の中で、道か説明に持つ行を先にする。 */
   symbols?: string[];
+  /** 為替の文の通貨と安定通貨（小文字）。URL の query の組が同じ通貨の掲載を、同じ合い方の中で先にする。 */
+  currencies?: string[];
   /** 用途に読まなかった語。同じ合い方の中で、多く持つ行を先にする。無料の find だけが渡す。 */
   leftover?: readonly string[];
   /** 掲載の URL の query の通貨の組を読まない。有料の find だけが渡す。 */
@@ -604,7 +606,8 @@ export function jobOf(q: string): ParsedJob {
   if (job.terms.length === 0 && isTickerPriceOnly(q)) job = parseTokens(["token", "price"], true);
   if (job.terms.length === 0 && isCurrencyRateOnly(q)) job = parseTokens(["exchange", "rate"], true);
   const symbols = symbolsOf(q, job.terms);
-  return { ...job, words: [...new Set(tokens.map(foldToken))], ...(symbols.length > 0 ? { symbols } : {}) };
+  const currencies = currenciesOf(q, job.terms);
+  return { ...job, words: [...new Set(tokens.map(foldToken))], ...(symbols.length > 0 ? { symbols } : {}), ...(currencies.length > 0 ? { currencies } : {}) };
 }
 
 const queryTokens = (q: string): string[] => q.trim().split(/[^A-Za-z0-9]+/).filter(Boolean).map((raw) => raw.toLowerCase());

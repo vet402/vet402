@@ -2,12 +2,14 @@
 // FindDeps、FIND_RULE、handleFind を export する。
 // 入口: FindDeps、FIND_RULE、handleFind。
 // ============================================================
+import { untestedWithinMaxUsd } from "@/lib/find/max-usd-listing";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import type { QueryRoute } from "@/lib/api/query-fault";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { listingPriceUsd, payWithPriceUsd } from "@/lib/find/price-usd";
 import { fitInputFirst, inputNote, priceNote } from "@/lib/find/input-fit";
+import { findPriceUsdNote, lastDeliveredPaidFields } from "@/lib/find/last-delivered-paid";
 import { listingFit } from "@/lib/find/fit";
 import type { FoundListing } from "@/lib/mcp/reads";
 import { sellerDescription } from "@/lib/find/seller-text";
@@ -136,7 +138,7 @@ export type FindDeps = {
 
 
 export const FIND_USES_RULE =
-  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. Company financials, liquidity pool and smart money are used only when the job names nothing else from these lists. Market brief is used in the same way, and also for a job that says crypto or cryptocurrency, as in crypto market summary. The word right before market can be crypto or cryptocurrency, or one of these: ${[...NEUTRAL].join(", ")}. Small words such as the and best are skipped, and the word before them is read the same way. After any other word the job is not read as a market brief, as in job market summary, energy market brief or energy the market brief. A market brief job that says crypto or cryptocurrency matches only listings whose URL path or description has crypto, cryptocurrency, cryptocurrencies, bitcoin, btc, ethereum, eth or defi as a whole word. A job that was read as company and that names financials, a balance sheet, a cash flow, an income statement, fundamental, a 10-K or a 10-Q is read as company financials only. A listing matches a use only when its URL path names it and its description does too, except for the currency pairs below. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Summarize is different beside news, stock price, crypto price, bitcoin price, ethereum price, sec filing, company, reddit, tweet, sentiment or the word weather: that word must match in any word order, and summarize only raises the order, unless the job also names pdf, markdown, youtube, transcription or screenshot. A use with to in its name, such as text to speech, is left out when the job names it the other way round. A job of two to five words that names no use matches listings whose URL path or description holds those words together. Within one fit, a listing comes first when a URL path segment is made of words from the job, as /weather is for weather forecast. In GET /api/v1/find and MCP find_x402_sellers, a listing whose URL or description holds more of the currency or ticker symbols of the job comes next, then one whose URL path, URL query, description or use tags hold more of the words that no use was read from, except address and addresses, and an exchange rate job also matches a listing whose URL query names a currency pair, as in from=USDT&to=NGN.`;
+  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. Company financials, liquidity pool and smart money are used only when the job names nothing else from these lists. Market brief is used in the same way, and also for a job that says crypto or cryptocurrency, as in crypto market summary. The word right before market can be crypto or cryptocurrency, or one of these: ${[...NEUTRAL].join(", ")}. Small words such as the and best are skipped, and the word before them is read the same way. After any other word the job is not read as a market brief, as in job market summary, energy market brief or energy the market brief. A market brief job that says crypto or cryptocurrency matches only listings whose URL path or description has crypto, cryptocurrency, cryptocurrencies, bitcoin, btc, ethereum, eth or defi as a whole word. A job that was read as company and that names financials, a balance sheet, a cash flow, an income statement, fundamental, a 10-K or a 10-Q is read as company financials only. A listing matches a use only when its URL path names it and its description does too, except for the currency pairs below. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Summarize is different beside news, stock price, crypto price, bitcoin price, ethereum price, sec filing, company, reddit, tweet, sentiment or the word weather: that word must match in any word order, and summarize only raises the order, unless the job also names pdf, markdown, youtube, transcription or screenshot. A use with to in its name, such as text to speech, is left out when the job names it the other way round. A job of two to five words that names no use matches listings whose URL path or description holds those words together. Within one fit, a listing comes first when a URL path segment is made of words from the job, as /weather is for weather forecast. In GET /api/v1/find and MCP find_x402_sellers, a listing whose URL query names the currency pair of an exchange rate job comes before that, and USD and its stablecoins stand in for each other after the exact pair. In both, a listing whose URL or description holds more of the currency or ticker symbols of the job comes next, then one whose URL path, URL query, description or use tags hold more of the words that no use was read from, except address and addresses, and an exchange rate job also matches a listing whose URL query names a currency pair, as in from=USDT&to=NGN.`;
 
 const FIND_RULE_COUNT = "At most three are returned.";
 
@@ -157,7 +159,7 @@ function findRuleFor(limit: number | null): string {
 
 /** 毎回の答えに載せる 1 文。全文は explain=1 で返す（2026-12-28。全文は約 1,000 トークンあり、毎回同じ）。 */
 export function findRuleSummary(limit: number, days: number = FIND_WINDOW_DAYS): string {
-  return `Sellers that fit the job and delivered at least 80% of their paid tests in the last ${days} days, ordered by fit and URL path, then by how many of your symbols, then other words, they hold, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
+  return `Sellers that fit the job and delivered at least 80% of their paid tests in the last ${days} days, ordered by fit, currency pair and URL path, then by your symbols, then other words, they hold, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
 }
 
 /** GET /api/v1/find だけが、3 つとも渡す。有料の検索（/api/v1/paid/find）は渡さず、受ける入力も答えも今までどおり。 */
@@ -267,19 +269,39 @@ async function prepareFindListings(
 }
 
 /** 公開の有料試験が見えない掲載。MCP の untested と同じ読み方で、候補が頼んだ数に足りない時だけ（249・257）。読めなくても検索の答えは返す。 */
-async function untestedOf(deps: FindDeps, checker: FindRowsChecker | null, input: string, job: ParsedJob, likes: string[], pathRegex: string | undefined, fxPairInUrl: true | undefined, pay: { payWith: PayWith; maxUsd: string | null } | null): Promise<Record<string, unknown>> {
+async function untestedOf(
+  deps: FindDeps,
+  checker: FindRowsChecker | null,
+  input: string,
+  job: ParsedJob,
+  likes: string[],
+  pathRegex: string | undefined,
+  fxPairInUrl: true | undefined,
+  pay: { payWith: PayWith; maxUsd: string | null } | null,
+  listingMaxUsd: string | null,
+): Promise<Record<string, unknown>> {
   if (!deps.findUntested) return {};
   try {
     const lists = await Promise.all(likes.map((like) => deps.findUntested!(like, pathRegex ? { pathRegex, ...(fxPairInUrl ? { fxPairInUrl } : {}) } : undefined)));
     const seen = new Set<string>();
-    const fit = lists.flat().filter((s) => !seen.has(s.url) && seen.add(s.url) && listingFit(s, job).kind === "full" && (pay === null || listedWithin(s, pay)));
+    const fit = lists
+      .flat()
+      .filter(
+        (s) =>
+          !seen.has(s.url) &&
+          seen.add(s.url) &&
+          listingFit(s, job).kind === "full" &&
+          (pay === null
+            ? listingMaxUsd === null || untestedWithinMaxUsd(s, listingMaxUsd)
+            : listedWithin(s, pay)),
+      );
     const rows = untestedByFit(input, fit, job).slice(0, UNTESTED_SHOWN);
     const checks = checker && rows.length > 0 ? await checker(rows.map((s) => ({ observatoryId: s.observatoryId, url: s.url, method: null, network: s.network }))) : null;
     const shown = rows.filter((s) => checks?.get(s.observatoryId)?.recommendation !== "BLOCK");
     if (shown.length === 0) return {};
     return {
       untested: shown.map((s) => ({ url: s.url, seller_description: freeDescription(s.description), text_source: "seller" as const, price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network), network: s.network, record_url: recordUrlOf(s.observatoryId), ...pathTemplateField(s.url) })),
-      untested_note: `${pathRegex && fit.length > shown.length ? `${fit.length} listings fit these words and show no paid test now. untested shows ${shown.length}. This answer cannot say whether they deliver.` : "vet402 shows no paid test of these listings now, so this answer cannot say whether they deliver."}${pay ? " The network and price are from the listing." : ""} Check one before you pay it.`,
+      untested_note: `${pathRegex && fit.length > shown.length ? `${fit.length} listings fit these words and show no paid test now. untested shows ${shown.length}. This answer cannot say whether they deliver.` : "vet402 shows no paid test of these listings now, so this answer cannot say whether they deliver."}${pay ? " The network and price are from the listing." : listingMaxUsd ? " The price is from the listing." : ""} Check one before you pay it.`,
     };
   } catch (error) {
     logServerErrorSafe("find_untested", error);
@@ -481,7 +503,12 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         ...(unread.length > 0 ? { words_not_used: unread } : {}),
         ...(readJob.terms.length === 0 ? { known_jobs: [...KNOWN_JOBS] } : {}),
         alternatives: [],
-        no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
+        no_match: noMatchOf({
+          again: options.shortRule === true,
+          q: basis === "q" ? input : null,
+          terms: readJob.terms,
+          filtered: payWith !== null || callFilter?.listingPriceOnly === true || discovery.options.filterActive,
+        }),
         ...ruleFields(),
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
@@ -519,8 +546,8 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       : undefined;
     // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
     const readCtx: FindAlternativesReadContext | undefined =
-      payWith || pathRegex
-        ? { ...baseReadCtx, ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
+      payWith || callFilter?.listingPriceOnly || pathRegex
+        ? { ...baseReadCtx, ...(payWith || callFilter?.listingPriceOnly ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
         : baseReadCtx;
     const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
@@ -586,6 +613,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       db,
       depsPayWithRecords: deps.payWithRecords,
       depsDeclaredSchemas: deps.declaredSchemas,
+      depsListingDetails: deps.listingDetails ?? (db ? (ids, days = FIND_WINDOW_DAYS) => readListingDetails(db, ids, days) : undefined),
       depsCheckDeadlineMs: deps.checkDeadlineMs,
       payWindowDays: deliveryWindowDays,
     });
@@ -626,6 +654,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         db,
         depsPayWithRecords: deps.payWithRecords,
         depsDeclaredSchemas: deps.declaredSchemas,
+        depsListingDetails: deps.listingDetails ?? (db ? (ids, days = FIND_WINDOW_DAYS) => readListingDetails(db, ids, days) : undefined),
         depsCheckDeadlineMs: deps.checkDeadlineMs,
         payWindowDays: deliveryWindowDays,
       });
@@ -650,24 +679,30 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         : db ? (ids) => readListingDetails(db, ids, deliveryWindowDays) : null;
     const details = await listingDetailsOrEmpty(detailReader, rankedList.map((s) => s.observatoryId));
 
-    const untested = options.shortRule && basis === "q" && !callFilter?.call && !phraseJob && !discovery.options.filterActive && rankedList.length < cap ? await untestedOf(deps, checker, input, job, likes, pathRegex, fxPairInUrl, payWith ? { payWith, maxUsd: callFilter?.maxUsd ?? null } : null) : {};
+    const untested =
+      options.shortRule && basis === "q" && !callFilter?.call && !phraseJob && !discovery.options.filterActive && rankedList.length < cap
+        ? await untestedOf(
+            deps,
+            checker,
+            input,
+            job,
+            likes,
+            pathRegex,
+            fxPairInUrl,
+            payWith ? { payWith, maxUsd: callFilter?.maxUsd ?? null } : null,
+            callFilter?.listingPriceOnly ? callFilter.maxUsd : null,
+          )
+        : {};
     const elsewhere =
       options.shortRule && basis === "q" && payWith && rankedList.length === 0 && !discovery.options.filterActive
         ? await deliveredOnOtherNetworks({ asked: payWith.network, pool: poolBeforeTerms, job, details: detailReader, checker })
         : {};
     const rowMatches = options.shortRule && basis === "q" ? rankedList.map((s) => matchWordsOf(input, s)) : [];
     const unused = wordsNotInFirst(unread, rowMatches);
+    const payWithObj = payWithTop && "pay_with" in payWithTop ? (payWithTop.pay_with as { price_note?: string }) : undefined;
+    const payWithPriceNote = options.shortRule && typeof payWithObj?.price_note === "string" ? payWithObj.price_note : undefined;
 
-    return signedJson(
-      request,
-      {
-        basis,
-        input,
-        query_terms: queryTerms,
-        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms, rankedList.length > 0) : {}),
-        ...(unused.length > 0 && !phraseJob ? { words_not_used: unused, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
-        ...(options.shortRule && basis === "q" && !phraseJob && rankedList.length > 0 ? { ...queryTermsNote(queryTerms, unread, unused), ...closestOf(input, unread, queryTerms) } : {}),
-        alternatives: rankedList.map((s, i) => {
+    const alternatives = rankedList.map((s, i) => {
           const judged = findJudgedAttempts(s);
           const wilson = wilsonLower(s.delivered30d, judged);
           const meta = protectMeta?.get(s.resourceKey.toLowerCase());
@@ -705,6 +740,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
             last_paid_test_at: s.lastAttemptAt,
             ...(options.shortRule && detail?.lastDeliveredNetwork ? { last_delivered_network: detail.lastDeliveredNetwork } : {}),
+            ...(options.shortRule ? lastDeliveredPaidFields(detail) : {}),
             record_url: recordUrlOf(s.observatoryId),
             ...(picked ? { check: (options.shortRule ? shownCheck : paidShownCheck)(picked.checks.get(s.observatoryId)!) } : {}),
             ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
@@ -726,7 +762,19 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             ...capabilityTagsPublicFields(s),
             ...(protectFields ? { protect_terms: protectFields } : {}),
           };
-        }),
+        });
+
+    return signedJson(
+      request,
+      {
+        basis,
+        input,
+        query_terms: queryTerms,
+        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms, rankedList.length > 0) : {}),
+        ...(unused.length > 0 && !phraseJob ? { words_not_used: unused, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
+        ...(options.shortRule && basis === "q" && !phraseJob && rankedList.length > 0 ? { ...queryTermsNote(queryTerms, unread, unused), ...closestOf(input, unread, queryTerms) } : {}),
+        ...findPriceUsdNote(alternatives, payWithPriceNote),
+        alternatives,
         ...(rankedList.length > 0
           ? { how_to_use: payWith ? FIND_HOW_TO_USE_PAY : FIND_HOW_TO_USE }
           : {
@@ -737,7 +785,12 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
                   q: basis === "q" ? input : null,
                   terms: queryTerms,
                   filtered: options.shortRule
-                    ? filteredOut({ payWith: payWith !== null, fit: fitCount, otherFilters: discovery.options.filterActive })
+                    ? filteredOut({
+                        payWith: payWith !== null,
+                        listingMaxUsd: callFilter?.listingPriceOnly === true,
+                        fit: fitCount,
+                        otherFilters: discovery.options.filterActive,
+                      })
                     : payWith !== null || discovery.options.filterActive,
                   blocked: picked?.excludedBlock,
                 }),

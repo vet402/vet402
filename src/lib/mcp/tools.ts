@@ -86,6 +86,7 @@ import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaratio
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import { parseCallFilter, payAssetForMaxUsd, type LeftOutCounts } from "@/lib/find/call-filter";
+import { idsNeedingPaidUsd, maxUsdNote, rankListingMaxUsd, untestedWithinMaxUsd } from "@/lib/find/max-usd-listing";
 import { payFilterMessage } from "@/lib/find/pay-filter-help";
 import { FIND_PROTECT_TERMS_UNAVAILABLE } from "@/lib/protect-terms/copy";
 import { shownCheck, shownOthers, checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
@@ -241,6 +242,7 @@ import type { UserApprovalCap } from "@/lib/approve/user-cap";
 import { getPaymentApproval } from "@/lib/approve/get";
 import { runGetPriceReference } from "@/lib/price-reference/handle";
 import { priceReferenceEnabled } from "@/lib/price-reference/config";
+import { findPriceUsdNote, lastDeliveredPaidFields } from "@/lib/find/last-delivered-paid";
 import { listingPriceUsd, payWithPriceUsd } from "@/lib/find/price-usd";
 import { fitInputFirst } from "@/lib/find/input-fit";
 import type { CheckSellerDeps } from "./check-seller-deps";
@@ -1746,7 +1748,16 @@ export async function findSellers(
   // 条件の前に候補が 1 つも無い時は、条件のせいとは言わない（GET /api/v1/find と同じ filteredOut）。
   let fitCount = 0;
   const otherFilters = input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0;
-  const noMatch = () => ({ no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: filteredOut({ payWith: payWith !== null, fit: fitCount, otherFilters }) }) });
+  const listingMaxOnly = callParse.value?.listingPriceOnly === true && payWith === null;
+  const noMatch = () => ({
+    no_match: noMatchOf({
+      again: true,
+      mcp: true,
+      q: shown,
+      terms: readJob.terms,
+      filtered: filteredOut({ payWith: payWith !== null, listingMaxUsd: listingMaxOnly, fit: fitCount, otherFilters }),
+    }),
+  });
   const unreadAnswer = (asOf: string): FindSellersOutput => ({ ...emptyBase(asOf, shown), ...wordsNotUsed, known_jobs: [...KNOWN_JOBS], ...noMatch() });
   if (job.terms.length === 0) return unreadAnswer((deps.now?.() ?? new Date()).toISOString());
   const { likes, pathRegex, fxPairInUrl } = readPlanOfJob(job);
@@ -1762,12 +1773,12 @@ export async function findSellers(
         discoveryFilterActive: filterActive,
         termsFilterActive,
         // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
-        ...(payWith ? { payWithActive: true } : {}),
+        ...(payWith || listingMaxOnly ? { payWithActive: true } : {}),
         ...(pathRegex ? { pathRegex } : {}),
         ...(fxPairInUrl ? { fxPairInUrl } : {}),
       } as const)
-    : payWith || pathRegex
-      ? { ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
+    : payWith || listingMaxOnly || pathRegex
+      ? { ...(payWith || listingMaxOnly ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}), ...(fxPairInUrl ? { fxPairInUrl } : {}) }
       : undefined;
   const sellerRegistration = blendOn
     ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
@@ -1812,13 +1823,24 @@ export async function findSellers(
     listings = kept.ok ? kept.listings : [];
   }
   const readCap = terms ? listings.length : deps.checkFindRows ? checkedReadCap(limit) : limit;
-  let ranked = payWith ? null : rankFindAlternatives(listings, null, readCap, job, protectRanking);
+  let ranked = payWith || listingMaxOnly ? null : rankFindAlternatives(listings, null, readCap, job, protectRanking);
   let rankWithout: RankWithout = (blocked) =>
     rankFindAlternatives(withoutBlocked(listings, blocked), null, readCap, job, protectRanking).alternatives;
   let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
   let payWithTop: Record<string, unknown> = {};
   let left: { notPayable?: number; leftOut?: LeftOutCounts } = {};
-  if (payWith) {
+  if (listingMaxOnly && callParse.value) {
+    const capOpts = { excludeUrl: null, job, protectRanking, cap: readCap, callFilter: callParse.value };
+    const details = await listingDetailsOrEmpty(deps.listingDetails ?? null, idsNeedingPaidUsd(listings, capOpts));
+    const maxOpts = { ...capOpts, details };
+    const out = rankListingMaxUsd(listings, maxOpts);
+    ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
+    fitCount = out.fitCount;
+    left = { leftOut: out.leftOut };
+    payWithTop = { max_usd: callParse.value.maxUsd, over_max_usd: out.leftOut.over_max, left_out: { over_max: out.leftOut.over_max, bad_amount: out.leftOut.bad_amount }, ...maxUsdNote(details) };
+    rankWithout = (blocked) =>
+      blocked.size === 0 ? out.alternatives : rankListingMaxUsd(withoutBlocked(listings, blocked), maxOpts).alternatives;
+  } else if (payWith) {
     const reader: PayWithReader =
       deps.payWithRecords ??
       ((ids, pw) => {
@@ -1862,6 +1884,10 @@ export async function findSellers(
     untestedPool = untestedPool.filter(
       (s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)) === true,
     );
+  }
+  if (listingMaxOnly && callParse.value) {
+    const cap = callParse.value.maxUsd;
+    untestedPool = untestedPool.filter((s) => untestedWithinMaxUsd(s, cap));
   }
   // 払える案内は配達の実績がある出品だけを返す（未購入の出品は accepts を照合しても実績が無い）。
   // 語ごと・用途ごとに読んだ候補を並べてから切る。GET /api/v1/find と同じ件数。
@@ -1968,6 +1994,7 @@ export async function findSellers(
       last_attempt_at: s.lastAttemptAt,
       ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
       ...(detail?.lastDeliveredNetwork ? { last_delivered_network: detail.lastDeliveredNetwork } : {}),
+      ...lastDeliveredPaidFields(detail),
       record_url: recordUrlOf(s.observatoryId),
       ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!), ...shownOthers(picked.checks.get(s.observatoryId)) } : {}),
       call_with: includeSellerText ? (details === null ? callWithUnreadable(s) : namedUnmarked(callWithFor(s, detail?.declared))) : callWithoutSellerText(s),
@@ -1986,6 +2013,8 @@ export async function findSellers(
   };
 
   const sellers: FindSellersOutput["sellers"] = chosen.map(mapSeller);
+  const payWithObj = payWithTop && "pay_with" in payWithTop ? (payWithTop.pay_with as { price_note?: string }) : undefined;
+  const payWithPriceNote = typeof payWithObj?.price_note === "string" ? payWithObj.price_note : undefined;
   const unused = wordsNotInFirst(unread, chosen.map((s) => matchWordsOf(shown, s)));
   const chosenCount = sellers.length; // fitBudget は sellers をその場で縮めるので、先に数える
   const fewer = (count: number) => (picked ? fewerThanLimit({ shown: count, limit, blocked: picked.excludedBlock, more: picked.more, cut: chosenCount - count, ...left }) : {});
@@ -1995,6 +2024,7 @@ export async function findSellers(
       ...(phraseJob ? {} : searchedAs(shown, job.terms, sellers.length > 0)),
       ...(phraseJob || unused.length === 0 ? {} : { words_not_used: unused }),
       ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED } : {}),
+      ...findPriceUsdNote(sellers, payWithPriceNote),
       sellers,
       ...(picked && sellers.length > 0 ? moreSellers(picked.more, picked.next) : {}),
       ...fewer(chosenCount),

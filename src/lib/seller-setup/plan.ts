@@ -121,7 +121,8 @@ export function sellerSetup(input: unknown): SellerSetupResult {
     const problems = problemsOf(copy);
     if (problems.length > 0) return { ok: false, problems };
     const steps = stepsOf(copy as SellerSetupInput);
-    const open = steps.find((s) => s.state === "todo" || s.state === "unread");
+    // A part that was not read must not hide one that the shop can do now. Unread terms leave every open part blocked, so they still come first.
+    const open = steps.find((s) => s.state === "todo") ?? steps.find((s) => s.state === "unread");
     return { ok: true, steps, next: open ? { part: open.part, action: open.state === "unread" ? "read_again" : "do" } : { done: true } };
   } catch {
     return { ok: false, problems: ["input"] };

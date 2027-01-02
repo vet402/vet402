@@ -104,7 +104,7 @@ test("入口: find の 1 行に予算と件数があり、払わずに 1 回呼�
   assert.equal(FIND_CURL, "curl -sLG 'https://vet402.com/api/v1/find' --data-urlencode 'q=weather' -d max_usd=0.05 -d pay_network=base -d limit=5");
   const at = [FIND_CURL, "call the `url` once unpaid for its 402", "`call_with.method` and `network`"].map((s) => md.indexOf(s));
   assert.ok(at.every((v, i) => v > 0 && (i === 0 || v > at[i - 1]!)), at.join());
-  assert.match(llms, /call the url of the one you pick once without paying to get its 402, then check it with its method and network\. For a budget add &max_usd=0\.05&pay_network=base to find/);
+  assert.match(llms, /call the url of the one you pick once without paying to get its 402, then check it with its method and network\. For a budget add &max_usd=0\.05 to find, and &limit=5 for more sellers\./);
   assert.match(SERVER_INSTRUCTIONS, /find_x402_sellers.*call its URL once without paying to get its 402, check_x402_seller with network, pay_to, asset and amount from that 402/);
   assert.match(md, /^SDK: \/docs\/sdk\.md \(Node\), \/docs\/python\.md$/m);
   assert.match(md, /^Run an x402 API\? https:\/\/vet402\.com\/docs\/sellers\.md$/m);
