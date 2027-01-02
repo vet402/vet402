@@ -97,10 +97,9 @@ import { ExactEvmScheme } from "@x402/evm";
 import { vet402BeforePay, vet402BeforePaymentHook } from "@vet402/sdk"; // add
 
 const client = new x402Client().register("eip155:8453", new ExactEvmScheme(account));
-// add: a payment they stop is not signed
+// add: runs before signing
 const beforePay = vet402BeforePay({ method: "GET", network: "eip155:8453", refuseWarn: true, onLookupError: "refuse" });
-// url is the address you call. The hook is not given it, so pass it yourself
-client.onBeforePaymentCreation(async () => beforePay({ resource: url }));
+client.onBeforePaymentCreation(async () => beforePay({ resource: url })); // the URL you call
 client.onBeforePaymentCreation(vet402BeforePaymentHook({ onUnknown: "refuse", onLookupError: "refuse" }));
 
 const res = await wrapFetchWithPayment(fetch, client)(url);`;
