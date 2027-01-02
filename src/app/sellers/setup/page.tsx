@@ -36,8 +36,7 @@ export default async function SellerSetupPage({ searchParams }: Props) {
       <article className="sheet max-w-3xl">
         <h1 className="page-title mt-8">Seller setup</h1>
         <p className="doc-p">
-          Enter the HTTPS URL and method of one x402 endpoint. vet402 reads the 402 terms, Protect registration, receipts, invoice page,
-          and the last paid test, then names the one part to do next.
+          Enter the HTTPS URL and method of one x402 endpoint. vet402 names the one part to do next and the state of each part.
         </p>
         <SellerSetupFlow initialUrl={initialApiUrl} />
       </article>

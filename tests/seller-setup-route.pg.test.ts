@@ -10,6 +10,7 @@ import { getDb } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import { canonicalUrl, endpointHash, resourceId } from "@/lib/ids/canonical";
 import { handleSellerSetupPost } from "@/lib/seller-setup/handle-route";
+import { readSellerSetupHistory } from "@/lib/seller-setup/history";
 import { sellerSetupReaders } from "@/lib/seller-setup/readers";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
@@ -27,7 +28,7 @@ describe("seller setup route", { skip: !TEST_DB }, () => {
   const endpointId = randomUUID();
 
   beforeEach(async () => {
-    await getDb()!.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases RESTART IDENTITY CASCADE`);
+    await getDb()!.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases, x402_l0_probes RESTART IDENTITY CASCADE`);
     await getDb()!.insert(schema.x402Endpoints).values({
       id: endpointId, resourceKey: resourceId("POST", URL_), resourceUrl: URL_, canonicalUrl: canonicalUrl(URL_)!.url, resourceId: resourceId("POST", URL_),
       endpointHash: endpointHash(URL_), method: "POST", network: CHAIN, payTo: PAY, source: "cdp_bazaar", status: "active",
@@ -89,6 +90,21 @@ describe("seller setup route", { skip: !TEST_DB }, () => {
     assert.ok(after.ok);
     assert.deepEqual(after.body.steps.map((s) => s.reason), ["ok", "not_open", "ok", "not_open", "ok"]);
     assert.deepEqual(after.body.next, { done: true });
+  });
+
+  test("nothing of a recorded 402 is in the answer", async () => {
+    const offer = { scheme: "exact", network: CHAIN, asset: USDC, payTo: PAY, amount: "1", maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } };
+    const secret = "recorded-402-marker";
+    await buy(T, "present", {
+      challenge402: { accepts: [{ ...offer, extra: { ...offer.extra, note: secret }, description: secret }], resource: { url: URL_, description: secret } },
+      paymentPayload: { payload: { signature: secret } },
+    });
+    const offers = [{ network: CHAIN, asset: USDC, pay_to: PAY, amount: "1" }];
+    const history = await readSellerSetupHistory(URL_, "POST", offers);
+    assert.ok(history !== "unread");
+    assert.equal(history.terms_changed_at_ms, T - 1, "the recorded 402 was read");
+    assert.deepEqual(Object.keys(history).sort(), ["terms_changed_at_ms", "test_buy"]);
+    assert.ok(!JSON.stringify(history).includes(secret));
   });
 
   test("the route is closed without the flag, and answers each method with it", async () => {

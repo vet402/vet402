@@ -14,29 +14,26 @@ function isStep(v: unknown): v is Step {
   const part = v.part;
   const state = v.state;
   const reason = v.reason;
-  return (
-    typeof part === "string" &&
-    PARTS.includes(part as SetupPart) &&
-    typeof state === "string" &&
-    STATES.has(state as StepState) &&
-    typeof reason === "string" &&
-    Object.hasOwn(SELLER_SETUP_STEP_COPY, reason)
-  );
+  if (
+    typeof part !== "string" || !PARTS.includes(part as SetupPart) ||
+    typeof state !== "string" || !STATES.has(state as StepState) ||
+    typeof reason !== "string" || !Object.hasOwn(SELLER_SETUP_STEP_COPY, reason)
+  ) {
+    return false;
+  }
+  // The table shows the state and the reason side by side, so a pair that contradicts itself is not shown.
+  if ((state === "done") !== (reason === "ok")) return false;
+  if ((state === "unread") !== (reason === "unread")) return false;
+  if ((state === "blocked") !== (reason === "needs_terms")) return false;
+  return (state === "not_open") === (reason === "skipped" || reason === "not_open" || reason === "takes_no_new_shops");
 }
 
+/** The same rule as sellerSetup: the first part to do, or else the first part that was not read. */
 function isNext(v: unknown, steps: Step[]): v is Next {
   if (!isObject(v)) return false;
-  if (v.done === true) {
-    return Object.keys(v).length === 1 && !steps.some((s) => s.state === "todo" || s.state === "unread");
-  }
-  const part = v.part;
-  const action = v.action;
-  if (typeof part !== "string" || (action !== "do" && action !== "read_again")) return false;
-  const step = steps.find((s) => s.part === part);
-  if (!step) return false;
-  if (action === "do" && step.state !== "todo") return false;
-  if (action === "read_again" && step.state !== "unread") return false;
-  return step.part === part;
+  const open = steps.find((s) => s.state === "todo") ?? steps.find((s) => s.state === "unread");
+  if (!open) return v.done === true && Object.keys(v).length === 1;
+  return v.part === open.part && v.action === (open.state === "todo" ? "do" : "read_again") && Object.keys(v).length === 2;
 }
 
 export type SellerSetupSuccess = {

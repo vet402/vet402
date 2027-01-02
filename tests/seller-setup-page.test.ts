@@ -116,6 +116,36 @@ test("parseSellerSetupSuccess rejects unknown part, reason, missing step, and in
   );
 });
 
+test("an answer whose next step or reasons contradict its own steps is not shown", () => {
+  const rest: Step[] = [
+    { part: "protect", state: "not_open", reason: "not_open" },
+    { part: "invoices", state: "not_open", reason: "skipped" },
+  ];
+  const body = (terms: Step, receipts: Step, buy: Step, next: object) => parseSellerSetupSuccess(successBody({ next, steps: [terms, rest[0], receipts, rest[1], buy] })).ok;
+  const ok = (part: Step["part"]): Step => ({ part, state: "done", reason: "ok" });
+  const unread = (part: Step["part"]): Step => ({ part, state: "unread", reason: "unread" });
+  const noOffer: Step = { part: "terms", state: "todo", reason: "no_offer" };
+  const noBuy: Step = { part: "test_buy", state: "todo", reason: "no_purchase" };
+
+  assert.equal(body(ok("terms"), unread("receipts"), ok("test_buy"), { part: "receipts", action: "read_again" }), true);
+  assert.equal(body(ok("terms"), unread("receipts"), noBuy, { part: "test_buy", action: "do" }), true, "a part to do comes before an unread one");
+  assert.equal(body(ok("terms"), ok("receipts"), ok("test_buy"), { done: true }), true);
+
+  const waits: Step = { part: "test_buy", state: "blocked", reason: "needs_terms" };
+  assert.equal(body(noOffer, unread("receipts"), waits, { part: "receipts", action: "read_again" }), false, "waiting would hide the 402 to fix");
+  assert.equal(body(ok("terms"), ok("receipts"), noBuy, { done: false, part: "test_buy", action: "do" }), false, "done is there but false");
+  assert.equal(body(ok("terms"), unread("receipts"), ok("test_buy"), { done: true }), false);
+  assert.equal(body(ok("terms"), { part: "receipts", state: "unread", reason: "ok" }, ok("test_buy"), { part: "receipts", action: "read_again" }), false);
+  assert.equal(body({ part: "terms", state: "done", reason: "unread" }, ok("receipts"), ok("test_buy"), { done: true }), false);
+  assert.equal(body(ok("terms"), { part: "receipts", state: "blocked", reason: "no_receipt" }, ok("test_buy"), { done: true }), false);
+  assert.equal(body(ok("terms"), ok("receipts"), noBuy, { part: "receipts", action: "do" }), false, "the next part is another one");
+  assert.equal(body(ok("terms"), ok("receipts"), noBuy, { part: "test_buy", action: "read_again" }), false, "waiting does not do it");
+  assert.equal(body(ok("terms"), ok("receipts"), ok("test_buy"), { done: true, part: "receipts" }), false);
+  assert.equal(body(ok("terms"), { part: "receipts", state: "todo", reason: "ok" }, ok("test_buy"), { part: "receipts", action: "do" }), false);
+  assert.equal(body(ok("terms"), { part: "receipts", state: "todo", reason: "unread" }, ok("test_buy"), { part: "receipts", action: "do" }), false);
+  assert.equal(body(ok("terms"), { part: "receipts", state: "not_open", reason: "no_receipt" }, ok("test_buy"), { done: true }), false);
+});
+
 test("every step reason copy follows public English rules and href roots exist on site", () => {
   for (const [reason, copy] of [...Object.entries(SELLER_SETUP_STEP_COPY), ["terms unread", stepCopy({ part: "terms", reason: "unread" })] as const]) {
     assertPublicEnglish(copy.status, reason);
