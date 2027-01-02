@@ -10,7 +10,8 @@ import { handleFind } from "@/lib/find/find-handler";
 import type { PayWithRecord } from "@/lib/find/pay-with";
 import type { FindListing } from "@/lib/find/reads";
 import { HOME_LIMITS, jobsWithin } from "@/lib/home/home-jobs";
-import { homeJobsChecked, homeJobsFrom } from "@/lib/observatory/home-jobs";
+import { HOME_JOBS_REVALIDATE, homeJobsChecked, homeJobsFrom } from "@/lib/observatory/home-jobs";
+import { HOME_FIRST_ANSWER_MAX_AGE_MS } from "@/lib/observatory/public-read-revalidate";
 
 const PLAIN = { properties: { input: { properties: { type: { const: "http" }, method: { const: "GET" } }, required: ["type"] } } };
 const NEEDS_INPUT = {
@@ -88,7 +89,7 @@ test("the box offers the listed jobs as links and as typing suggestions, within 
   const html = renderToStaticMarkup(
     createElement(HomeTryJob, { s, latest: null, jobs: [{ name: "news", from: "0.01" }, { name: "dns", from: "0.05" }, { name: "company", from: "0.25" }] }),
   );
-  assert.match(html, /<summary>Jobs that find an API now, up to \$0\.05 \(2\)<\/summary>/);
+  assert.match(html, /<summary>Jobs that find an API, up to \$0\.05 \(2\)<\/summary>/);
   assert.match(html, /<option value="news">/);
   assert.match(html, /<a [^>]*href="\/find\/dns"[^>]*>dns<\/a>/);
   assert.doesNotMatch(html, /company/);
@@ -152,4 +153,14 @@ test("a job whose next seller was never checked is left out", async () => {
     return new Map(batch.map((b) => [b.observatoryId, { recommendation: "BLOCK" as const, reason_codes: [], checked_at: null }]));
   });
   assert.deepEqual([jobs, asked < ids.length], [[], true]);
+});
+
+test("the list is refreshed twice within the age the page accepts, and the page does not say now", () => {
+  assert.equal(HOME_JOBS_REVALIDATE * 1000 * 2, HOME_FIRST_ANSWER_MAX_AGE_MS);
+  const src = readFileSync("src/lib/observatory/home-jobs.ts", "utf8");
+  assert.equal(src.match(/revalidate: HOME_JOBS_REVALIDATE,/g)?.length, 1);
+  assert.equal(src.match(/revalidate:/g)?.length, 1);
+  for (const file of ["src/components/site/home/HomeTryJob.tsx", "src/lib/home/lp-copy.ts"]) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /find an API (right )?now|find one now/, file);
+  }
 });

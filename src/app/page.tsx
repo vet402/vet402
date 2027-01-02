@@ -26,6 +26,7 @@ import { getHomeExampleCached, fmt, utc } from "@/lib/observatory/home-example";
 import { getHomeVerdictSamplesCached } from "@/lib/observatory/home-verdict-samples";
 import { HomeGetStarted } from "@/components/site/home/HomeGetStarted";
 import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
+import { withReadBatching } from "@/lib/db/read-batch";
 import { readDecoration } from "@/lib/public/records-read";
 import { l1PartitionSumsToSettled } from "@/lib/home/evidence-partition";
 import {
@@ -161,12 +162,14 @@ export default async function Home({ searchParams }: HomeProps) {
   const findQuery = oneParam(params.q) ?? "";
   // The page stays up when the record cannot be read. Every number on it then says so.
   const stats = await readDecoration(() => getObservatoryStatsCached(), null);
-  const [example, verdictSamples, firstAnswer, jobs] = await Promise.all([
-    readDecoration(() => getHomeExampleCached(), null),
-    readDecoration(() => getHomeVerdictSamplesCached(), null),
-    readDecoration(() => getHomeFirstAnswerCached(), null),
-    readDecoration(() => getHomeJobsCached(), []),
-  ]);
+  const [example, verdictSamples, firstAnswer, jobs] = await withReadBatching(() =>
+    Promise.all([
+      readDecoration(() => getHomeExampleCached(), null),
+      readDecoration(() => getHomeVerdictSamplesCached(), null),
+      readDecoration(() => getHomeFirstAnswerCached(), null),
+      readDecoration(() => getHomeJobsCached(), []),
+    ]),
+  );
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
   const endpointsDelivered = stats ? stats.l1.endpointsDelivered : null;

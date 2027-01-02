@@ -1,5 +1,5 @@
-// The jobs the home page lists under the search box. A job is listed only when the search would return
-// a seller for it right now: delivered in the last 30 days, Base USDC, a plain GET, and a price within the limit.
+// The jobs the home page lists under the search box. A job is listed only when the search returned
+// a seller for it at the last refresh: delivered in the last 30 days, Base USDC, a plain GET, and a price within the limit.
 // The rows and the filters are the ones GET /api/v1/find uses. Nothing is paid.
 import { unstable_cache } from "next/cache";
 import { getDb } from "@/lib/db/client";
@@ -12,7 +12,7 @@ import { readFindAlternatives, type FindListing } from "@/lib/find/reads";
 import { jobOf } from "@/lib/find/terms";
 import { USE_TOPICS } from "@/lib/find/topics";
 import { HOME_LIMITS, type HomeJob } from "@/lib/home/home-jobs";
-import { HOME_FIRST_ANSWER_MAX_AGE_MS, PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
+import { HOME_FIRST_ANSWER_MAX_AGE_MS } from "@/lib/observatory/public-read-revalidate";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 /** Read a little above the number of APIs that deliver in 30 days (2,067 on 2026-12-27). */
@@ -101,8 +101,14 @@ async function readRows(): Promise<HomeJobsRows> {
   return { listings, records, schemas };
 }
 
+/**
+ * Seconds. Longer than PUBLIC_READ_REVALIDATE: a refresh puts the first seller of every job through the full verdict.
+ * The list holds no number about a seller and no verdict, and a click runs the search, which reads the verdicts again.
+ */
+export const HOME_JOBS_REVALIDATE = 1800;
+
 const readCached = unstable_cache(async () => ({ jobs: await homeJobsChecked(await readRows(), checkFindRows), readAt: new Date().toISOString() }), ["home:jobs:v3"], {
-  revalidate: PUBLIC_READ_REVALIDATE,
+  revalidate: HOME_JOBS_REVALIDATE,
   tags: ["observatory"],
 });
 
