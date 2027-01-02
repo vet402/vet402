@@ -35,6 +35,7 @@ import { othersText, type Others30d } from "./others";
 import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
 import { notDeliveredText, type NotDelivered } from "./attempts";
 import { amountVsLastPrice, MONEY_BEFORE_PAYING, paidAttemptsText, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
+import { sameHostAllowNote, warnKindOf, warnKindText } from "./warn-kind";
 
 /** 402 に書かれた条件。amount は 402 のままの綴り（資産の最小単位）。 */
 export type SentTerms = { network?: string; pay_to?: string; asset?: string; amount?: string };
@@ -293,15 +294,19 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       return { answer: `${STOP_LEAD} vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
     }
     const keysStep = exampleKeysStep(input, sent);
+    const kind = warnKindOf(input);
+    const why = warnKindText(kind, input);
+    // untested の 1 文は「届いた購入が無い」「試しが無い」を兼ねる。同じ事を 3 回言わない。
+    const facts = `${kind === "untested" ? why : `${why ? `${why} ` : ""}${lastText(input)}${strength}`}${sameHostAllowNote(input.related_listings)}`;
     if (input.verified_terms === null) {
       return {
-        answer: `${ASK_LEAD} vet402 says WARN. ${lastText(input)}${strength}`,
+        answer: `${ASK_LEAD} vet402 says WARN. ${facts}`,
         do: "ask_user",
         next: `${HOLD} reasons says why.${staleText(input)} ${keysStep}${anotherSeller(input, sent)}`,
       };
     }
     return {
-      answer: `${HOLD_LEAD} vet402 says WARN. ${lastText(input)}${strength}`,
+      answer: `${HOLD_LEAD} vet402 says WARN. ${facts}`,
       do: "ask_user",
       next: `Treat this as uncertain. reasons says why. ${keysStep}${HOLD} ${anotherSeller(input, sent)}`,
     };
@@ -354,6 +359,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
   const sent = opts.sent ?? {};
   const vs = amountVs(input, sent);
   const d = decide(input, sent, opts, vs);
+  const kind = warnKindOf(input);
   const vt = input.verified_terms;
   const known = knownNetwork(sent.network);
   const offer = known ? offerAmountOf(known, sent.asset ?? null, sent.amount ?? null) : null;
@@ -363,6 +369,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
     answer: d.answer,
     do: d.do,
     next: d.next,
+    ...(kind ? { warn_kind: kind } : {}),
     // 402 の条件を 1 つも渡されていない答えに、まだ無い支払いの欄は出さない。
     ...(sent.pay_to || sent.asset || sent.amount
       ? {

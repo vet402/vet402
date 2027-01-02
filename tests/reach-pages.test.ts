@@ -23,10 +23,15 @@ import { INDEX_COLUMN_LABELS, INDEX_COLUMNS } from "@/lib/x402-errors/index-colu
 import { renderX402ErrorsMarkdown } from "@/lib/x402-errors/markdown";
 import { renderStill402Markdown, STILL_402, STILL_402_PATH, STILL_402_SEEN } from "@/lib/x402-errors/still-402";
 import {
+  CHECK_SELLER_BEFORE_SIGN_CODE,
   CHECK_SELLER_COMMAND,
   CHECK_SELLER_COMMAND_NOTE,
+  CHECK_SELLER_FIND_COMMAND,
+  CHECK_SELLER_INDEX_SHORT,
+  CHECK_SELLER_PRESIGN_COMMAND,
   CHECK_SELLER_PROBE_COMMAND,
   CHECK_SELLER_PROBE_COMMAND_GET,
+  CHECK_SELLER_QUICK_STEPS,
   CHECK_SELLER_SECTIONS,
   CHECK_SELLER_STEPS,
 } from "@/lib/x402/check-a-seller-sections";
@@ -109,30 +114,31 @@ test("索引と、エラー文の頁と、困りごとの頁がつながり、si
   assert.ok(llms.includes(`https://vet402.com${STILL_402_PATH})`) && llms.includes(`https://vet402.com${STILL_402_PATH}.md`));
 });
 
-test("check-a-seller: 先頭に 402 プローブと照合の表があり、4 手順は detail に、check コマンドは Check by URL にある", () => {
+test("check-a-seller: 先頭に番号つき 3 手と presign、detail に 4 手、表は後ろ、Check by URL に check コマンド", () => {
+  assert.equal(CHECK_SELLER_QUICK_STEPS.length, 3);
   assert.equal(CHECK_SELLER_STEPS.length, 4);
   assert.match(CHECK_SELLER_COMMAND, /^curl -sLG 'https:\/\/vet402\.com\/api\/v1\/check' --data-urlencode 'url=https:\/\/[^'\s]+'$/);
   assert.match(CHECK_SELLER_COMMAND_NOTE, /' as %27/);
   assert.doesNotMatch(CHECK_SELLER_PROBE_COMMAND, /kizuna-pages/);
   assert.match(
     CHECK_SELLER_STEPS[2]!,
-    /ALLOW: go to step 4\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* handle it as NO RECORD\./,
+    /ALLOW: go to step 4\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* do not pay on it\./,
   );
   const md = renderCheckASellerMarkdown();
-  const head = md.slice(0, md.indexOf("## Steps in detail"));
-  assert.ok(
-    head.includes(CHECK_SELLER_PROBE_COMMAND_GET) &&
-      head.includes(CHECK_SELLER_PROBE_COMMAND) &&
-      head.includes(CHECK_SELLER_COMMAND) &&
-      head.includes("| resource.url |"),
-  );
-  assert.ok(md.includes("## Steps in detail"));
-  for (const s of CHECK_SELLER_STEPS) assert.ok(md.includes(s), s);
-  const checkBlock = md.slice(md.indexOf(`## 2. ${CHECK_SELLER_SECTIONS.checkByUrl.title}`));
+  const head = md.slice(0, md.indexOf("## The same check by hand"));
+  const detail = md.slice(md.indexOf("## The same check by hand"));
+  assert.ok(head.includes(CHECK_SELLER_FIND_COMMAND) && head.includes(CHECK_SELLER_PRESIGN_COMMAND) && head.includes(CHECK_SELLER_INDEX_SHORT));
+  assert.ok(head.includes(CHECK_SELLER_BEFORE_SIGN_CODE));
+  assert.doesNotMatch(head, /^## 1\. /m);
+  assert.ok(!head.includes("| resource.url |") && md.includes("| resource.url |"));
+  assert.ok(md.includes("## The same check by hand"));
+  for (const s of CHECK_SELLER_STEPS) assert.ok(detail.includes(s), s);
+  const checkBlock = md.slice(md.indexOf(`## ${CHECK_SELLER_SECTIONS.checkByUrl.title}`));
   assert.ok(checkBlock.includes(CHECK_SELLER_COMMAND));
   assert.ok(checkBlock.includes(CHECK_SELLER_COMMAND_NOTE));
   const page = read("src/app/x402/check-a-seller/page.tsx");
-  assert.ok(page.indexOf("CHECK_SELLER_FIELD_TABLE_ROWS") < page.indexOf("<PasteCheckEmbed />"));
+  assert.ok(page.indexOf("CHECK_SELLER_QUICK_STEPS") < page.indexOf("CHECK_SELLER_STEPS"));
+  assert.ok(page.includes("CHECK_SELLER_FIELD_TABLE_ROWS") && page.includes("CHECK_SELLER_PRESIGN_COMMAND"));
 });
 
 test("比較の表: 種類で比べ、vet402 の足りない所も書き、製品名を書かない", () => {

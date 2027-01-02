@@ -26,7 +26,7 @@ else report(result.status, result.reasonCodes, result.paymentState);`;
 export function renderSdkMarkdown(): string {
   return `# @vet402/sdk: pay x402 URLs
 
-\`npm install @vet402/sdk viem\` (Node 20+ ESM). More: ${SITE_URL}/docs/sdk-program.md · /docs/python.md · /docs/langchain.md · /docs/bazaar.md
+\`npm install @vet402/sdk viem\` (Node 20+ ESM). ${SITE_URL}/docs/sdk-program.md · /docs/python.md · vet402BeforeSign: /x402/check-a-seller.md
 
 \`\`\`
 ${SDK_PAGE_EXAMPLE}

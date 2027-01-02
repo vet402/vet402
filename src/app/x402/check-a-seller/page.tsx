@@ -5,13 +5,22 @@ import { headers } from "next/headers";
 import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
 import CodeBlock from "@/components/docs/CodeBlock";
 import {
+  CHECK_SELLER_BEFORE_SIGN_BODY,
+  CHECK_SELLER_BEFORE_SIGN_CODE,
+  CHECK_SELLER_BEFORE_SIGN_TITLE,
   CHECK_SELLER_COMMAND,
   CHECK_SELLER_COMMAND_NOTE,
   CHECK_SELLER_DECODE_NOTE,
   CHECK_SELLER_DECODE_PAYMENT_REQUIRED,
+  CHECK_SELLER_DO_HEAD,
+  CHECK_SELLER_DO_ROWS,
+  CHECK_SELLER_FIND_COMMAND,
+  CHECK_SELLER_INDEX_SHORT,
+  CHECK_SELLER_PRESIGN_COMMAND,
   CHECK_SELLER_PROBE_COMMAND,
   CHECK_SELLER_PROBE_COMMAND_GET,
   CHECK_SELLER_PROBE_NOTE,
+  CHECK_SELLER_QUICK_STEPS,
   CHECK_SELLER_SAMPLE_ACCEPT,
   CHECK_SELLER_SECTIONS,
   CHECK_SELLER_STEPS,
@@ -57,7 +66,7 @@ export default async function CheckSellerPage() {
     name: PAGE.h1,
     description: PAGE.description,
     url: `${SITE_URL}${PAGE.path}`,
-    steps: CHECK_SELLER_STEPS.map((text, i) => ({ name: ["Probe the 402", "Read the table", "Read vet402 record", "Pay"][i]!, text })),
+    steps: CHECK_SELLER_QUICK_STEPS.map((text, i) => ({ name: ["Find a seller", "Read the 402", "Presign check"][i]!, text })),
   });
   const article = articleJsonLd({
     headline: PAGE.h1,
@@ -93,11 +102,84 @@ export default async function CheckSellerPage() {
         <h1 className="page-title mt-8">{PAGE.h1}</h1>
         <p className="doc-p">{CHECK_SELLER_HEAD_LEAD[0]}</p>
         <p className="doc-p">{CHECK_SELLER_HEAD_LEAD[1]}</p>
-        <div className="mt-4 space-y-4">
-          <CodeBlock code={CHECK_SELLER_PROBE_COMMAND_GET} label="Read the seller 402 with GET (no payment)" />
-          <CodeBlock code={CHECK_SELLER_PROBE_COMMAND} label="Read the seller 402 with POST (no payment)" />
-        </div>
-        <p className="doc-p">{CHECK_SELLER_PROBE_NOTE}</p>
+
+        <TableScroll label="What each summary.do asks you to do">
+          <table className="doc-table mt-4 w-full">
+            <thead>
+              <tr>
+                {CHECK_SELLER_DO_HEAD.map((h) => (
+                  <th key={h} className="text-left">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {CHECK_SELLER_DO_ROWS.map(([word, step]) => (
+                <tr key={word}>
+                  <td>
+                    <code>{word}</code>
+                  </td>
+                  <td>{step}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+
+        <ol className="mt-6 list-decimal space-y-4 pl-5 text-brand">
+          <li className="doc-p">
+            {CHECK_SELLER_QUICK_STEPS[0]}
+            <div className="mt-2">
+              <CodeBlock code={CHECK_SELLER_FIND_COMMAND} label="find sellers for a job" />
+            </div>
+          </li>
+          <li className="doc-p">
+            {CHECK_SELLER_QUICK_STEPS[1]}
+            <div className="mt-2 space-y-2">
+              <CodeBlock code={CHECK_SELLER_PROBE_COMMAND_GET} label="GET the seller 402 (no payment)" />
+              <CodeBlock code={CHECK_SELLER_PROBE_COMMAND} label="POST the seller 402 (no payment)" />
+            </div>
+            <p className="doc-p">{CHECK_SELLER_PROBE_NOTE}</p>
+          </li>
+          <li className="doc-p">
+            {CHECK_SELLER_QUICK_STEPS[2]}
+            <div className="mt-2">
+              <CodeBlock code={CHECK_SELLER_PRESIGN_COMMAND} label="Compare the 402 with vet402 before you sign" />
+            </div>
+          </li>
+        </ol>
+        <p className="doc-p">{CHECK_SELLER_INDEX_SHORT}</p>
+
+        <h2 className="sec-head mt-8">
+          <span>{CHECK_SELLER_BEFORE_SIGN_TITLE}</span>
+        </h2>
+        <CodeBlock code={CHECK_SELLER_BEFORE_SIGN_CODE} label="vet402BeforeSign with @x402/fetch" />
+        <p className="doc-p">{CHECK_SELLER_BEFORE_SIGN_BODY}</p>
+
+        <AskedPagesRelated self={PAGE.path} />
+
+        <h2 className="sec-head mt-8">
+          <span>The same check by hand</span>
+        </h2>
+        <ol className="mt-4 list-decimal space-y-2 pl-5 text-brand">
+          {CHECK_SELLER_STEPS.map((step) => (
+            <li key={step} className="doc-p">
+              {step}
+            </li>
+          ))}
+        </ol>
+        {PAGE.lead.slice(2).map((sentence) => (
+          <p key={sentence} className="doc-p">
+            {sentence}
+          </p>
+        ))}
+        <PasteCheckEmbed />
+
+        <h2 className="sec-head">
+          <span>{CHECK_SELLER_SECTIONS.read402.title}</span>
+        </h2>
+        <p className="doc-p">{CHECK_SELLER_SECTIONS.read402.body}</p>
         <p className="doc-p">{CHECK_SELLER_DECODE_NOTE}</p>
         <p className="mt-4 min-h-11">
           <CodeBlock code={CHECK_SELLER_DECODE_PAYMENT_REQUIRED} label="Decode PAYMENT-REQUIRED from a live 402" />
@@ -106,10 +188,39 @@ export default async function CheckSellerPage() {
         <p className="mt-4 min-h-11">
           <CodeBlock code={CHECK_SELLER_SAMPLE_ACCEPT} label="Sample accept object" />
         </p>
+
+        <h2 className="sec-head">
+          <span>{CHECK_SELLER_SECTIONS.checkByUrl.title}</span>
+        </h2>
+        <p className="doc-p">{CHECK_SELLER_SECTIONS.checkByUrl.body}</p>
         <div className="mt-4">
-          <CodeBlock code={CHECK_SELLER_COMMAND} label="vet402 check for the same URL" />
+          <CodeBlock code={CHECK_SELLER_COMMAND} label="Read vet402 purchases for the URL" />
         </div>
+        <p className="doc-p">{CHECK_SELLER_COMMAND_NOTE}</p>
         <p className="doc-p">{CHECK_SELLER_HEAD_CHECK_NOTE}</p>
+
+        <h2 className="sec-head">
+          <span>{CHECK_SELLER_SECTIONS.optionalChecks.title}</span>
+        </h2>
+        <p className="doc-p">{CHECK_SELLER_SECTIONS.optionalChecks.body}</p>
+
+        <h2 className="sec-head">
+          <span>{CHECK_SELLER_SECTIONS.compareTerms.title}</span>
+        </h2>
+        <p className="doc-p">{CHECK_SELLER_SECTIONS.compareTerms.body}</p>
+        <p className="doc-p">
+          How the payment itself moves, including USDC, is{" "}
+          <Link href="/x402/stablecoin-payments" className="doc-link">
+            How AI agents pay with stablecoins
+          </Link>
+          .
+        </p>
+
+        <h2 className="sec-head">
+          <span>{CHECK_SELLER_SECTIONS.amountOnOtherNetworks.title}</span>
+        </h2>
+        <p className="doc-p">{CHECK_SELLER_SECTIONS.amountOnOtherNetworks.body}</p>
+
         <TableScroll label="Fields to read from the 402">
           <table className="doc-table mt-4 w-full">
             <thead>
@@ -134,64 +245,6 @@ export default async function CheckSellerPage() {
             </tbody>
           </table>
         </TableScroll>
-        <AskedPagesRelated self={PAGE.path} />
-        <h2 className="sec-head mt-8">
-          <span>Steps in detail</span>
-        </h2>
-        <ol className="mt-4 list-decimal space-y-2 pl-5 text-brand">
-          {CHECK_SELLER_STEPS.map((step) => (
-            <li key={step} className="doc-p">
-              {step}
-            </li>
-          ))}
-        </ol>
-        {PAGE.lead.slice(2).map((sentence) => (
-          <p key={sentence} className="doc-p">
-            {sentence}
-          </p>
-        ))}
-        <PasteCheckEmbed />
-
-        <h2 className="sec-head">
-          <span className="sec-no">1.</span>
-          <span>{CHECK_SELLER_SECTIONS.read402.title}</span>
-        </h2>
-        <p className="doc-p">{CHECK_SELLER_SECTIONS.read402.body}</p>
-
-        <h2 className="sec-head">
-          <span className="sec-no">2.</span>
-          <span>{CHECK_SELLER_SECTIONS.checkByUrl.title}</span>
-        </h2>
-        <p className="doc-p">{CHECK_SELLER_SECTIONS.checkByUrl.body}</p>
-        <div className="mt-4">
-          <CodeBlock code={CHECK_SELLER_COMMAND} label="Read vet402 purchases for the URL" />
-        </div>
-        <p className="doc-p">{CHECK_SELLER_COMMAND_NOTE}</p>
-
-        <h2 className="sec-head">
-          <span className="sec-no">3.</span>
-          <span>{CHECK_SELLER_SECTIONS.optionalChecks.title}</span>
-        </h2>
-        <p className="doc-p">{CHECK_SELLER_SECTIONS.optionalChecks.body}</p>
-
-        <h2 className="sec-head">
-          <span className="sec-no">4.</span>
-          <span>{CHECK_SELLER_SECTIONS.compareTerms.title}</span>
-        </h2>
-        <p className="doc-p">{CHECK_SELLER_SECTIONS.compareTerms.body}</p>
-        <p className="doc-p">
-          How the payment itself moves, including USDC, is{" "}
-          <Link href="/x402/stablecoin-payments" className="doc-link">
-            How AI agents pay with stablecoins
-          </Link>
-          .
-        </p>
-
-        <h2 className="sec-head">
-          <span className="sec-no">5.</span>
-          <span>{CHECK_SELLER_SECTIONS.amountOnOtherNetworks.title}</span>
-        </h2>
-        <p className="doc-p">{CHECK_SELLER_SECTIONS.amountOnOtherNetworks.body}</p>
 
         <p className="doc-p">
           Whether sellers deliver after payment is measured in{" "}

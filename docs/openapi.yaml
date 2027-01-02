@@ -15401,6 +15401,10 @@ components:
             last_delivered_at: { type: string, format: date-time, nullable: true }
             tests: { type: string, description: Left out of GET /api/v1/check and GET /api/v1/decision. answer has the same counts there. }
             others_30d: { type: string, description: What other wallets paid this listing. On answers before a payment. }
+        warn_kind:
+          type: string
+          enum: [untested, old_record, problem, other]
+          description: Present on WARN only. Why it is a WARN. untested, no purchase of this listing is shown now. old_record, the last delivery is old. problem, a failure or a mismatch is on the record. other, read reason_codes.
     ErrorResponse:
       type: object
       properties:

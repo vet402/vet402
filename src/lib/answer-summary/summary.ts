@@ -13,6 +13,7 @@
 // ============================================================
 import { z } from "zod";
 import type { TokenAmount } from "./amount";
+import { WARN_KINDS } from "./warn-kind";
 
 /**
  * 払う前: pay / compare_first / ask_user / do_not_pay。
@@ -70,6 +71,7 @@ export const answerSummarySchema = z
         others_30d: z.string().optional(),
       })
       .strict(),
+    warn_kind: z.enum(WARN_KINDS).optional(),
   })
   .strict();
 
