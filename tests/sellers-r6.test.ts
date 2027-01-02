@@ -52,9 +52,9 @@ import {
   REASON_CODES_HREF,
 } from "@/components/site/sellers/DecisionAnswer";
 import {
-  COOLDOWN_STATUSES,
   MATURE_SETTLED_MIN,
   MATURE_SWEEP_WINDOW_DAYS,
+  NON_SETTLING_COOLDOWN_DAYS,
   NON_SETTLING_COOLDOWN_STREAK,
   nextBuyLine,
   nextBuyOf,
@@ -301,17 +301,15 @@ test("7: 次に買う目安の定数は l1-runner の値と同じ（/sellers は
   assert.equal(PRIORITY_SWEEP_WINDOW_DAYS, runner.PRIORITY_SWEEP_WINDOW_DAYS);
   assert.equal(MATURE_SWEEP_WINDOW_DAYS, runner.MATURE_SWEEP_WINDOW_DAYS);
   assert.equal(MATURE_SETTLED_MIN, runner.MATURE_SETTLED_MIN);
-  assert.equal(NON_SETTLING_COOLDOWN_STREAK, runner.NON_SETTLING_COOLDOWN_STREAK);
+  // 冷却の判定は写しではなく l1-cooldown の同じ式（2027-01-02）。候補 SQL は全部の行、公開の頁は公開できる行だけを数える。
+  assert.equal(NON_SETTLING_COOLDOWN_STREAK, 3);
+  assert.equal(NON_SETTLING_COOLDOWN_DAYS, 30);
+  assert.match(read("src/lib/observatory/l1-runner.ts"), /cooldownNewestSql\(sql`e\.id`, \{ publicOnly: false \}\)\} IS NULL/);
+  assert.match(read("src/lib/sellers/reader.ts"), /cooldownNewestSql\(sql`e\.id`, \{ publicOnly: true \}\)/);
   // 優先の判定は写しではなく l1-priority の同じ物（2026-12-09）。固定ホストの一覧も判定の関数も同じ参照。
   assert.equal(PRIORITY_SELLER_HOSTS, runner.PRIORITY_SELLER_HOSTS);
   assert.equal(isPriorityKey, runner.isPriorityResourceKey);
   assert.doesNotMatch(read("src/lib/sellers/next-buy.ts"), /"x402\.tavily\.com"/, "next-buy に固定ホストの写しを置かない");
-  // 冷却の status の並びは候補 SQL と同じ
-  const src = read("src/lib/observatory/l1-runner.ts");
-  const at = src.indexOf("LIMIT ${NON_SETTLING_COOLDOWN_STREAK}");
-  const block = src.slice(src.lastIndexOf("AND pu.status IN (", at), at);
-  const inSql = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-  assert.deepEqual(inSql, [...COOLDOWN_STATUSES]);
 });
 
 test("7: 目安の計算（窓・優先・成熟・冷却・L0・形）。計算できなければ書かない", () => {
@@ -337,7 +335,21 @@ test("7: 目安の計算（窓・優先・成熟・冷却・L0・形）。計算
   assert.match(nextBuyLine(dyn) ?? "", /among the 10 most-paid listings on Bazaar from sellers vet402 has already been delivered by, and the regular sweep buys it at most once a day/);
   const notDyn = nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 9, cooldown: false, latestL0Verdict: "pass", dynamicPriority: false }, NOW);
   assert.equal(notDyn?.kind === "window" && notDyn.windowDays, 30);
-  assert.deepEqual(nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 0, cooldown: true, latestL0Verdict: "pass" }), { kind: "cooldown" });
+  assert.deepEqual(
+    nextBuyOf(base, {
+      lastAttemptAnyAt: "2026-09-20T12:00:00Z",
+      settledCount: 0,
+      cooldown: true,
+      cooldownNewestAt: "2026-09-22T12:00:00Z",
+      latestL0Verdict: "pass",
+    }),
+    { kind: "cooldown", until: "2026-10-22" },
+  );
+  assert.equal(
+    nextBuyLine({ kind: "cooldown", until: "2026-10-22" }),
+    "Not scheduled: the last 3 paid attempts here did not settle, so the regular sweep skips this listing until 2026-10-22 (UTC), 30 days after the last of them.",
+  );
+  assert.match(nextBuyLine({ kind: "cooldown", until: null }) ?? "", /skips this listing until 30 days after the last of them\.$/);
   assert.deepEqual(nextBuyOf({ resourceKey: "s.example/:id", resourceUrl: "https://s.example/:id" }, null), { kind: "not_bought", reason: "path_template" });
   assert.deepEqual(nextBuyOf({ resourceKey: "s.example/a", resourceUrl: "http://s.example/a" }, null), { kind: "not_bought", reason: "not_https" });
   assert.equal(nextBuyOf(base, null), null, "材料が無ければ書かない");

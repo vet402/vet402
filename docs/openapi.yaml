@@ -5245,7 +5245,8 @@ paths:
             The catalogued listing has a network or payTo vet402 cannot measure
             here, or vet402's L1 run would not buy it now
             (listing_not_purchasable: a price over the per-purchase cap, a
-            cooldown after repeated non-settling attempts, the daily cap on new
+            cooldown for 30 days after the last of three repeated non-settling
+            paid attempts, the daily cap on new
             or unproven sellers, or a listing vet402 never buys). No charge.
           content:
             application/json:

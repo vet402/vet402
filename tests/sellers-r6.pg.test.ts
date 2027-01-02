@@ -103,10 +103,18 @@ if (!TEST_DB) {
       { endpointId: onlyDescription, probedAt: new Date("2026-09-24T00:00:00Z"), method: "GET", verdict: "pass" },
       { endpointId: onlyDescription, probedAt: new Date("2026-09-26T00:00:00Z"), method: "GET", verdict: "fail" },
     ]);
-    // 冷却: 署名後の新しい 3 件が全部 決済なし（その前の settled は数えない）
-    await buy(inSchema, "settled", "2026-09-01T00:00:00Z");
-    await buy(inSchema, "settle_failed", "2026-09-21T12:00:00Z");
-    await buy(inSchema, "request_error", "2026-09-22T12:00:00Z");
+    // 冷却: 署名後の新しい 3 件が全部 決済なし（その前の settled は数えない）・いずれも 30 日以内
+    const dAgo = (days: number) => {
+      const t = new Date(Date.now() - days * 86_400_000);
+      t.setUTCHours(12, 0, 0, 0);
+      return t.toISOString().replace(".000Z", "Z");
+    };
+    const coolNewest = dAgo(3);
+    const eligibleAgain = new Date(Date.parse(coolNewest) + 30 * 86_400_000).toISOString().slice(0, 10);
+    await buy(inSchema, "settled", dAgo(50));
+    await buy(inSchema, "settle_failed", dAgo(5));
+    await buy(inSchema, "request_error", dAgo(4));
+    await buy(inSchema, "settle_failed", coolNewest);
 
     const d = await readSellerDetail(db, "ex.example-shop.test");
     assert.ok(d);
@@ -123,12 +131,14 @@ if (!TEST_DB) {
       lastAttemptAnyAt: latestIso,
       settledCount: 3,
       cooldown: false,
+      cooldownNewestAt: null,
       latestL0Verdict: "fail",
       // 2026-09-29 監査 7 周目: 購入していない出品にも L0 の最新と次のプローブの目安を出す材料
       latestL0At: "2026-09-26T00:00:00Z",
       latestL0Reason: null,
     });
     assert.equal(nb(inSchema)?.cooldown, true);
+    assert.equal(nb(inSchema)?.cooldownNewestAt, coolNewest.replace(/\.\d{3}Z$/, "Z"));
     assert.equal(nb(inAccepts)?.cooldown, false, "署名後の行が 1 件だけなら冷却しない");
     assert.equal(nb(inAccepts)?.latestL0Verdict, null);
     assert.deepEqual(byId.get(onlyDescription)?.nextBuy, {
@@ -139,6 +149,6 @@ if (!TEST_DB) {
       l0: "fail",
       open: false,
     });
-    assert.deepEqual(byId.get(inSchema)?.nextBuy, { kind: "cooldown" });
+    assert.deepEqual(byId.get(inSchema)?.nextBuy, { kind: "cooldown", until: eligibleAgain });
   });
 }

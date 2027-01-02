@@ -72,7 +72,7 @@ export function noMatchOf(input: { q: string | null; terms: readonly string[]; f
     };
   }
   if (input.filtered) {
-    return { reason: "none_within_filters", message: `No seller for this job passed the filters sent. Raise max_usd or leave a filter out to see the others.${next}`, closest_jobs };
+    return { reason: "none_within_filters", message: `No seller for this job passed the filters sent. Leave a filter out, or raise max_usd if you sent it, to see the others.${next}`, closest_jobs };
   }
   if (again.length > 0) {
     return {

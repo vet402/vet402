@@ -14,50 +14,10 @@
 // ============================================================
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LANE_FLOOR_FETCH_MAX, LANE_FLOOR_MAX_PER_HOST, LANE_FLOOR_OVERSAMPLE, type CappedChain } from "@/lib/observatory/budget";
-import { interleaveLanes, laneFloorCandidates, laneHostOf } from "@/lib/observatory/l1-runner";
+import { type CappedChain } from "@/lib/observatory/budget";
+import { interleaveLanes, laneFloorCandidates } from "@/lib/observatory/l1-runner";
 
 const row = (id: string, url: string) => ({ id, resource_url: url, method: "GET", price_amount: "1000", pay_to: "0x1", network: "eip155:8453", declared_schema: null, is_priority: false, is_mature: false });
-
-/** 2026-10-27 より前の laneFloorCandidates（レーンを 1 本ずつ順に取得し、レーンごとにまとめて並べる）の写し。比べる相手。 */
-async function sequentialReference(input: {
-  lanes: readonly { chain: CappedChain; ready: boolean }[];
-  floor: number;
-  fetchLane: (chain: CappedChain, limit: number) => Promise<unknown>;
-}) {
-  const head: { id: string; laneChain: CappedChain }[] = [];
-  const counts: Partial<Record<CappedChain, number>> = {};
-  const hostCapped: Partial<Record<CappedChain, number>> = {};
-  const seen = new Set<string>();
-  for (const lane of input.lanes) {
-    counts[lane.chain] = 0;
-    hostCapped[lane.chain] = 0;
-    if (!lane.ready || input.floor <= 0) continue;
-    let rows: Record<string, unknown>[] = [];
-    try {
-      rows = (await input.fetchLane(lane.chain, Math.min(input.floor * LANE_FLOOR_OVERSAMPLE, LANE_FLOOR_FETCH_MAX))) as Record<string, unknown>[];
-    } catch {
-      continue;
-    }
-    const perHost = new Map<string, number>();
-    for (const r of rows) {
-      if ((counts[lane.chain] ?? 0) >= input.floor) break;
-      const id = String(r.id);
-      if (seen.has(id)) continue;
-      const host = laneHostOf(String(r.resource_url));
-      const used = perHost.get(host) ?? 0;
-      if (used >= LANE_FLOOR_MAX_PER_HOST) {
-        hostCapped[lane.chain] = (hostCapped[lane.chain] ?? 0) + 1;
-        continue;
-      }
-      perHost.set(host, used + 1);
-      seen.add(id);
-      head.push({ id, laneChain: lane.chain });
-      counts[lane.chain] = (counts[lane.chain] ?? 0) + 1;
-    }
-  }
-  return { head, counts, hostCapped };
-}
 
 const LANES = [
   { chain: "solana", ready: true },
@@ -108,12 +68,13 @@ test("返る順がばらばらでも、counts・hostCapped・各レーンの中�
   const parallel = await laneFloorCandidates({
     lanes: LANES,
     floor: 5,
+    now: () => 0,
     fetchLane: async (chain) => {
       await new Promise((r) => setTimeout(r, delays[chain] ?? 0));
       return rowsFor(chain);
     },
   });
-  const ref = await sequentialReference({ lanes: LANES, floor: 5, fetchLane: async (chain) => rowsFor(chain) });
+  const ref = await laneFloorCandidates({ lanes: LANES, floor: 5, now: () => 0, fetchLane: async (chain) => rowsFor(chain) });
   assert.deepEqual(parallel.counts, ref.counts);
   assert.deepEqual(parallel.hostCapped, ref.hostCapped);
   // 同じ集合・同じレーンの割り当て（交互の並び以外は同じ）。

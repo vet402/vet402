@@ -26,15 +26,17 @@ test("one host cannot take more than two slots of a lane's floor; the rest is fi
   const { head, counts, hostCapped } = await laneFloorCandidates({
     lanes: [{ chain: "tempo", ready: true }],
     floor: 5,
+    now: () => 0,
     fetchLane: async (_chain, limit) => {
       limits.push(limit);
       return rows;
     },
   });
+  assert.equal(5 * LANE_FLOOR_OVERSAMPLE, 200);
   assert.deepEqual(limits, [5 * LANE_FLOOR_OVERSAMPLE], "the lane query oversamples so the cap can still fill the floor");
-  assert.deepEqual(head.map((c) => c.id), ["s0", "s1", "a1", "c1", "c2"], "order kept; host compare is case-insensitive");
+  assert.deepEqual(head.map((c) => c.id), ["s0", "s1", "a1", "c1", "f1"], "order kept; host compare is case-insensitive; the second half takes one row per host");
   assert.equal(counts.tempo, 5);
-  assert.equal(hostCapped.tempo, 6, "six stableenrich rows were skipped before the floor filled (c3 and f1 were never reached)");
+  assert.equal(hostCapped.tempo, 6, "six stableenrich rows were skipped before the floor filled (c2 and c3 lost their turn to f1, not to the cap)");
   assert.equal(LANE_FLOOR_MAX_PER_HOST, 2);
   assert.ok(head.every((c) => c.laneChain === "tempo"));
 });
