@@ -491,6 +491,7 @@ export declare const ERC20_TRANSFER_EVENT: {
         readonly type: "uint256";
     }];
 };
+export declare const ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 /** 既定の遡りの壁時計（秒）。鎖の `blockSeconds` でブロック数に換算する。 */
 export declare const CHAIN_LOOKBACK_WALL_SECONDS = 20000;
 /** 1回の評価で遡れるブロック数の上限（鎖共通）。 */

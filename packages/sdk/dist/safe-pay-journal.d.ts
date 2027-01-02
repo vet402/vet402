@@ -90,7 +90,7 @@ export declare const HOLD_UNNAMED_MS: number;
 export declare function createMemoryPaymentJournal(): SafePayJournal;
 /** The journal safePay uses when `idempotencyKey` is set and no `paymentJournal` is passed. */
 export declare const defaultPaymentJournal: SafePayJournal;
-type RpcCaller = (method: string, params: unknown[]) => Promise<unknown>;
+export type RpcCaller = (method: string, params: unknown[]) => Promise<unknown>;
 export declare function rpcCaller(fetchFn: typeof fetch, rpcUrl: string, timeoutMs: number): RpcCaller;
 export type TxReceipt = {
     status?: unknown;
@@ -148,4 +148,3 @@ export declare function waitForConfirmations(args: {
         nonce: string;
     } | null;
 }): Promise<SafePayConfirmation>;
-export {};

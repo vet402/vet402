@@ -1,4 +1,4 @@
-import { isAddress, zeroAddress } from "viem";
+import { isAddress, keccak256, stringToHex, zeroAddress } from "viem";
 import {
   BASE_SEPOLIA_CHAIN_ID,
   isAllowedChainToken,
@@ -131,6 +131,12 @@ export function validateTerms(input: unknown, nowMs: number): TermsValidationRes
     expiresAtMs: expiresAt,
   };
   return { ok: true, terms: Object.freeze(terms) };
+}
+
+/** One name for one approval. Other terms give another name, and the case of an address does not matter. */
+export function termsId(terms: OneApprovalTerms): `0x${string}` {
+  const { owner, spender, chain_id, token, total_units, expires_at_ms, purpose } = terms;
+  return keccak256(stringToHex(JSON.stringify([owner.toLowerCase(), spender.toLowerCase(), chain_id, token.toLowerCase(), total_units, expires_at_ms, purpose])));
 }
 
 /** Re-run validation on already-parsed terms (defense against mutation after freeze). */
