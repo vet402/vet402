@@ -20,7 +20,7 @@ export const CHECK_TEXT_CURL = `curl -sL '${SITE_URL}/${EXAMPLE_SELLER_URL}'`;
 export const CHECK_EXAMPLE_URL = `${SITE_URL}/api/v1/check?url=${encodeURIComponent(EXAMPLE_SELLER_URL)}`;
 export const DECISION_EXAMPLE_URL = `${SITE_URL}/api/v1/decision?url=${encodeURIComponent(EXAMPLE_SELLER_URL)}`;
 export const FIND_EXAMPLE_URL = `${SITE_URL}/api/v1/find?q=weather`;
-/** 予算・網・件数つきの 1 本。max_usd は pay_network と一緒に送る（max_usd だけだと 400）。 */
+/** 予算・網・件数つきの 1 本。max_usd は、有料の find では pay_network と一緒に送る（無料の find は max_usd だけでも読む）。 */
 export const FIND_CURL = `curl -sLG '${SITE_URL}/api/v1/find' --data-urlencode 'q=weather' -d max_usd=0.05 -d pay_network=base -d limit=5`;
 export const AFTER_PAY_EXAMPLE_BODY = `{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xYOUR_WALLET","url":"${EXAMPLE_SELLER_URL}"}`;
 
