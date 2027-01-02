@@ -40,7 +40,7 @@ import {
 import DecisionAnswer, { REASON_CODES_HREF } from "./DecisionAnswer";
 import { SELLERS_PAGE_DECISION_TEXT } from "@/lib/decision/rules-text";
 import { sellerFixListingFrom, sellerFixSnippets, type SellerFixListing } from "@/lib/sellers/fix-snippets";
-import { l0ProbeLine, nextBuyLine, NON_SETTLING_COOLDOWN_STREAK, type NextBuy } from "@/lib/sellers/next-buy";
+import { cooldownEnd, l0ProbeLine, nextBuyLine, NON_SETTLING_COOLDOWN_STREAK, type NextBuy } from "@/lib/sellers/next-buy";
 import { explorerTxUrl, paymentChainLabel } from "@/lib/observatory/chains";
 import type { OtherChainAttempt } from "@/lib/sellers/board";
 
@@ -1058,7 +1058,7 @@ function nextBuyWhen(nb: NextBuy | null): string {
       : "vet402 does not buy this listing, because its URL is not https";
   }
   if (nb.kind === "cooldown") {
-    return `the regular sweep does not pick this listing for now, because the last ${NON_SETTLING_COOLDOWN_STREAK} paid attempts here did not settle`;
+    return `the regular sweep skips this listing until ${cooldownEnd(nb.until)}, because the last ${NON_SETTLING_COOLDOWN_STREAK} paid attempts here did not settle`;
   }
   // 2026-10-21 再点検 中1: 窓が明けていても「いつでも買える」と読ませない。時刻は notBefore だけ（日数の理由は nextBuyLine）。
   const l0 = nb.l0 === "pass" ? "" : ` (it needs a passing L0 check first, and the latest one reads ${nb.l0 ?? "not probed"})`;

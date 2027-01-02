@@ -41,7 +41,8 @@ import {
 import { EXAMPLE_DOMAIN_PATTERN, SIGNED_ROW_STATUSES, sellerCandidateDay, type ChallengeAcceptSummary, type SellerRowFacts } from "./fix-modes";
 import { PATH_TEMPLATE_PG_REGEX } from "@/lib/observatory/path-template";
 import { dynamicPriorityIdsSql } from "@/lib/observatory/l1-priority";
-import { COOLDOWN_STATUSES, NON_SETTLING_COOLDOWN_STREAK, type NextBuyFacts } from "./next-buy";
+import { COOLDOWN_STATUSES, cooldownNewestSql } from "@/lib/observatory/l1-cooldown";
+import { type NextBuyFacts } from "./next-buy";
 import { buildSellerExportRows, type SellerExportRow, type SellerListingRef } from "./export";
 import { BASE_NETWORKS, sellerHostEqIndexed, sellerHostResourceKeyWhere, sellerHostSql } from "./host";
 import { networkFilterIds } from "@/lib/observatory/chains";
@@ -433,10 +434,7 @@ const NEXT_BUY_COLUMNS = sql`
            (SELECT to_char(max(np.attempted_at) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
               FROM x402_l1_purchases np WHERE np.endpoint_id = e.id AND ${sql.raw(publicPurchaseVisible("np"))}) AS nb_last_attempt,
            (SELECT count(*)::int FROM x402_l1_purchases ns WHERE ns.endpoint_id = e.id AND ns.status = 'settled' AND ${sql.raw(publicPurchaseVisible("ns"))}) AS nb_settled,
-           (SELECT count(*) = ${NON_SETTLING_COOLDOWN_STREAK} AND count(*) FILTER (WHERE rc.status IN ('settled', 'settle_claimed')) = 0
-              FROM (SELECT nc.status FROM x402_l1_purchases nc
-                    WHERE nc.endpoint_id = e.id AND nc.status IN (${COOLDOWN_LIST}) AND ${sql.raw(publicPurchaseVisible("nc"))}
-                    ORDER BY nc.attempted_at DESC, nc.id DESC LIMIT ${NON_SETTLING_COOLDOWN_STREAK}) rc) AS nb_cooldown,
+           to_char(${cooldownNewestSql(sql`e.id`, { publicOnly: true })} AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS nb_cooldown_newest,
            (SELECT lp.verdict FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC, lp.id DESC LIMIT 1) AS nb_l0,
            (SELECT to_char(max(lp.probed_at) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id) AS nb_l0_at,
            (SELECT left(lp.fail_reason, 60) FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC, lp.id DESC LIMIT 1) AS nb_l0_reason,
@@ -444,11 +442,12 @@ const NEXT_BUY_COLUMNS = sql`
            (e.id IN (${dynamicPriorityIdsSql({ publicOnly: true })})) AS nb_dynamic_priority`;
 
 function nextBuyFactsOf(r: Record<string, unknown>): NextBuyFacts | null {
-  if (typeof r.nb_cooldown !== "boolean") return null;
+  if (r.nb_cooldown_newest === undefined) return null;
   return {
     lastAttemptAnyAt: str(r.nb_last_attempt),
     settledCount: toInt(r.nb_settled) ?? 0,
-    cooldown: r.nb_cooldown,
+    cooldown: r.nb_cooldown_newest !== null,
+    cooldownNewestAt: str(r.nb_cooldown_newest),
     latestL0Verdict: str(r.nb_l0),
     latestL0At: str(r.nb_l0_at),
     latestL0Reason: str(r.nb_l0_reason),

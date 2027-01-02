@@ -156,7 +156,7 @@ test("readSellerDetailsBatch issues at most five DB round-trips for many hosts",
       resource_url: `https://${host}/api${j}`,
       method: "GET",
       price_amount: "1",
-      nb_cooldown: false,
+      nb_cooldown_newest: null,
       nb_settled: 2,
     })),
   );
