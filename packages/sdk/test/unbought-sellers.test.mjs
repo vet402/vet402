@@ -7,12 +7,15 @@ import { rmSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { x402Client, x402HTTPClient } from "@x402/core/client";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { createFileUnboughtLedger, vet402BeforePaymentHook, vet402BeforeSign, vet402OnPaymentRequested } from "../dist/index.js";
+
+// The copy of @x402/core that @x402/evm signs with. The SDK does not install its own.
+const { x402Client, x402HTTPClient } = createRequire(import.meta.resolve("@x402/evm/exact/client"))("@x402/core/client");
 
 const BASE = "eip155:8453";
 const POLYGON = "eip155:137";
