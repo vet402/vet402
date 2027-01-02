@@ -174,7 +174,7 @@ export function HomeTryJob({
   first?: FirstAnswer | null;
   /** The newest delivered purchase. Shown first when the search has no ALLOW to show. */
   latest: LatestPurchase | null;
-  /** The jobs that find an API right now. Empty when the record cannot be read. */
+  /** The jobs that found an API at the last refresh. Empty when the record cannot be read. */
   jobs?: readonly HomeJob[];
   initialNeed?: string;
 }) {
@@ -438,7 +438,7 @@ export function HomeTryJob({
       {names.length > 0 ? (
         <details className={`${s.cardFold} ${s.jobs}`} open={listOpen} onToggle={(e) => setListOpen(e.currentTarget.open)}>
           <summary>
-            Jobs that find an API now, up to ${limit} ({names.length})
+            Jobs that find an API, up to ${limit} ({names.length})
           </summary>
           <JobChips names={names} onPick={pick} s={s} />
         </details>
@@ -560,7 +560,7 @@ function Card({
       <p className={`${s.gateLine} ${toneClass(tone, s)}`}>{caption}</p>
       {offered.length > 0 ? (
         <>
-          <p className={s.offer}>These find one now:</p>
+          <p className={s.offer}>These find one:</p>
           <JobChips names={offered} onPick={onPick} s={s} />
         </>
       ) : null}
