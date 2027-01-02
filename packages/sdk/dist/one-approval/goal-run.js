@@ -1,4 +1,4 @@
-import { CHAIN_PROFILES } from "../chain-profile.js";
+import { oneApprovalRowForChain } from "./chain-row.js";
 import { planNext } from "../until-delivered/plan.js";
 import { nameOf, revisionFiles } from "./revision-files.js";
 import { runOneStep } from "./run.js";
@@ -243,8 +243,8 @@ export function goalFileStore(input) {
     return { read, compareAndSwap: (expectedRev, next) => write(next.goal.id, expectedRev, JSON.stringify(next)) };
 }
 export function networkForTerms(terms) {
-    const profile = Object.values(CHAIN_PROFILES).find((p) => p.chainId === terms.chain_id);
-    if (!profile)
+    const row = oneApprovalRowForChain(terms.chain_id);
+    if (!row)
         throw new Stop("unsupported_chain");
-    return profile.network;
+    return row.network;
 }

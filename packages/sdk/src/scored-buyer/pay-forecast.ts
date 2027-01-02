@@ -2,8 +2,8 @@ import { jcsSha256Hex } from "../role-decision.js";
 import type { SafePayJournal, SafePayJournalRecord } from "../safe-pay-journal.js";
 import type { SafePayResult, safePay } from "../safe-pay.js";
 import type { DayPurchase } from "./day.js";
+import { kindOf } from "./kind.js";
 import { forecastQuery, type ForecastShape } from "./query.js";
-import { readTempMax } from "./read-forecast.js";
 import type { PayOutcome, ScoredDayDeps } from "./run-day.js";
 
 const USDC_UNITS = 1_000_000;
@@ -56,8 +56,8 @@ export async function forecastOutcome(result: SafePayResult, at: { station: stri
   if (result.delivery?.delivered !== true || result.response === null) return { state: "not_delivered", paid_units, receipt_sha256, read: null };
   let read: PayOutcome["read"] = null;
   try {
-    const got = readTempMax({ body: await result.response.clone().json(), station: at.station, date: at.local_date });
-    if (got.ok) read = { value_dc: got.value_dc, period_start_ms: got.period_start_ms, period_end_ms: got.period_end_ms };
+    const got = kindOf(at.station)?.read({ body: await result.response.clone().json(), subject: at.station, date: at.local_date });
+    if (got?.ok) read = { value_dc: got.value_dc, period_start_ms: got.period_start_ms, period_end_ms: got.period_end_ms };
   } catch {
     // The payment stands. The answer holds no forecast that can be read.
   }
@@ -72,7 +72,7 @@ export function forecastPayer(input: ForecastPayerInput): Pick<ScoredDayDeps, "p
   const { safePay: payOnce, options, journal, readPayment, role } = input;
   const shapes = new Map(Object.entries(input.shapes));
   for (const [shop, shape] of shapes) {
-    if (forecastQuery(shape, "KSEA") === null) throw new Error("forecast_shape_unsupported");
+    if (["KSEA", "EUR-USD"].every((subject) => forecastQuery(shape, subject, "2027-02-03") === null)) throw new Error("forecast_shape_unsupported");
     // One spelling per URL, because the idempotency key holds the shop as text. No login and no query of its own.
     const url = URL.canParse(shop) ? new URL(shop) : null;
     if (url === null || shop !== `${url.origin}${url.pathname}`) throw new Error("forecast_shop_invalid");
@@ -82,9 +82,9 @@ export function forecastPayer(input: ForecastPayerInput): Pick<ScoredDayDeps, "p
     if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(p.local_date)) throw new Error("forecast_date_invalid");
     return jcsSha256Hex({ type: "vet402.forecast_purchase.v1", role, shop: p.shop, station: p.station, local_date: p.local_date });
   };
-  const urlOf = (shop: string, station: string): string => {
+  const urlOf = ({ shop, station, local_date }: { shop: string; station: string; local_date: string }): string => {
     const shape = shapes.get(shop);
-    const query = shape === undefined ? null : forecastQuery(shape, station);
+    const query = shape === undefined ? null : forecastQuery(shape, station, local_date);
     if (query === null) throw new Error("forecast_request_unknown");
     const url = new URL(shop);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
@@ -93,7 +93,7 @@ export function forecastPayer(input: ForecastPayerInput): Pick<ScoredDayDeps, "p
 
   return {
     async pay(p) {
-      const result = await payOnce(urlOf(p.shop, p.station), { method: "GET" }, {
+      const result = await payOnce(urlOf(p), { method: "GET" }, {
         ...options,
         maxUsd: p.max_units / USDC_UNITS,
         idempotencyKey: keyOf(p),
@@ -108,7 +108,7 @@ export function forecastPayer(input: ForecastPayerInput): Pick<ScoredDayDeps, "p
     async settle(purchase: DayPurchase) {
       const record = await journal.get(keyOf(purchase));
       // No record means that the run stopped before it signed, or that the journal was lost.
-      if (!record || record.resource !== urlOf(purchase.shop, purchase.station)) return UNKNOWN;
+      if (!record || record.resource !== urlOf(purchase)) return UNKNOWN;
       if (record.state === "unsigned") return NOT_PAID;
       const chain = await readPayment(record);
       if (chain === null) return UNKNOWN;

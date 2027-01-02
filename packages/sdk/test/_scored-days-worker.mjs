@@ -8,6 +8,7 @@ import { planExample, runExample } from "../../../examples/scored-forecast-buyer
 import { ERC20_TRANSFER_TOPIC } from "../dist/pay-or-refuse.js";
 import { AUTHORIZATION_STATE_SELECTOR, AUTHORIZATION_USED_TOPIC } from "../dist/safe-pay-journal.js";
 import { scoredHistory } from "../dist/scored-buyer/history-file.js";
+import { fxReference } from "../dist/scored-buyer/kinds/fx-reference.js";
 import { stationPlace } from "../dist/scored-buyer/places.js";
 import { USDC, b64, bare, world } from "./_safe-pay-harness.mjs";
 
@@ -88,15 +89,16 @@ const fetch = async (input, init = {}) => {
   const a = JSON.parse(Buffer.from(payment, "base64").toString()).payload.authorization;
   if (lines("moved.jsonl").some((m) => m.nonce === a.nonce.toLowerCase())) return new Response("used", { status: 402 });
   const q = new URL(url).searchParams;
-  const station = config.stations.find((s) => String(stationPlace(s).latitude) === q.get("lat") && String(stationPlace(s).longitude) === q.get("lon"));
+  const pair = q.get("base") && `${q.get("base")}-${q.get("quote")}`;
+  const station = config.stations.find((s) => (pair ? s === pair : String(stationPlace(s).latitude) === q.get("lat") && String(stationPlace(s).longitude) === q.get("lon")));
   if (!station) return new Response("where", { status: 400 });
   const tx = `0x${createHash("sha256").update(a.nonce).digest("hex")}`;
-  note("moved.jsonl", { day, at_ms: now, shop: i, station, from: a.from, to: a.to, value: a.value, nonce: a.nonce.toLowerCase(), tx });
+  note("moved.jsonl", { day, at_ms: now, shop: i, station, from: a.from, to: a.to, value: a.value, nonce: a.nonce.toLowerCase(), tx, ...(pair && { date: q.get("date") }) });
   if (diesAt("moved")) die();
 
-  const p = stationPlace(station);
+  const p = pair ? null : stationPlace(station);
   const date = (n) => new Date(now + n * DAY).toISOString().slice(0, 10);
-  const body = broken.shop === i && broken.station === station && broken.day === day ? '{"data":' : JSON.stringify({
+  const body = broken.shop === i && broken.station === station && broken.day === day ? '{"data":' : pair ? JSON.stringify({ base: "EUR", quote: q.get("quote"), date: q.get("date"), rate: (temps[`${pair} ${q.get("date")}`] + off[i]) / 10_000 }) : JSON.stringify({
     data: {
       place: { latitude: p.latitude, longitude: p.longitude, timezone: p.timeZone },
       units: { temperature: "°C" },
@@ -117,6 +119,13 @@ const fetch = async (input, init = {}) => {
   }, { highWaterMark: 0 });
   return new Response(stream, { status: 200, headers: { "content-type": "application/json", "payment-response": b64({ success: true, transaction: tx, network: "eip155:8453", payer: a.from }) } });
 };
+/** The bank's file holds every bank day whose window has ended. */
+const fetchPublic = async (url, init) => {
+  if (url !== "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml" || init.redirect !== "error" || init.headers) throw new Error("other request");
+  note("public.jsonl", { at_ms: now });
+  const rows = Object.entries(temps).map(([key, units]) => [key.slice(-10), units]).filter(([date]) => fxReference.window("EUR-USD", date)?.end_ms <= now).sort().reverse();
+  return new Response(`<?xml version="1.0"?><gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01"><gesmes:subject>Reference rates</gesmes:subject><gesmes:Sender><gesmes:name>European Central Bank</gesmes:name></gesmes:Sender><Cube>${rows.map(([date, units]) => `<Cube time="${date}"><Cube currency="USD" rate="${units / 10_000}"/></Cube>`).join("")}</Cube></gesmes:Envelope>`);
+};
 /** Nothing holds the hash when it is asked for the first time. The next run finds it. */
 const anchor = async (sha256) => {
   const first = lines("anchors.jsonl").find((x) => x.sha256 === sha256);
@@ -136,7 +145,7 @@ for (let run = lines("runs.jsonl").length; run < days * 2; run += 1) {
   mock.timers.setTime(now);
   note("runs.jsonl", { run });
   const planned = planExample({ config, nowMs: () => now });
-  const r = await runExample({ config, account, fetch, rpc, anchor, nowMs });
+  const r = await runExample({ config, account, fetch, rpc, anchor, nowMs, ...(config.role === "fx" && { fetchPublic }) });
   note("results.jsonl", { day, run, planned: planned.ok && planned.actions.filter((a) => a.do === "buy").length, ok: r.ok, problems: r.problems, stopped: r.stopped, did: r.did, usable: r.summary?.usable_days });
 }
 writeFileSync(file("end.json"), JSON.stringify(scoredHistory({ folder: config.history_dir }).read()));

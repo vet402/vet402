@@ -1,5 +1,6 @@
 import { isAddress, keccak256, stringToHex, zeroAddress } from "viem";
-import { BASE_SEPOLIA_CHAIN_ID, isAllowedChainToken, MAX_PURPOSE_LENGTH, MAX_TERMS_DURATION_MS, MAX_TOTAL_UNITS, } from "./constants.js";
+import { MAX_PURPOSE_LENGTH, MAX_TERMS_DURATION_MS, MAX_TOTAL_UNITS, } from "./constants.js";
+import { oneApprovalRowForChain } from "./chain-row.js";
 import { UINT48_MAX, clockOk } from "./permit2-allowance.js";
 const TERM_KEYS = [
     "owner",
@@ -33,10 +34,10 @@ function asAddress(raw) {
     return raw;
 }
 /**
- * Validate one-approval terms against the Base Sepolia table only.
+ * Validate one-approval terms. Base Sepolia passes without options; mainnet chains need `{ allowMainnet: true }`.
  * `nowMs` is passed in so this module stays free of clocks.
  */
-export function validateTerms(input, nowMs) {
+export function validateTerms(input, nowMs, options) {
     if (!clockOk(nowMs))
         return { ok: false, code: "invalid_now" };
     if (input === null || typeof input !== "object" || Array.isArray(input)) {
@@ -61,9 +62,14 @@ export function validateTerms(input, nowMs) {
         return { ok: false, code: "unsupported_token" };
     if (typeof chainId !== "number" || !Number.isInteger(chainId))
         return { ok: false, code: "unsupported_chain" };
-    if (!isAllowedChainToken(chainId, token)) {
-        return { ok: false, code: chainId === BASE_SEPOLIA_CHAIN_ID ? "unsupported_token" : "unsupported_chain" };
+    const row = oneApprovalRowForChain(chainId);
+    if (!row)
+        return { ok: false, code: "unsupported_chain" };
+    if (!row.testnet && options?.allowMainnet !== true) {
+        return { ok: false, code: "unsupported_chain" };
     }
+    if (token.toLowerCase() !== row.asset.toLowerCase())
+        return { ok: false, code: "unsupported_token" };
     const units = parseUnitsString(obj.total_units);
     if (units === null) {
         if (typeof obj.total_units === "string" && obj.total_units.includes(".")) {
@@ -123,5 +129,5 @@ export function revalidateTerms(terms, nowMs) {
         total_units: terms.total_units,
         expires_at_ms: terms.expires_at_ms,
         purpose: terms.purpose,
-    }, nowMs);
+    }, nowMs, { allowMainnet: true });
 }

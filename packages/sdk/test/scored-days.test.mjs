@@ -56,14 +56,18 @@ async function live(root, scene) {
   mkdirSync(root, { recursive: true });
   const temps = {};
   for (let d = 0; d < scene.days + 3; d += 1) {
+    if (scene.fx) continue;
     for (const s of STATIONS) temps[`${s} ${dateAt(d)}`] = 60 + (createHash("sha256").update(`${s}${d}`).digest()[0] % 120);
   }
+  // The rate of each day, up to the bank day after a long weekend.
+  for (let d = 0; scene.fx && d < scene.days + 8; d += 1) temps[`EUR-USD ${dateAt(d)}`] = 10_800 + (createHash("sha256").update(`fx${d}`).digest()[0] % 120);
   const config = {
     history_dir: join(root, "history"), journal_dir: join(root, "journal"), observations_dir: join(root, "observations"),
     role: "weather", shops: [WIDE, CLOSE], shapes: { [WIDE]: "data_daily", [CLOSE]: "data_daily" }, stations: STATIONS,
     price_cap_units: CAP, day_budget_units: 4 * CAP, started_ms: START, shares: [{ shop: WIDE, pct: 50 }, { shop: CLOSE, pct: 50 }], ...scene.config,
   };
-  saveObservations(config.observations_dir, temps, scene.skip ?? []);
+  if (scene.fx) Object.assign(config, { role: "fx", stations: ["EUR-USD"], shapes: { [WIDE]: "fx_rate", [CLOSE]: "fx_rate" }, observations_dir: undefined });
+  else saveObservations(config.observations_dir, temps, scene.skip ?? []);
   const none = { down: { shop: 0, days: [] }, broken: {}, crashes: [] };
   writeFileSync(join(root, "scene.json"), JSON.stringify({ ...none, ...scene, config, temps, prices: [1400, 1000], payTo: [payToOf(0), payToOf(1)], off: [30, 2] }));
   const worker = fileURLToPath(new URL("./_scored-days-worker.mjs", import.meta.url));
@@ -94,11 +98,12 @@ function checkMoney({ config, moved, signed, results, history }) {
   for (const m of moved) byDay.set(m.day, (byDay.get(m.day) ?? 0) + Number(m.value));
   for (const [day, units] of byDay) assert.ok(units <= config.day_budget_units, `day ${day}: ${units}`);
   assert.equal(new Set(signed.map((s) => s.nonce)).size, signed.length);
-  const onChain = moved.map((m) => `${config.shops[m.shop]} ${m.station} ${dateAt(m.day + 2)} ${m.value}`).sort();
+  const onChain = moved.map((m) => `${config.shops[m.shop]} ${m.station} ${m.date ?? dateAt(m.day + 2)} ${m.value}`).sort();
   assert.equal(new Set(onChain).size, onChain.length, "one payment for one shop, city and date");
   assert.deepEqual(history.purchases.filter((p) => p.paid_units > 0).map((p) => `${buyKey(p)} ${p.paid_units}`).sort(), onChain, "the history holds what the chain holds");
   assert.ok(history.purchases.every((p) => ["delivered", "not_delivered", "not_paid"].includes(p.state)), "nothing is left open");
 }
+const fxDate = ({ end_ms }) => new Date(end_ms).toISOString().slice(0, 10);
 /** A review comes in the evening, after the run at noon has read the observations. */
 const reviewsOf = ({ reviews }) => reviews.map((r) => [(r.at_ms - START - 23 * HOUR) / DAY, r.reason, r.shares.find((s) => s.shop === CLOSE).pct]);
 
@@ -133,6 +138,27 @@ describe("scored forecast buyer, all parts", { concurrency: true }, () => {
     assert.deepEqual(reviewsOf(r), [[27, "moved", 60], [34, "moved", 70]]);
   }));
 
+  test("36 days of exchange rates over Easter, with two kills in a payment", inRoot(async (root) => {
+    const r = await live(root, { fx: true, days: DAYS, crashes: [{ day: 3, at: "moved" }, { day: 8, at: "signed" }] });
+    checkMoney(r);
+    const { purchases, forecasts, observations } = r.history;
+    const dates = [...new Set(purchases.map((p) => p.local_date))];
+    const weekdays = Array.from({ length: 37 }, (_, i) => dateAt(i + 1)).filter((d) => ![0, 6].includes(new Date(d).getUTCDay()));
+    assert.deepEqual(dates, weekdays.filter((d) => !["2027-03-26", "2027-03-29"].includes(d)), "every bank day, and no day on which the bank is closed");
+    assert.equal(purchases.length, dates.length * 2);
+    assert.deepEqual(purchases.filter((p) => p.state !== "delivered").map((p) => [p.shop, p.local_date, p.state, p.paid_units]), [[WIDE, "2027-03-08", "not_delivered", 1400], [WIDE, "2027-03-11", "not_paid", 0]]);
+    assert.equal(r.signed.length, r.moved.length + 1, "the authorization that was signed and never sent moved nothing");
+    // The two days that lost an answer have no forecast, and the last two days are not out yet.
+    const lost = ["2027-03-08", "2027-03-11"];
+    assert.deepEqual(forecasts.map((f) => fxDate(f.forecast.question)).sort(), dates.filter((d) => !lost.includes(d)));
+    // The first day had begun when a record could hold its forecast. The last one waits for the next run.
+    const open = [dates[0], dates.at(-1)];
+    for (const { forecast, anchor } of forecasts) assert.equal(open.includes(fxDate(forecast.question)) ? anchor === null : anchor.anchored_at_ms < forecast.question.start_ms, true);
+    assert.deepEqual(observations.map((o) => `${o.local_date} ${o.answer.status}`).sort(), dates.slice(0, -2).filter((d) => !lost.includes(d)).map((d) => `${d} scored`));
+    // The fourteenth usable day, 23 March, is read at 23:00, and the next run at noon has enough to decide.
+    assert.deepEqual(r.reviews.map((v) => [new Date(v.at_ms).toISOString(), v.reason, v.shares.find((x) => x.shop === CLOSE).pct]), [["2027-03-25T12:00:00.000Z", "moved", 60], ["2027-04-01T12:00:00.000Z", "moved", 70]]);
+  }));
+
   test("a budget for one city pays for one city", inRoot(async (root) => {
     const r = await live(root, { days: 2, config: { day_budget_units: 4500 } });
     checkMoney(r);
@@ -146,12 +172,18 @@ describe("scored forecast buyer, all parts", { concurrency: true }, () => {
     for (const name of Object.keys(all)) await assert.rejects(runExample({ config, ...all, [name]: undefined, nowMs: never }), { message: `missing_${name}` });
     await assert.rejects(runExample({ config, ...all, nowMs: undefined }), { message: "missing_nowMs" });
     await assert.rejects(runExample({ config: { ...config, journal_dir: "payments" }, ...all, nowMs: never }), { message: "config_not_absolute_journal_dir" });
+    const fx = { ...config, role: "fx", stations: ["EUR-USD"], shapes: { [WIDE]: "fx_rate", [CLOSE]: "fx_rate" }, observations_dir: undefined };
+    await assert.rejects(runExample({ config: fx, ...all, nowMs: never }), { message: "missing_fetchPublic" });
+    await assert.rejects(runExample({ config: { ...config, observations_dir: undefined }, ...all, nowMs: never }), { message: "config_missing_observations_dir" });
     const path = join(root, "config.json");
     writeFileSync(path, JSON.stringify(config));
     const cli = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL("../../../examples/scored-forecast-buyer/run-day.mjs", import.meta.url)), ...args], { encoding: "utf8" });
     const plan = cli(path, "--plan");
     assert.deepEqual([plan.status, plan.stderr, JSON.parse(plan.stdout).actions.map((a) => a.do)], [0, "", ["buy", "buy", "buy", "buy"]]);
     for (const args of [[], [path], [path, "--pay"], [path, "--plan", "x"]]) assert.equal(cli(...args).status, 2);
+    writeFileSync(path, JSON.stringify(fx));
+    const fxPlan = cli(path, "--plan");
+    assert.deepEqual([fxPlan.status, JSON.parse(fxPlan.stdout).actions.map((x) => [x.do, x.station])], [0, [["buy", "EUR-USD"], ["buy", "EUR-USD"]]]);
     assert.deepEqual(readdirSync(root), ["config.json"], "a plan writes nothing");
   }));
 });

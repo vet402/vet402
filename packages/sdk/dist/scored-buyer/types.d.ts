@@ -1,8 +1,13 @@
+import type { KindName } from "./kind.js";
 export type TempMaxQuestion = {
     kind: "temp_max";
     station: string;
     start_ms: number;
     end_ms: number;
+};
+/** `station` holds the subject of any kind: a weather station, or a currency pair. */
+export type Question = Omit<TempMaxQuestion, "kind"> & {
+    kind: KindName;
 };
 export type ForecastPick = {
     shop: string;
@@ -14,10 +19,10 @@ export type ForecastPick = {
 export type Forecast = {
     v: 1;
     role: string;
-    question: TempMaxQuestion;
+    question: Question;
     picks: ForecastPick[];
     rule: "abs-error-1";
-    answer_source: "nws-observations-1";
+    answer_source: string;
     made_at_ms: number;
 };
 export type ProofAnchor = {
