@@ -1,11 +1,10 @@
 import { isAddress, keccak256, stringToHex, zeroAddress } from "viem";
 import {
-  BASE_SEPOLIA_CHAIN_ID,
-  isAllowedChainToken,
   MAX_PURPOSE_LENGTH,
   MAX_TERMS_DURATION_MS,
   MAX_TOTAL_UNITS,
 } from "./constants.js";
+import { oneApprovalRowForChain } from "./chain-row.js";
 import { UINT48_MAX, clockOk } from "./permit2-allowance.js";
 import type { OneApprovalTerms, ValidatedOneApprovalTerms } from "./types.js";
 
@@ -67,11 +66,14 @@ function asAddress(raw: unknown): `0x${string}` | null {
   return raw;
 }
 
+/** Only `true` opens the chains where USDC is real money. */
+export type ValidateTermsOptions = { allowMainnet?: unknown };
+
 /**
- * Validate one-approval terms against the Base Sepolia table only.
+ * Validate one-approval terms. Base Sepolia passes without options; mainnet chains need `{ allowMainnet: true }`.
  * `nowMs` is passed in so this module stays free of clocks.
  */
-export function validateTerms(input: unknown, nowMs: number): TermsValidationResult {
+export function validateTerms(input: unknown, nowMs: number, options?: ValidateTermsOptions): TermsValidationResult {
   if (!clockOk(nowMs)) return { ok: false, code: "invalid_now" };
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
     return { ok: false, code: "invalid_shape" };
@@ -91,9 +93,12 @@ export function validateTerms(input: unknown, nowMs: number): TermsValidationRes
   if (owner.toLowerCase() === spender.toLowerCase()) return { ok: false, code: "owner_equals_spender" };
   if (!token) return { ok: false, code: "unsupported_token" };
   if (typeof chainId !== "number" || !Number.isInteger(chainId)) return { ok: false, code: "unsupported_chain" };
-  if (!isAllowedChainToken(chainId, token)) {
-    return { ok: false, code: chainId === BASE_SEPOLIA_CHAIN_ID ? "unsupported_token" : "unsupported_chain" };
+  const row = oneApprovalRowForChain(chainId);
+  if (!row) return { ok: false, code: "unsupported_chain" };
+  if (!row.testnet && options?.allowMainnet !== true) {
+    return { ok: false, code: "unsupported_chain" };
   }
+  if (token.toLowerCase() !== row.asset.toLowerCase()) return { ok: false, code: "unsupported_token" };
 
   const units = parseUnitsString(obj.total_units);
   if (units === null) {
@@ -155,5 +160,6 @@ export function revalidateTerms(
       purpose: terms.purpose,
     },
     nowMs,
+    { allowMainnet: true }, // The caller opted in when these terms were validated. This only checks that they still hold.
   );
 }

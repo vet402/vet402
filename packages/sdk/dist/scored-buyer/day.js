@@ -1,9 +1,8 @@
 import { normalizeFindBuySource } from "../find-buy-job.js";
 import { ROLE_NAME_RE, utcDayId } from "../roles-config.js";
 import { forecastSha256, isObject, isValidSafeInt, parseForecast, proofOf } from "./forecast.js";
-import { localDayWindow } from "./local-day.js";
+import { kindOf } from "./kind.js";
 import { pairedDays } from "./paired.js";
-import { stationPlace } from "./places.js";
 import { scoreForecast } from "./score.js";
 import { nextShares } from "./shares.js";
 const HOUR = 3_600_000;
@@ -29,8 +28,7 @@ function windowOf(station, date) {
     const key = `${station} ${date}`;
     let w = windows.get(key);
     if (w === undefined) {
-        const place = stationPlace(station);
-        w = place && typeof date === "string" ? localDayWindow(date, place.timeZone) : null;
+        w = typeof date === "string" ? (kindOf(station)?.window(station, date) ?? null) : null;
         if (windows.size > 2_000)
             windows.clear();
         windows.set(key, w);
@@ -39,7 +37,7 @@ function windowOf(station, date) {
     return w;
 }
 /** The local date a window starts on. */
-const dateOf = (station, start_ms) => new Intl.DateTimeFormat("en-CA", { timeZone: stationPlace(station)?.timeZone }).format(start_ms);
+const dateOf = (station, start_ms) => new Intl.DateTimeFormat("en-CA", { timeZone: kindOf(station).timeZone(station) }).format(start_ms);
 const byKey = (key) => (a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
 const questionKey = (station, w) => `${station} ${w.start_ms} ${w.end_ms}`;
 /** How much of a budget each shop may get in one day. Rounded down, and what is left over goes to nobody. */
@@ -76,7 +74,9 @@ function check(c, h, nowMs) {
     must(has(c, "role", "shops", "stations", "price_cap_units", "day_budget_units", "started_ms", "shares", "last_review_ms"), "config_fields");
     must(typeof c.role === "string" && ROLE_NAME_RE.test(c.role), "role_invalid");
     must(Array.isArray(c.shops) && c.shops.length === 2 && c.shops.every(shopOk) && c.shops[0] !== c.shops[1], "shops_invalid");
-    must(Array.isArray(c.stations) && c.stations.length >= 1 && c.stations.length <= 5 && new Set(c.stations).size === c.stations.length && c.stations.every((s) => stationPlace(s)), "stations_invalid");
+    must(Array.isArray(c.stations) && c.stations.length >= 1 && c.stations.length <= 5 && new Set(c.stations).size === c.stations.length && c.stations.every((s) => kindOf(s)?.timeZone(s)), "stations_invalid");
+    const kind = kindOf(c.stations[0]);
+    must(c.stations.every((s) => kindOf(s) === kind), "stations_of_two_kinds");
     must(isValidSafeInt(c.price_cap_units, 1) && isValidSafeInt(c.day_budget_units, 1), "budget_invalid");
     must(isValidSafeInt(c.started_ms, 0) && isValidSafeInt(c.last_review_ms, 0) && isValidSafeInt(nowMs, c.started_ms), "time_invalid");
     checkShares(c.shares);
@@ -87,17 +87,22 @@ function check(c, h, nowMs) {
         must(!seen.has(key), problem);
         seen.add(key);
     };
+    // One folder holds one kind, because the prices, the days and the shares of two kinds have nothing to do with each other.
+    const same = (subject) => must(kindOf(subject) === kind || kindOf(subject) === null, "history_of_another_kind");
     for (const p of h.purchases) {
+        same(p?.station);
         checkPurchase(p, nowMs);
         once(`p ${p.shop} ${p.station} ${p.local_date}`, "purchase_duplicate");
     }
     for (const f of h.forecasts) {
         must(has(f, "forecast", "anchor") && parseForecast(f.forecast).ok, "forecast_invalid");
+        same(f.forecast.question.station);
         must(proofOf(f.forecast, f.anchor).ok, "anchor_invalid");
         once(`f ${questionKey(f.forecast.question.station, f.forecast.question)}`, "forecast_duplicate");
     }
     for (const o of h.observations) {
         must(has(o, "station", "local_date", "answer"), "observation_invalid");
+        same(o.station);
         windowOf(o.station, o.local_date);
         checkAnswer(o.answer);
         once(`o ${o.station} ${o.local_date}`, "observation_duplicate");
@@ -107,7 +112,7 @@ function check(c, h, nowMs) {
  * What a forecast buyer does now: buy, fix, anchor, observe and review, in this order. Pure, and worked out
  * from the whole history each time. The caller stores a purchase as `in_flight` before it pays.
  *
- * On UTC day D it asks both shops for the local day D+2, so the record of day D is anchored before that day starts.
+ * On UTC day D it asks both shops for a later day (`target` of the kind, D+2 for weather), so the record is anchored before that day starts.
  * These purchases do not follow the shares: both shops are needed to compare them. The shares only cap what the
  * role may spend on other forecasts (`shopDayCaps`).
  */
@@ -123,7 +128,8 @@ export function nextDayActions(input, clock) {
 function plan(c, h, nowMs) {
     const actions = [];
     const today = utcDayId(nowMs);
-    const target = utcDayId(Date.parse(today) + 2 * DAY);
+    const kind = kindOf(c.stations[0]);
+    const target = kind.target(nowMs);
     const find = (shop, station, date) => h.purchases.find((p) => p.shop === shop && p.station === station && p.local_date === date);
     const todays = h.purchases.filter((p) => utcDayId(p.at_ms) === today);
     let left = c.day_budget_units - todays.reduce((n, p) => n + p.paid_units, 0);
@@ -153,7 +159,7 @@ function plan(c, h, nowMs) {
             continue;
         picks.sort((a, b) => (a.shop < b.shop ? -1 : 1));
         const made = parseForecast({
-            v: 1, role: c.role, question: { kind: "temp_max", station, ...w }, picks, rule: "abs-error-1", answer_source: "nws-observations-1", made_at_ms: nowMs,
+            v: 1, role: c.role, question: { kind: kind.name, station, ...w }, picks, rule: "abs-error-1", answer_source: kind.answer_source, made_at_ms: nowMs,
         });
         // A value outside the allowed range makes no forecast.
         if (made.ok)

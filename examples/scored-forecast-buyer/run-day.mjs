@@ -8,19 +8,22 @@ import { fileURLToPath } from "node:url";
 import { createFilePaymentJournal, safePay } from "../../packages/sdk/dist/index.js";
 import { nextDayActions } from "../../packages/sdk/dist/scored-buyer/day.js";
 import { scoredHistory } from "../../packages/sdk/dist/scored-buyer/history-file.js";
+import { kindOf } from "../../packages/sdk/dist/scored-buyer/kind.js";
 import { observeFromArchive } from "../../packages/sdk/dist/scored-buyer/observe-archive.js";
+import { observeFromEcb } from "../../packages/sdk/dist/scored-buyer/observe-ecb.js";
 import { forecastPayer } from "../../packages/sdk/dist/scored-buyer/pay-forecast.js";
 import { paymentReader } from "../../packages/sdk/dist/scored-buyer/read-payment.js";
 import { runScoredDay } from "../../packages/sdk/dist/scored-buyer/run-day.js";
 
-const FOLDERS = ["history_dir", "journal_dir", "observations_dir"];
-const FIELDS = [...FOLDERS, "shapes", "role", "shops", "stations", "price_cap_units", "day_budget_units", "started_ms", "shares"];
+const FIELDS = ["shapes", "role", "shops", "stations", "price_cap_units", "day_budget_units", "started_ms", "shares"];
 
 function parts(config) {
-  for (const key of FIELDS) if (config?.[key] === undefined) throw new Error(`config_missing_${key}`);
-  for (const key of FOLDERS) if (!isAbsolute(config[key])) throw new Error(`config_not_absolute_${key}`);
+  const fx = kindOf(config?.stations?.[0])?.name === "fx_reference";
+  const folders = ["history_dir", "journal_dir", ...(fx ? [] : ["observations_dir"])];
+  for (const key of [...folders, ...FIELDS]) if (config?.[key] === undefined) throw new Error(`config_missing_${key}`);
+  for (const key of folders) if (!isAbsolute(config[key])) throw new Error(`config_not_absolute_${key}`);
   const { history_dir, journal_dir, observations_dir, shapes, ...day } = config;
-  return { history_dir, journal_dir, observations_dir, shapes, day };
+  return { history_dir, journal_dir, observations_dir, shapes, day, fx };
 }
 
 /** What the next run would do. Nothing is paid, asked or written. */
@@ -33,11 +36,12 @@ export function planExample({ config, nowMs }) {
 
 /**
  * One run. `anchor(sha256)` says since when a public record holds that hash, or null while none does. Never answer it
- * from a clock: a forecast counts only when it was public before its day began.
+ * from a clock: a forecast counts only when it was public before its day began. `fetchPublic` downloads the bank's file
+ * for exchange rates. It is a plain fetch, apart from the one that pays.
  */
-export async function runExample({ config, account, fetch, rpc, anchor, nowMs }) {
-  const { history_dir, journal_dir, observations_dir, shapes, day } = parts(config);
-  const given = { account, fetch, rpc, anchor, nowMs };
+export async function runExample({ config, account, fetch, fetchPublic, rpc, anchor, nowMs }) {
+  const { history_dir, journal_dir, observations_dir, shapes, day, fx } = parts(config);
+  const given = { account, fetch, rpc, anchor, nowMs, ...(fx && { fetchPublic }) };
   for (const name of Object.keys(given)) if (!given[name]) throw new Error(`missing_${name}`);
   return runScoredDay({
     config: day,
@@ -52,7 +56,7 @@ export async function runExample({ config, account, fetch, rpc, anchor, nowMs })
         shapes,
       }),
       anchor,
-      observe: observeFromArchive({ folder: observations_dir, nowMs }),
+      observe: fx ? observeFromEcb({ fetch: fetchPublic, nowMs }) : observeFromArchive({ folder: observations_dir, nowMs }),
     },
     nowMs,
   });

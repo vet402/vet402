@@ -1,4 +1,4 @@
-import { CHAIN_PROFILES } from "../chain-profile.js";
+import { oneApprovalRowForChain } from "./chain-row.js";
 import { candidateKey, readSource, type FindAndPaySource } from "../find-and-pay.js";
 import { DEFAULT_API_URL } from "../index.js";
 import { decodePaymentRequired } from "../safe-pay-delivery.js";
@@ -46,10 +46,10 @@ export function candidatesFromFind(input: {
   const { fetch, request, maxPerCallUnits } = input;
   const { chain_id, token } = input.terms;
   if (!UNITS.test(maxPerCallUnits)) throw new Error("max_per_call_invalid");
-  const profile = Object.values(CHAIN_PROFILES).find((p) => p.chainId === chain_id);
-  if (!profile || !same(token, profile.asset)) throw new Error("unsupported_token");
+  const row = oneApprovalRowForChain(chain_id);
+  if (!row || !same(token, row.asset)) throw new Error("unsupported_token");
   assertSellerRequest(request);
-  const network = profile.network;
+  const network = row.network;
   const source = readSource(input.query);
   const search = `${(input.baseUrl ?? DEFAULT_API_URL).replace(/\/$/, "")}/find?${new URLSearchParams({ [source.kind]: source.value, pay_network: network, pay_asset: token })}`;
 

@@ -1,6 +1,10 @@
 import { stationPlace } from "./places.js";
 /** Build shop input candidates for a shape. No network. */
-export function forecastQuery(shape, station) {
+export function forecastQuery(shape, station, date = "") {
+    if (shape === "fx_rate") {
+        const quote = /^EUR-(USD|JPY|GBP)$/.exec(station)?.[1];
+        return quote === undefined || date === "" ? null : { base: "EUR", quote, date };
+    }
     const place = stationPlace(station);
     if (!place)
         return null;

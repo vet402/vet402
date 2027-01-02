@@ -1,4 +1,4 @@
-import { CHAIN_PROFILES } from "../chain-profile.js";
+import { paymentProfileForTerms } from "./chain-row.js";
 import { decodePaymentRequired } from "../safe-pay-delivery.js";
 import { assertSellerRequest, readChallengeHeader, sellerRequestInit } from "../seller-request.js";
 import { canonicalListingNetwork } from "../terms-match.js";
@@ -32,9 +32,7 @@ function offerFor(header, job, network, asset) {
 export function sellerOf(input) {
     const { account, fetch, request, onAnswer } = input;
     const terms = { ...input.terms }; // What is changed outside later does not reach a signature.
-    const profile = Object.values(CHAIN_PROFILES).find((p) => p.chainId === terms.chain_id);
-    if (!profile || !same(terms.token, profile.asset))
-        throw new Error("unsupported_token");
+    const profile = paymentProfileForTerms(terms);
     if (!same(account.address, terms.spender))
         throw new Error("account_is_not_the_spender");
     assertSellerRequest(request);

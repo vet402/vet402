@@ -1,9 +1,9 @@
 import { normalizeFindBuySource } from "../find-buy-job.js";
 import { jcsSha256Hex } from "../role-decision.js";
-import type { Forecast, ForecastPick, ProofAnchor, ProofResult, TempMaxQuestion } from "./types.js";
+import { kindNamed } from "./kind.js";
+import type { Forecast, ForecastPick, ProofAnchor, ProofResult, Question } from "./types.js";
 
 const ROLE_RE = /^[a-z0-9-]{1,32}$/;
-const STATION_RE = /^K[A-Z]{3}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const MS_PER_HOUR = 3_600_000;
 const MS_72H = 72 * MS_PER_HOUR;
@@ -92,12 +92,15 @@ export function parseForecast(raw: unknown): { ok: true; forecast: Forecast } | 
   if (raw.v !== 1) push("v_invalid");
   if (typeof raw.role !== "string" || !ROLE_RE.test(raw.role)) push("role_invalid");
 
+  const named = isObject(raw.question) ? kindNamed(raw.question.kind) : null;
+  // The rest is read as weather when the kind is not known, so every problem is still listed.
+  const kind = named ?? kindNamed("temp_max")!;
   if (!isObject(raw.question)) {
     push("question_invalid");
   } else {
     for (const k of unknownKeys(raw.question, QUESTION_KEYS)) push(`unknown_field:question.${k}`);
-    if (raw.question.kind !== "temp_max") push("question_kind_invalid");
-    if (typeof raw.question.station !== "string" || !STATION_RE.test(raw.question.station)) {
+    if (named === null) push("question_kind_invalid");
+    if (typeof raw.question.station !== "string" || !kind.subject.test(raw.question.station)) {
       push("station_invalid");
     }
     if (!isOnTheHour(raw.question.start_ms)) push("start_ms_invalid");
@@ -106,11 +109,11 @@ export function parseForecast(raw: unknown): { ok: true; forecast: Forecast } | 
       ? windowHours(raw.question.start_ms as number, raw.question.end_ms as number)
       : null;
     if (hours === null) push("window_invalid");
-    else if (hours < 6 || hours > 25) push("window_hours_invalid");
+    else if (hours < kind.hours[0] || hours > kind.hours[1]) push("window_hours_invalid");
   }
 
   if (raw.rule !== "abs-error-1") push("rule_invalid");
-  if (raw.answer_source !== "nws-observations-1") push("answer_source_invalid");
+  if (raw.answer_source !== kind.answer_source) push("answer_source_invalid");
 
   if (!isValidSafeInt(raw.made_at_ms)) push("made_at_ms_invalid");
   if (isObject(raw.question) && isValidSafeInt(raw.made_at_ms)) {
@@ -125,14 +128,14 @@ export function parseForecast(raw: unknown): { ok: true; forecast: Forecast } | 
     push("picks_count_invalid");
   }
 
-  const question: TempMaxQuestion | null =
+  const question: Question | null =
     isObject(raw.question) &&
-    raw.question.kind === "temp_max" &&
+    named !== null &&
     typeof raw.question.station === "string" &&
     isOnTheHour(raw.question.start_ms as number) &&
     isOnTheHour(raw.question.end_ms as number)
       ? {
-          kind: "temp_max",
+          kind: kind.name,
           station: raw.question.station,
           start_ms: raw.question.start_ms as number,
           end_ms: raw.question.end_ms as number,
@@ -160,7 +163,7 @@ export function parseForecast(raw: unknown): { ok: true; forecast: Forecast } | 
         }
       } else push(`shop_invalid:picks[${i}]`);
 
-      if (!isValidSafeInt(p.value_dc, -900, 600)) push(`value_dc_invalid:picks[${i}]`);
+      if (!isValidSafeInt(p.value_dc, ...kind.values)) push(`value_dc_invalid:picks[${i}]`);
       if (!isValidSafeInt(p.period_start_ms)) push(`period_start_invalid:picks[${i}]`);
       if (!isValidSafeInt(p.period_end_ms)) push(`period_end_invalid:picks[${i}]`);
       if (question !== null && isValidSafeInt(p.period_start_ms) && isValidSafeInt(p.period_end_ms)) {
@@ -172,7 +175,7 @@ export function parseForecast(raw: unknown): { ok: true; forecast: Forecast } | 
         push(`receipt_sha256_invalid:picks[${i}]`);
       }
 
-      if (shopOk && isValidSafeInt(p.value_dc, -900, 600)) {
+      if (shopOk && isValidSafeInt(p.value_dc, ...kind.values)) {
         parsedPicks.push({
           shop: p.shop as string,
           value_dc: p.value_dc as number,
@@ -201,7 +204,7 @@ export function parseForecast(raw: unknown): { ok: true; forecast: Forecast } | 
     question: question!,
     picks: parsedPicks,
     rule: "abs-error-1",
-    answer_source: "nws-observations-1",
+    answer_source: kind.answer_source,
     made_at_ms: raw.made_at_ms as number,
   };
   return { ok: true, forecast };
