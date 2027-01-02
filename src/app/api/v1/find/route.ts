@@ -65,7 +65,7 @@ async function answerFind(request: NextRequest): Promise<Response> {
       readFindAlternatives(db, like, {
         limit,
         minDeliveredPct: FIND_MIN_DELIVERED_PCT,
-        windowDays: FIND_WINDOW_DAYS,
+        windowDays: ctx?.windowDays ?? FIND_WINDOW_DAYS,
         ...ctx,
       }),
     findUntested: (like, ctx) => readFindUntested(db, like, ctx),

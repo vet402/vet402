@@ -1,4 +1,4 @@
-// find-words (2026-12-27): 42 uses, path + description match, legacy jobs unchanged.
+// find-words (2026-12-27): 45 uses, path + description match, legacy jobs unchanged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -27,6 +27,9 @@ const DESC_OVERRIDES: Record<string, string> = {
   "ip address": "IPv4 IP address lookup",
   "gas price": "Gas price and gwei estimate",
   "exchange rate": "Foreign exchange rate for currency",
+  "company financials": "Income statement and balance sheet company financials",
+  "smart money": "Smart money whale flow",
+  "liquidity pool": "DEX liquidity pool trending pools",
   "chat model": "Chat completion LLM",
   "prediction market": "Polymarket prediction market odds",
   "flight status": "Flight status tracker",

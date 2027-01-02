@@ -1,6 +1,7 @@
 // FIND_ACTIONS、FIND_STANDALONE_OBJECTS、FIND_PAIRED_OBJECTS、foldUseToken、ParsedJob、jobOf、termsOfJob、pathWords、jobOfPath、termsOfUrl。
 import { withoutUrlSecrets } from "@/lib/ids/url-text";
 import { USE_TOPICS } from "@/lib/find/topics";
+import { isTickerPriceOnly, symbolsOf } from "@/lib/find/price-symbols";
 
 const STOP = new Set([
   "api",
@@ -298,6 +299,8 @@ export type ParsedJob = {
   uses: JobUse[];
   /** 文の語（小文字・語形を畳んだ物）。道の語がこの語だけでできた掲載を、同じ合い方の中で上にする（fit.ts）。 */
   words?: string[];
+  /** ISO 4217 か銘柄記号（小文字）。同じ合い方の中で、道か説明に持つ行を先にする。 */
+  symbols?: string[];
   /** 用途が 1 つも読めない文の、句そのもの（speech to text）。道か説明にこの並びがある掲載だけに合う。 */
   phrase?: string;
 };
@@ -553,7 +556,11 @@ function rolesFromTokens(tokens: string[]): ParsedJob {
 
 export function jobOf(q: string): ParsedJob {
   const tokens = queryTokens(q);
-  return { ...parseTokens(tokens, true), words: [...new Set(tokens.map(foldToken))] };
+  let job = parseTokens(tokens, true);
+  // 今まで 1 つも読めなかった文だけを、銘柄の値段として読み直す。
+  if (job.terms.length === 0 && isTickerPriceOnly(q)) job = parseTokens(["token", "price"], true);
+  const symbols = symbolsOf(q, job.terms);
+  return { ...job, words: [...new Set(tokens.map(foldToken))], ...(symbols.length > 0 ? { symbols } : {}) };
 }
 
 const queryTokens = (q: string): string[] => q.trim().split(/[^A-Za-z0-9]+/).filter(Boolean).map((raw) => raw.toLowerCase());
