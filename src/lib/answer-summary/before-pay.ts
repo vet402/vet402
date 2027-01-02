@@ -119,7 +119,7 @@ const PERSON_SIGNS = "To have a person sign it in their own wallet, use the paym
  * （2027-01-03）。fallback の既定は別の売り手へ払うことがあるので、この売り手だけに払う指定も言う。
  */
 const CODE_PAYS =
-  'To pay it from code with your own wallet, use safePay in the npm package @vet402/sdk. It compares the 402 with vet402\'s record again and signs at most one payment per call. With fallback: "off" it pays this URL or nobody: https://vet402.com/docs/safe-pay.md.';
+  'To pay it from code with your own wallet, use safePay in the npm package @vet402/sdk. It compares the 402 with vet402\'s record again and signs at most one payment per call. With fallback: "off" it pays this seller or nobody. The guide: https://vet402.com/docs/safe-pay.md.';
 const baseUsdc = (asset: string): boolean =>
   payableAssetsOnNetwork("eip155:8453").some((a) => a.symbol === "USDC" && a.ids.some((id) => id.toLowerCase() === asset.toLowerCase()));
 
