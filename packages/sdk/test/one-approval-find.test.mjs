@@ -135,6 +135,15 @@ test("a BLOCK on any row of a URL stands, whatever the order", async () => {
   }
 });
 
+test("the stricter vet402 verdict wins for the same URL and payee, whatever the order", async () => {
+  const warn = row(1, { check: { recommendation: "WARN" } });
+  const other = row(1, { check: { recommendation: "SOMETHING_NEW" } });
+  for (const [find, verdict] of [[[row(1), warn], "WARN"], [[warn, row(1)], "WARN"], [[row(1), other], "SOMETHING_NEW"], [[other, warn], "SOMETHING_NEW"]]) {
+    const { read } = listOf(find, { 1: offer(1) });
+    assert.deepEqual((await read()).map((c) => c.verdict), [verdict]);
+  }
+});
+
 test("the lowest amount within the limit is the price", async () => {
   for (const amounts of [["9000", "70", "10001"], ["70", "9000"]]) {
     const { read } = listOf([row(1)], { 1: amounts.map((amount) => offer(1, { amount })) });

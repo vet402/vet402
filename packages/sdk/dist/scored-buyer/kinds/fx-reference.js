@@ -60,6 +60,8 @@ export const fxReference = {
         if (quote === undefined || body.base !== "EUR" || body.quote !== quote)
             return { ok: false, problem: "pair_mismatch" };
         const w = windowOf(date);
+        if (!isBankDay(date))
+            return { ok: false, problem: "not_a_bank_day" };
         if (w === null || body.date !== date)
             return { ok: false, problem: "date_mismatch" };
         const value_dc = steps(quote, body.rate);

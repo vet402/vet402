@@ -96,7 +96,7 @@ test("a shop's answer counts only for the pair and the day that were asked", () 
   assert.equal(read({ quote: "JPY", rate: 164.25 }, "EUR-JPY").value_dc, 16_425);
   for (const [over, problem, subject, date] of [
     [{ base: "USD", quote: "EUR" }, "pair_mismatch"], [{ base: "USD" }, "pair_mismatch"], [{ quote: "GBP" }, "pair_mismatch"], [{}, "pair_mismatch", "EUR-JPY"],
-    [{ date: "2027-02-04" }, "date_mismatch"], [{ date: "2027-02-06" }, "date_mismatch", "EUR-USD", "2027-02-06"],
+    [{ date: "2027-02-04" }, "date_mismatch"], [{ date: "2027-02-06" }, "not_a_bank_day", "EUR-USD", "2027-02-06"],
     [{ rate: "1.0845" }, "unsupported_shape"], [{ rate: 0 }, "value_out_of_range"], [{ rate: -1 }, "value_out_of_range"], [{ rate: 1e9 }, "value_out_of_range"], [{ rate: Number.NaN }, "value_out_of_range"],
   ]) assert.deepEqual(read(over, subject, date), { ok: false, problem }, JSON.stringify([over, subject, date]));
   for (const other of [null, [], "1.08", 1.08]) assert.equal(fxReference.read({ body: other, subject: "EUR-USD", date: "2027-02-03" }).ok, false);
